@@ -1,0 +1,16 @@
+/build/
+/.cache/
+/.tools/
+/04_assets/
+/Windows-MHGURecomp/
+/02_build/
+**/__pycache__/
+*.pyc
+*.zip
+*.arc
+*.nro
+*.elf
+*.pak
+*.wem
+*.bnk
+.env

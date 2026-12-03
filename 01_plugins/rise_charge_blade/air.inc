@@ -1,0 +1,393 @@
+/* ChargeAxe.motfsm2.43 airborne branches and RCOL hit windows. */
+enum AirMove { AIR_SWORD, AIR_AXE, AIR_AED, AIR_SAED };
+enum AirPhase { AIR_CHANGE, AIR_ATTACK, AIR_LOOP, AIR_LAND, AIR_RECOVER };
+enum AirLanding { AIR_SWORD_LAND, AIR_AXE_LAND, AIR_RELEASE_LAND, LEDGE_SWORD_LAND, LEDGE_AXE_LAND };
+enum AirFollow { AIR_EVADE, AIR_MORPH, AIR_LOAD, AIR_COMBO, AIR_X, AIR_A, AIR_RUSH, AIR_GUARD, AIR_ADVANCING_ED };
+enum LedgeFollowOrder { NO_LEDGE_ORDER, LEDGE_SMALL_STILL, LEDGE_STILL, LEDGE_MOVING, LEDGE_BIG_MOVING };
+enum { AIR_SWORD_CUE = 268, AIR_AXE_FROM_SWORD_CUE = 269, AIR_SHEATHED_AXE_ACTION = 50 };
+enum { AIR_HIT_FLAGS = 0x3050, HIT_CANCEL_ON_MOTION_CHANGE = 0x100 };
+
+struct AirMotion {
+    unsigned action, change, change_end, attack, attack_end, loop, loop_end;
+    unsigned land, land_end, recover, recover_end;
+    unsigned hit_start, hit_end, early_start, early_end, power, empty_power, row, mode;
+};
+
+static const struct AirMotion air_motions[] = {
+    [AIR_SWORD] = {AIR_SWORD_SLASH, 260, 18, 256, 64, 257, 52, 258, 58, 0, 0,
+        2, 14, 0, 14, 22, 22, 2, 0},
+    [AIR_AXE] = {AXE_SLASH, 259, 10, 261, 50, 262, 52, 263, 54, 0, 0,
+        3, 12, 0, 12, 46, 46, 12, 3},
+    [AIR_AED] = {AIR_DISCHARGE, 0, 0, 264, 80, 265, 40, 86, 114, 85, 90,
+        36, 96, 56, 86, 100, 60, 21, 6},
+    [AIR_SAED] = {AIR_SUPER_DISCHARGE, 0, 0, 266, 91, 267, 54, 84, 142, 83, 116,
+        56, 122, 108, 118, 150, 100, 24, 6},
+};
+
+static bool air_silkbind_steering;
+static Word air_actor, ledge_actor;
+static const struct AirMotion *air_motion;
+static enum AirPhase air_phase;
+static unsigned air_index, air_action, air_slot, air_change_end, air_commands, air_art;
+static uint16_t air_hit_id, air_evade_heading, air_attack_heading;
+static bool air_hit_live, air_hit_started, air_early, air_has_phials, air_burst_done, air_shell_pending, air_rumbled;
+static enum SwordMove air_slide;
+
+static bool air_follow_bound(Word actor)
+{
+    return actor && actor == air_actor && is_action(actor, 16, air_action) &&
+        FIELD(uint16_t, actor, MAIN_MOTION) == 0x500 + air_slot;
+}
+
+static bool air_follow_in_flight(Word actor)
+{
+    return air_follow_bound(actor) && air_phase < AIR_LAND;
+}
+
+static bool air_weapon_joined(Word actor)
+{
+    return !FIELD(Word, actor, CB_FORM) || (air_index == AIR_SAED && air_phase == AIR_LAND);
+}
+
+static unsigned air_length(void)
+{
+    switch (air_phase) {
+    case AIR_CHANGE: return air_change_end;
+    case AIR_ATTACK: return air_motion->attack_end;
+    case AIR_LOOP: return air_motion->loop_end;
+    case AIR_LAND: return air_motion->land_end;
+    case AIR_RECOVER: return air_motion->recover_end;
+    }
+    return 0;
+}
+
+static bool stage_air(Word actor, enum AirPhase phase, unsigned slot, unsigned start, unsigned blend)
+{
+    unsigned bound = private_motion_slot(actor, slot);
+    if (!play_blade_motion_blended(actor, bound, (float)start, 1.f, blend)) return false;
+    air_slot = bound;
+    air_phase = phase;
+    return true;
+}
+
+/* Sheathed CmdType 22 precedes CmdType 2 on both ledges and wall kicks.
+ * GU maps the sprint shoulder to its weapon key while sheathed. */
+static unsigned sheathed_jump_attack(unsigned pad_pressed)
+{
+    if (sheathed_axe_pressed(pad_pressed)) return AIR_SHEATHED_AXE_ACTION;
+    if (pad_pressed & PAD_X) return AIR_SWORD_SLASH;
+    return 0;
+}
+
+static bool start_air_follow(Word actor, unsigned action, bool from_axe)
+{
+    unsigned move_action = action == AIR_SHEATHED_AXE_ACTION ? AXE_SLASH : action;
+    if (action == AIR_SHEATHED_AXE_ACTION) from_axe = false;
+    for (unsigned i = 0; i < sizeof(air_motions) / sizeof(*air_motions); ++i) {
+        const struct AirMotion *motion = &air_motions[i];
+        if (motion->action != move_action) continue;
+        unsigned change = motion->change, change_end = motion->change_end;
+        if (!from_axe && i == AIR_SWORD) {
+            change = AIR_SWORD_CUE;
+            change_end = 10;
+        } else if (!from_axe && i == AIR_AXE) {
+            change = AIR_AXE_FROM_SWORD_CUE;
+            change_end = 12;
+        }
+        const unsigned slots[] = {change ? change : motion->attack,
+            motion->attack, motion->loop, motion->land, motion->recover ? motion->recover : motion->land};
+        if (!contains_motion_set(actor, slots, sizeof(slots) / sizeof(*slots))) return false;
+        float velocity[3];
+        for (unsigned axis = 0; axis < 3; ++axis)
+            velocity[axis] = FIELD(float, actor, VELOCITY + 4 * axis);
+        float gravity = FIELD(float, actor, GRAVITY);
+        bool from_hopper = hopper_weapon_bound(actor) && hopper_phase == HOPPER_AIR;
+        bool steer_from_silkbind = from_hopper || airdash_in_flight(actor);
+        if (!is_action(actor, 16, action)) request_action(actor, 16, action);
+        if (!is_action(actor, 16, action) ||
+            !stage_air(actor, change ? AIR_CHANGE : AIR_ATTACK, slots[0], 0, from_hopper ? 10 : 0))
+            return false;
+        air_actor = actor;
+        air_silkbind_steering = steer_from_silkbind;
+        air_index = i;
+        air_action = action;
+        air_motion = motion;
+        air_change_end = change_end;
+        air_commands = 0;
+        air_art = NO_ART_SLOT;
+        air_hit_live = air_hit_started = air_early = air_burst_done = air_shell_pending = false;
+        air_rumbled = false;
+        air_has_phials = FIELD(uint8_t, actor, LOADED_PHIALS) != 0;
+        if (!(FIELD(uint8_t, actor, DRAWN) & 1)) call(0x2a2560, actor, 1, 0, 0);
+        set_blade_form(actor, i == AIR_SWORD);
+        FIELD(uint8_t, actor, PHYSICS_MODE) = 2;
+        FIELD(uint8_t, actor, JUMP_FLAG) = 1;
+        for (unsigned axis = 0; axis < 3; ++axis)
+            FIELD(float, actor, VELOCITY + 4 * axis) = velocity[axis];
+        FIELD(float, actor, GRAVITY) = gravity;
+        forge_log(1, "[rise-cb] aerial action %u started (slot %u, bottle %u)", action, slots[0], air_has_phials);
+        return true;
+    }
+    return false;
+}
+
+static void close_air_hit(Word actor)
+{
+    if (air_hit_live && FIELD(uint16_t, actor, HIT_ID) == air_hit_id)
+        FIELD(uint8_t, actor, HIT_ENABLE) = 0;
+    air_hit_live = air_shell_pending = false;
+}
+
+static void air_hit(Word actor, float frame)
+{
+    bool own_hit = air_hit_live && FIELD(uint16_t, actor, HIT_ID) == air_hit_id;
+    Word target = own_hit ? FIELD(Word, actor, WEAPON_HIT_TARGET) : 0;
+    if (target) {
+        if (!air_rumbled && !air_early && (air_index == AIR_AED || air_index == AIR_SAED)) {
+            air_rumbled = true;
+            play_blade_rumble(actor, rumble_discharge);
+        }
+        if (air_index == AIR_SWORD && air_shell_pending && resolve_sword_phial(actor))
+            air_shell_pending = false;
+        if (air_index == AIR_AED && air_shell_pending && resolve_aed_phial(actor, false))
+            air_shell_pending = false;
+    }
+    unsigned end = air_early ? air_motion->early_end : air_motion->hit_end;
+    if (air_phase == AIR_LAND && frame >= end) {
+        close_air_hit(actor);
+        return;
+    }
+    unsigned start = air_phase == AIR_LAND ? air_motion->early_start : air_motion->hit_start;
+    if (air_hit_started || frame < start) return;
+    struct WeaponHit hit = {start, air_phase == AIR_LAND ? end : 255,
+        air_has_phials ? air_motion->power : air_motion->empty_power, air_motion->row};
+    air_hit_id = start_weapon_hit(actor, &hit, air_motion->mode, frame);
+    if (air_index == AIR_SAED && air_has_phials) scale_weapon_hit_element(actor, 5, 2);
+    /* f_36919c normally closes this work when its starting motion changes.
+     * The source tracks one hit across the descent and the landing. */
+    FIELD(Word, actor, AIR_HIT_FLAGS) &= ~HIT_CANCEL_ON_MOTION_CHANGE;
+    FIELD(float, actor, WEAPON_HIT_DELAY) = 0.f;
+    air_hit_live = air_hit_started = true;
+    air_shell_pending = air_index == AIR_SWORD && sword_buff_active(actor);
+    if (air_index == AIR_AED && air_has_phials && FIELD(uint8_t, actor, LOADED_PHIALS)) {
+        call(0x2ad4f4, actor, (Word)-1, 0, 0);
+        air_shell_pending = true;
+    }
+}
+
+static void stop_air_motion(Word actor)
+{
+    FIELD(uint8_t, actor, PHYSICS_MODE) = 0;
+    FIELD(uint8_t, actor, JUMP_FLAG) = 0;
+    for (unsigned i = 0; i < 3; ++i) FIELD(float, actor, VELOCITY + 4 * i) = 0.f;
+    FIELD(float, actor, GRAVITY) = 0.f;
+}
+
+static void read_air_commands(Word actor, float frame, unsigned start, unsigned pre, enum AirLanding landing)
+{
+    if (frame < start - pre) return;
+    buffer_hunter_art(actor, &air_art);
+    if (weapon_commands_suppressed(actor)) return;
+    unsigned pressed = FIELD(uint16_t, actor, HUNTER_PRESSED);
+    unsigned held = FIELD(uint16_t, actor, HUNTER_HELD);
+    if (pressed & BUTTON_B) {
+        air_commands |= 1u << AIR_EVADE;
+        air_evade_heading = input_heading(actor);
+    }
+    if (landing == AIR_RELEASE_LAND) return;
+    bool sword = landing == AIR_SWORD_LAND || landing == LEDGE_SWORD_LAND;
+    bool ordinary = landing >= LEDGE_SWORD_LAND;
+    unsigned weapon = weapon_button();
+    const unsigned combo = BUTTON_X | BUTTON_A;
+    bool direction = FIELD(uint16_t, actor, STICK_MAGNITUDE) >= 50;
+    if (sword && (ordinary || frame >= 27.f) && (pressed & weapon) && !(held & combo))
+        air_commands |= 1u << AIR_GUARD;
+    if ((held & (weapon | BUTTON_X)) == (weapon | BUTTON_X) && (pressed & (weapon | BUTTON_X)) && sword)
+        air_commands |= 1u << AIR_MORPH;
+    else if ((held & (weapon | BUTTON_A)) == (weapon | BUTTON_A) && (pressed & (weapon | BUTTON_A)) && sword)
+        air_commands |= 1u << AIR_LOAD;
+    else if (!sword && (pressed & weapon))
+        air_commands |= 1u << AIR_MORPH;
+    else if ((held & combo) == combo && (pressed & combo))
+        air_commands |= 1u << AIR_COMBO;
+    else if ((pressed & BUTTON_X) && (landing != AIR_SWORD_LAND || frame >= 22.f)) {
+        air_attack_heading = input_heading(actor);
+        bool rush = landing == AIR_AXE_LAND ? forward_attack_heading(actor, air_attack_heading) : direction;
+        air_commands |= 1u << (!sword && rush ? AIR_RUSH : AIR_X);
+    } else if (pressed & BUTTON_A) {
+        air_commands |= 1u << (landing == LEDGE_AXE_LAND && direction ? AIR_ADVANCING_ED : AIR_A);
+        if (landing == AIR_SWORD_LAND && direction && book_slide_enabled(actor)) {
+            int turn = (int16_t)(input_heading(actor) - FIELD(uint16_t, actor, HEADING));
+            air_slide = turn < -24576 || turn >= 24576 ? SWORD_SLIDE_BACK :
+                turn < -8192 ? SWORD_SLIDE_LEFT : turn >= 8192 ? SWORD_SLIDE_RIGHT : SWORD_SLIDE_FORWARD;
+        } else air_slide = SWORD_CHARGE_START;
+    }
+    /* The ledge graph can test the directional X branch before the
+       X+A branch. Keep both candidates until that node resolves them. */
+    if (landing == LEDGE_AXE_LAND && direction && (pressed & BUTTON_X)) {
+        air_commands |= 1u << AIR_RUSH;
+        air_attack_heading = input_heading(actor);
+    }
+}
+
+static void finish_air(Word actor)
+{
+    close_air_hit(actor);
+    air_actor = 0;
+    ledge_actor = 0;
+}
+
+static unsigned ledge_follow_command(Word actor, bool sword, enum LedgeFollowOrder order)
+{
+    static const enum AirFollow sword_orders[][7] = {
+        [LEDGE_SMALL_STILL] = {AIR_MORPH, AIR_LOAD, AIR_COMBO, AIR_A, AIR_X, AIR_EVADE, AIR_GUARD},
+        [LEDGE_STILL] = {AIR_MORPH, AIR_LOAD, AIR_COMBO, AIR_A, AIR_X, AIR_GUARD, AIR_EVADE},
+        [LEDGE_MOVING] = {AIR_MORPH, AIR_LOAD, AIR_COMBO, AIR_X, AIR_A, AIR_GUARD, AIR_EVADE},
+        [LEDGE_BIG_MOVING] = {AIR_MORPH, AIR_LOAD, AIR_COMBO, AIR_X, AIR_A, AIR_GUARD, AIR_EVADE},
+    };
+    static const enum AirFollow axe_orders[][7] = {
+        [LEDGE_SMALL_STILL] = {AIR_MORPH, AIR_COMBO, AIR_ADVANCING_ED, AIR_RUSH, AIR_A, AIR_X, AIR_EVADE},
+        [LEDGE_STILL] = {AIR_MORPH, AIR_COMBO, AIR_RUSH, AIR_ADVANCING_ED, AIR_A, AIR_X, AIR_EVADE},
+        [LEDGE_MOVING] = {AIR_MORPH, AIR_COMBO, AIR_ADVANCING_ED, AIR_RUSH, AIR_A, AIR_X, AIR_EVADE},
+        [LEDGE_BIG_MOVING] = {AIR_MORPH, AIR_RUSH, AIR_COMBO, AIR_ADVANCING_ED, AIR_A, AIR_X, AIR_EVADE},
+    };
+    const enum AirFollow *priority = sword ? sword_orders[order] : axe_orders[order];
+    for (unsigned i = 0; i < 7; ++i) {
+        unsigned mask = 1u << priority[i];
+        if ((air_commands & mask) && (priority[i] != AIR_EVADE || FIELD(float, actor, ROLL_STAMINA) >= 150.f))
+            return mask;
+    }
+    return 0;
+}
+
+static bool air_ground_follow(Word actor, float frame, unsigned start, unsigned pre,
+    enum AirLanding landing, enum LedgeFollowOrder order)
+{
+    read_air_commands(actor, frame, start, pre, landing);
+    bool sword = landing == AIR_SWORD_LAND || landing == LEDGE_SWORD_LAND;
+    if (landing == AIR_SWORD_LAND && !weapon_commands_suppressed(actor) &&
+        (FIELD(uint16_t, actor, HUNTER_PRESSED) & BUTTON_B) && frame >= 8.f) {
+        air_commands |= 1u << AIR_EVADE;
+        air_evade_heading = input_heading(actor);
+    }
+    if (!order && (air_commands & (1u << AIR_EVADE)) && frame >= (landing == AIR_SWORD_LAND ? 16.f : start) &&
+        FIELD(float, actor, ROLL_STAMINA) >= 150.f) {
+        finish_air(actor);
+        request_rise_roll(actor, air_evade_heading);
+        return true;
+    }
+    if (frame < start) return false;
+    unsigned commands = order ? ledge_follow_command(actor, sword, order) : air_commands;
+    struct HunterArtAction art = {0};
+    if (prepare_hunter_art(actor, &air_art, &art)) {
+        finish_air(actor);
+        perform_hunter_art(actor, &art);
+    } else if (commands & (1u << AIR_EVADE) && order) {
+        finish_air(actor);
+        request_rise_roll(actor, air_evade_heading);
+    } else if (commands & (1u << AIR_MORPH)) {
+        finish_air(actor);
+        request_action(actor, 16, sword ? MORPH_TO_AXE : MORPH_TO_SWORD);
+    } else if (commands & (1u << AIR_LOAD)) {
+        finish_air(actor);
+        request_action(actor, 16, sword_load_action(actor));
+    } else if ((commands & (1u << AIR_GUARD)) && (landing != AIR_SWORD_LAND || frame >= 45.f)) {
+        finish_air(actor);
+        request_action(actor, 32, 0);
+    } else if (commands & (1u << AIR_COMBO)) {
+        finish_air(actor);
+        if (sword) next_sword(actor, landing == LEDGE_SWORD_LAND ? SWORD_RUSH : SWORD_SHIELD);
+        else if (!start_ground_release(actor, RELEASE_AXE_CUE)) request_action(actor, 16, GROUND_RELEASE_ACTION);
+    } else if (commands & (1u << AIR_RUSH)) {
+        finish_air(actor);
+        if (!air_silkbind_steering || order) face_heading(actor, air_attack_heading);
+        next_axe(actor, AXE_RUSH);
+    } else if (commands & (1u << AIR_X)) {
+        finish_air(actor);
+        if (sword) next_sword(actor, landing == LEDGE_SWORD_LAND ? SWORD_VERTICAL : SWORD_ROUND);
+        else next_axe(actor, AXE_UP);
+    } else if (commands & (1u << AIR_A)) {
+        finish_air(actor);
+        if (sword) next_sword(actor, air_slide);
+        else next_axe(actor, landing == LEDGE_AXE_LAND ? AXE_ELEMENT_ONE : AXE_ELEMENT_TWO);
+    } else if (commands & (1u << AIR_ADVANCING_ED)) {
+        finish_air(actor);
+        next_axe(actor, AXE_RUSH_CUE);
+    } else return false;
+    return true;
+}
+
+static void air_landing_hit(Word actor, float frame)
+{
+    air_hit(actor, frame);
+    if (air_index == AIR_SAED && !air_burst_done && frame >= 108.f) {
+        air_burst_done = true;
+        unsigned phials = FIELD(uint8_t, actor, LOADED_PHIALS);
+        if (phials) {
+            call(0x2ad4f4, actor, -phials, 0, 0);
+            start_saed_phials(actor, phials, SAED_AIR);
+        }
+    }
+}
+
+static bool land_air_follow(Word actor, float frame)
+{
+    /* Sword 4221 -> 4222 uses four frames. Axe 4227/4228 -> 4229 uses six. */
+    unsigned start = 0, blend = air_index == AIR_AXE ? 6 : 4;
+    if (air_index == AIR_AED) {
+        /* MOT166 tests F28. Its descent loop always joins MOT131 at F64. */
+        start = air_phase == AIR_LOOP || frame >= 28.f ? 64 : 53;
+    } else if (air_index == AIR_SAED) {
+        /* The empty start checks MotionEnd before IsGround, then its loop
+           uses F110. The other late branches enter MOT133 at F108. */
+        if (!air_has_phials && (air_phase == AIR_LOOP || frame >= air_motion->attack_end)) start = 110;
+        else if (air_phase == AIR_LOOP || frame >= 54.f) start = 108;
+        else if (frame >= 38.f) start = 100;
+        else start = 70;
+        /* The fall loop and the post-slam pose have different wrist positions
+           on the GU rig. Ease the body across touchdown while the ground
+           motion, blade and phials enter their authored frames immediately. */
+        blend = start >= 108 ? 6 : start == 70 ? 4 : 2;
+    }
+    air_early = !air_hit_started;
+    stop_air_motion(actor);
+    if (!stage_air(actor, AIR_LAND, air_motion->land, start, blend)) return false;
+    if (start) air_landing_hit(actor, (float)start);
+    return true;
+}
+
+static void update_air_follow(Word actor)
+{
+    float frame = FIELD(float, actor, MAIN_FRAME);
+    unsigned length = air_length();
+    bool airborne = air_follow_in_flight(actor);
+    if (air_silkbind_steering && airborne) steer_silkbind_heading(actor, true);
+    if (airborne) {
+        if (air_phase != AIR_CHANGE) air_hit(actor, frame);
+        if (air_phase == AIR_CHANGE && frame < length) return;
+        if (hopper_grounded(actor)) {
+            if (land_air_follow(actor, frame)) return;
+        } else if (frame < length ||
+            (air_phase == AIR_CHANGE ? stage_air(actor, AIR_ATTACK, air_motion->attack, 0, 0) :
+                stage_air(actor, AIR_LOOP, air_motion->loop, 0, 0))) return;
+    } else if (air_phase == AIR_LAND) {
+        air_landing_hit(actor, frame);
+        if (!air_motion->recover && air_ground_follow(actor, frame, 20, air_index == AIR_SWORD ? 12 : 7,
+            air_index == AIR_SWORD ? AIR_SWORD_LAND : AIR_AXE_LAND, NO_LEDGE_ORDER)) return;
+        if (frame < length) return;
+        if (air_index == AIR_AXE) {
+            /* FSM 4229 -> 4371 joins MOT 119 after its F66–84 hit window. */
+            finish_air(actor);
+            next_axe_at(actor, AXE_SMASH, AXE_JUMP_RECOVERY_START);
+            return;
+        }
+        unsigned blend = air_index == AIR_AED && air_has_phials && !air_early ? 10 : 0;
+        if (air_motion->recover && stage_air(actor, AIR_RECOVER, air_motion->recover, 0, blend)) {
+            set_blade_form(actor, 1);
+            return;
+        }
+    } else if (air_ground_follow(actor, frame, air_index == AIR_SAED ? 106 : 80, 10, AIR_RELEASE_LAND, NO_LEDGE_ORDER) ||
+        frame < length) return;
+    finish_air(actor);
+    request_action(actor, 1, 0);
+}

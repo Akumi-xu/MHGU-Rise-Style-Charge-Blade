@@ -1,0 +1,18 @@
+﻿崛起风格盾斧 v0.9-Recomp
+Rise-Style Charge Blade v0.9-Recomp
+
+适用版本 / Requirements
+MHGU 1.4.0，Windows Recomp 0.21.1，Forge 2.0.0。
+MHGU 1.4.0, Windows Recomp 0.21.1, Forge 2.0.0.
+
+安装 / Install
+退出游戏。把本地构建的 romfs 放进 Recomp 的 mods/MHGU_Rise_Style_Charge_Blade/。更新时替换本 MOD 的 romfs。只启用一套崛起风格盾斧。
+Close the game. Put the locally built romfs inside Recomp’s mods/MHGU_Rise_Style_Charge_Blade/. Replace this mod’s romfs when updating. Enable only one copy.
+
+启用与设置 / Enable and configure
+装备盾斧后，在道具箱的「更改风格・狩技」中选择「崛起风格」。按 A 打开替换技，L/R 切换红蓝书。类型 5 操作已集成，使用时停用独立的 rise_controls.nro。音效随原生音量选项调节。
+Equip a Charge Blade and choose Rise Style under Change Style / Hunter Arts at the item box. Press A for Switch Skills and L/R to change scrolls. Type 5 controls are integrated. Disable the separate rise_controls.nro when using them. Sound effects follow the game volume settings.
+
+卸载 / Uninstall
+先在道具箱换回常用风格，再退出游戏并禁用这个 MOD。
+Switch back to a stock style at the item box, close the game, then disable this mod.

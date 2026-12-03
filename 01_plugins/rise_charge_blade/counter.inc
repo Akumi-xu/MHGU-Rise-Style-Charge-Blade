@@ -1,0 +1,773 @@
+/* Counter Peak Performance uses 16:85 as a native action carrier. */
+enum {
+    ACTION_GROUP = 0x2506, ACTION_NO = 0x250a, DRAWN = 0x2749,
+    MAIN_FRAME = 0x500, MAIN_MOTION = 0x4b4, PHIAL_CAPACITY = 0x2b84,
+    CB_FORM = 0x3328, PAD_SINGLETON = 0x2126888, PAD_HELD = 0x1d0, PAD_PRESSED = 0x1e0,
+    PAD_L = 0x100, PAD_R = 0x200, PAD_ZL = 0x400, PAD_X = 0x1000, PAD_A = 0x2000, PAD_Y = 0x8000,
+    /* f_4a79cc copies the translated cJoyData press edges to +0x1404.
+     * +0x13fc is the full held mask and remains set on every update. */
+    HUNTER_HELD = 0x13f4, HUNTER_PRESSED = 0x1404,
+    BUTTON_Y = 0x10, BUTTON_X = 0x20, BUTTON_A = 0x100, BUTTON_B = 0x80,
+    HUNTER_R = 0x40, HUNTER_ZR = 0x800,
+    GAME_OPTIONS = 0x1897f78, SHOULDER_SWAP = 0x446e,
+    HEALING_PHIAL_ACTION = 85, AXE_GUARD_SLOT = 244, SWORD_GUARD_SLOT = 245,
+    COUNTER_SUCCESS_SLOT = 246, SAW_PREP_SLOT = 247, STRIKE_PREP_SLOT = 248, RELEASE_PREP_SLOT = 249, SWORD_PREP_SLOT = 250,
+    AXE_GUARD_END = 40, GUARD_WINDOW = 155, SWORD_GUARD_END = 225,
+    SUCCESS_INPUT_END = 72, SUCCESS_END = 120,
+    STRIKE_PREP_END = 26, STRIKE_FOLLOW_START = 21, RELEASE_PREP_END = 48,
+    MORPH_TO_AXE = 11, MORPH_TO_SWORD = 37,
+};
+
+#include "rumble.inc"
+
+typedef Word (__attribute__((pcs("aapcs-vfp"))) *PlayMotion)(
+    Word, Word, Word, Word, float, float, float);
+enum CounterPhase { PREPARE_GUARD, HOLD_GUARD, PREPARE_SUCCESS, COUNTER_SUCCESS, STRIKE_PREP, RELEASE_PREP, SWORD_PREP, SAW_PREP };
+static Call original_weapon, original_guard, original_contact, original_guard_eligible, original_action, original_art;
+static Call original_movement;
+static bool counter_ready;
+static Word counter_actor;
+static enum CounterPhase counter_phase;
+static bool counter_started_in_axe;
+static bool counter_guard_buffered, counter_swap_buffered;
+static Word native_morph_actor;
+static unsigned native_morph_action;
+typedef struct {
+    void *address;
+    Word length;
+    const void *data, *original;
+    bool enabled;
+} CounterPatch;
+extern CounterPatch forge_patch_create(void *, const void *, Word, Word);
+extern void forge_patch_enable(CounterPatch *);
+extern void forge_patch_disable(CounterPatch *);
+extern void forge_patch_destroy(CounterPatch *);
+static CounterPatch counter_patches[7];
+
+static Word gameplay_pad(void)
+{
+    Word pad = FIELD(Word, base, PAD_SINGLETON);
+    if (!pad) return 0;
+    unsigned slot = FIELD(Word, pad, 0x6b60);
+    return slot < 9 ? pad + slot * 0xb50 : 0;
+}
+
+static unsigned weapon_button(void)
+{
+    Word options = FIELD(Word, base, GAME_OPTIONS);
+    return options && FIELD(uint8_t, options, SHOULDER_SWAP) ? HUNTER_ZR : HUNTER_R;
+}
+
+static Word physical_weapon_button(void)
+{
+    unsigned mode = rise_control_mode();
+    if (mode) return mode == 1 ? SETTINGS_MORPH : PAD_R;
+    return weapon_button() == HUNTER_ZR ? SETTINGS_MORPH : PAD_R;
+}
+
+static bool sheathed_axe_pressed(Word pressed)
+{
+    if (rise_control_mode() == 1) return (pressed & SETTINGS_MORPH) != 0;
+    Word pad = gameplay_pad();
+    Word chord = physical_weapon_button() | PAD_X | PAD_A;
+    return pad && (pressed & chord) && (FIELD(Word, pad, PAD_HELD) & chord) == chord;
+}
+
+static bool weapon_pressed(Word actor)
+{
+    return (FIELD(uint16_t, actor, HUNTER_PRESSED) & weapon_button()) != 0;
+}
+
+static bool art_modifier_held(void)
+{
+    Word pad = gameplay_pad();
+    return pad && (FIELD(Word, pad, PAD_HELD) & PAD_ZL);
+}
+
+static bool radial_owns_input(Word actor);
+static bool begin_selected_item(Word actor);
+static unsigned sheathe_motion(Word actor, Word native_motion);
+static bool field_gait_bound(Word actor);
+static void bind_field_gait(Word actor, Word *motion, Word *flags, float *blend, float *start, float *rate);
+static void bind_field_dive(Word actor, Word *motion, Word *flags, float *blend, float *start, float *rate);
+static bool field_dive_in_flight(Word actor);
+
+static bool weapon_commands_suppressed(Word actor)
+{
+    return radial_owns_input(actor) || art_modifier_held();
+}
+
+static bool contains_motion_set(Word actor, const unsigned *slots, unsigned count)
+{
+    Word resource = FIELD(Word, actor, 0xf04 + 20);
+    Word bank = resource ? FIELD(Word, resource, 0x64) : 0;
+    if (!bank) return false;
+    unsigned capacity = FIELD(uint16_t, bank, 6);
+    for (unsigned i = 0; i < count; ++i)
+        if (slots[i] >= capacity || !FIELD(Word, bank, 8 + 4 * slots[i])) return false;
+    return true;
+}
+
+static bool contains_counter_motions(Word actor)
+{
+    Word resource = FIELD(Word, actor, 0xf04 + 20);
+    Word bank = resource ? FIELD(Word, resource, 0x64) : 0;
+    if (!bank || FIELD(uint16_t, bank, 6) <= RELEASE_PREP_SLOT)
+        return false;
+    for (unsigned slot = AXE_GUARD_SLOT; slot <= RELEASE_PREP_SLOT; ++slot) {
+        if (!FIELD(Word, bank, 8 + slot * 4))
+            return false;
+    }
+    return true;
+}
+
+static bool play_blade_motion_blended(Word actor, unsigned slot, float start, float speed, unsigned blend)
+{
+    Word vtable = FIELD(Word, actor, 0);
+    PlayMotion play = (PlayMotion)(uintptr_t)FIELD(Word, vtable, 0xc4);
+    /* GU adds two frames to positive blends. For a two-frame source fade,
+       choose a positive input whose sum with 2 rounds to exactly 2.0f. */
+    float native_blend = blend > 2 ? (float)(blend - 2) : blend == 2 ? 0x1p-24f : 0.f;
+    play(actor, 0, 5000 + slot, blend ? 0x81 : 0, native_blend, start, speed);
+    return FIELD(uint16_t, actor, MAIN_MOTION) == 0x500 + slot;
+}
+
+static bool play_blade_motion(Word actor, unsigned slot, float start, float speed)
+{
+    return play_blade_motion_blended(actor, slot, start, speed, 0);
+}
+
+static bool play_counter_motion(Word actor, unsigned slot)
+{
+    return play_blade_motion(actor, slot, 0.f, 1.f);
+}
+
+static unsigned extended_source[11];
+static unsigned current_blade_slot(Word actor)
+{
+    unsigned slot = FIELD(uint16_t, actor, MAIN_MOTION) - 0x500u;
+    if (slot == 0 || slot == 8 || slot == 10) {
+        unsigned source = extended_source[slot];
+        if (!source || !contains_motion_set(actor, &source, 1)) return 0;
+        Word bank = FIELD(Word, FIELD(Word, actor, 0xf18), 0x64);
+        return FIELD(Word, bank, 8 + 4 * slot) == FIELD(Word, bank, 8 + 4 * source) ? source : 0;
+    }
+    return slot;
+}
+
+static unsigned private_motion_slot(Word actor, unsigned slot)
+{
+    if (slot >= 256) {
+        Word resource = FIELD(Word, actor, 0xf04 + 20);
+        Word bank = FIELD(Word, resource, 0x64);
+        static const unsigned aliases[] = {8, 10, 0};
+        static unsigned next_alias;
+        /* Native carrier IDs use eight bits. Keep previous poses available to blend. */
+        unsigned alias = aliases[next_alias];
+        next_alias = (next_alias + 1) % (sizeof(aliases) / sizeof(*aliases));
+        FIELD(Word, bank, 8 + 4 * alias) = FIELD(Word, bank, 8 + 4 * slot);
+        extended_source[alias] = slot;
+        slot = alias;
+    }
+    return slot;
+}
+
+static bool play_private_motion(Word actor, unsigned slot, unsigned *bound_slot)
+{
+    slot = private_motion_slot(actor, slot);
+    if (!play_counter_motion(actor, slot)) return false;
+    *bound_slot = slot;
+    return true;
+}
+
+static bool is_action(Word actor, unsigned group, unsigned action)
+{
+    return FIELD(uint16_t, actor, ACTION_GROUP) == group && FIELD(uint16_t, actor, ACTION_NO) == action;
+}
+
+static void request_action(Word actor, unsigned group, unsigned action)
+{
+    call(0x2ab670, actor, group, action, 0);
+}
+
+static void request_native_morph(Word actor, unsigned action)
+{
+    request_action(actor, 16, action);
+    if (is_action(actor, 16, action)) {
+        native_morph_actor = actor;
+        native_morph_action = action;
+    }
+}
+
+static void set_blade_form(Word actor, Word sword)
+{
+    Call set_form = (Call)(uintptr_t)FIELD(Word, FIELD(Word, actor, 0), 0x84c);
+    set_form(actor, sword, 0, 0);
+}
+
+static uint16_t input_heading(Word actor);
+static void face_heading(Word actor, uint16_t heading);
+static void set_main_motion_rate(Word actor, float rate);
+static bool begin_wound_release(Word actor);
+static bool ready_bound(Word actor);
+static bool ready_weapon_joined(Word actor);
+static unsigned ready_weapon_motion(Word actor);
+static bool airdash_bound(Word actor);
+static bool airdash_in_flight(Word actor);
+static bool air_follow_bound(Word actor);
+static bool air_follow_in_flight(Word actor);
+static bool air_weapon_joined(Word actor);
+static bool start_air_follow(Word actor, unsigned action, bool from_axe);
+static bool ledge_bound(Word actor);
+static bool ledge_in_flight(Word actor);
+static bool load_bound(Word actor);
+static bool load_axe_clip(Word actor);
+static bool scroll_bound(Word actor);
+static bool scroll_sheathed(Word actor);
+static bool scroll_chord_edge(Word actor);
+static bool scroll_chord(Word actor, bool pressed);
+enum SilkSkill { SILK_ADVANCE, SILK_DASH, SILK_COUNTER, SILK_HOPPER, SILK_READY };
+static enum SilkSkill active_silk;
+static bool scroll_menu_open(void);
+static bool dash_airborne(Word actor);
+static bool dash_bound(Word actor);
+static bool wiredash_chain_window(Word actor);
+static bool wire_landing_wire_window(Word actor);
+static bool queue_wiredash_input(Word actor, unsigned kind);
+static bool start_wiredash(Word actor, unsigned kind);
+static bool medicine_wire_window(Word actor, float anticipation);
+static void reserve_medicine_wire(unsigned kind);
+static bool try_wirefall(Word actor);
+static void remember_medicine_delta(Word actor, int32_t amount);
+static void update_wiredash(Word actor);
+static enum SilkSkill current_skill(unsigned slot);
+static unsigned available_bug(void);
+static bool silk_motion_available(Word actor, enum SilkSkill skill);
+static bool scroll_single_art_edge(unsigned slot);
+static void spend_bug(unsigned bug, enum SilkSkill skill);
+static bool scroll_waits_for_face(Word actor, unsigned slot);
+static bool scroll_selects_saw(Word actor);
+static bool scroll_selects_normal_morph(Word actor);
+static void switch_book_arts(Word actor, unsigned book);
+static bool start_scroll(Word actor);
+static void request_drawn_walk(Word actor, bool forward);
+static bool roll_draw_bound(Word actor);
+static bool resolve_sword_phial(Word actor);
+static void arm_pin_axe_hit(Word actor, unsigned work);
+static Call original_airdash_shell;
+enum PhialProfile {
+    PHIAL_NATIVE, PHIAL_HIGH_PRESSURE, PHIAL_SAED_IMPACT, PHIAL_SAED_ELEMENT,
+    PHIAL_SAED_COUNTER_IMPACT, PHIAL_SAED_COUNTER_ELEMENT,
+    PHIAL_GUARD_IMPACT, PHIAL_GUARD_ELEMENT, PHIAL_PIN_IMPACT, PHIAL_PIN_ELEMENT,
+    PHIAL_AIRDASH_IMPACT, PHIAL_AIRDASH_ELEMENT,
+    PHIAL_SAED_SLAM, PHIAL_SAED_COUNTER_SLAM,
+};
+static bool spawn_phial_at(Word actor, const float position[3], enum PhialProfile profile);
+static bool show_saed_phial(Word actor, const float at[3], enum PhialProfile profile);
+static bool pin_phials_available(void);
+static void spawn_positioned_phial(Word actor, float height, float forward, enum PhialProfile profile);
+static bool resolve_aed_phial(Word actor, bool counter);
+static bool resolve_axe_phial(Word actor);
+
+#include "hopper.inc"
+#include "roll.inc"
+enum { ENERGY_BLADE_ACTION = 83, MAIN_MOTION_RATE = 0x50c, PLAYER_MOTION_RATE = 0x14b0, WEAPON_HIT_TARGET = 0x30d0 };
+enum ComboMorphCue { MORPH_SWORD_START = 288, MORPH_ED2_NORMAL, MORPH_ED2_COUNTER, MORPH_PRESSURE = 292 };
+static bool start_combo_morph(Word actor, unsigned action, unsigned slot);
+#include "sword.inc"
+#include "release.inc"
+#include "saw_hit.inc"
+#include "axe.inc"
+#include "advance.inc"
+#include "root_turn.inc"
+#include "roll_draw.inc"
+#include "morph.inc"
+#include "load.inc"
+#include "ready.inc"
+#include "swap.inc"
+#include "pin.inc"
+#include "phial_hit.inc"
+#include "airdash.inc"
+#include "air.inc"
+#include "ledge.inc"
+#include "roll_follow.inc"
+#include "guard.inc"
+#include "drawn_walk.inc"
+#include "field_gait.inc"
+#include "field_dive.inc"
+
+static bool replace_ground_draw(Word actor, Word group, Word action)
+{
+    /* Accept the same grounded draw requests as the GU command reader. */
+    enum RollDraw draw;
+    if (group == 1 && action == 1) draw = ROLL_DRAW_READY;
+    else if (group == 16 && action == 33) draw = ROLL_DRAW_SWORD;
+    else if (group == 16 && action == 0) draw = ROLL_DRAW_AXE;
+    else return false;
+    if (!combat_active(actor) || !scroll_idle(actor) || (FIELD(uint8_t, actor, DRAWN) & 1) ||
+        FIELD(uint8_t, actor, PHYSICS_MODE) != 0 || art_modifier_held() || scroll_menu_open())
+        return false;
+    if (!begin_ground_draw(actor, draw, input_heading(actor))) return false;
+    forge_log(1, "[rise-cb] grounded draw %u from native %u:%u", draw, group, action);
+    return true;
+}
+
+static bool scoped_field_request(Word actor,Word group,Word action,Word param,Call submit,Word *result)
+{
+    *result=0;
+    if (field_dive_owned(actor) && (group == 1 || group == 2)) return true;
+    if (group == 1 && (action == 6 || action == FIELD_DIVE_ACTION) && field_prepare_dive(actor)) {
+        *result = submit(actor, 1, FIELD_DIVE_ACTION, param);
+        if (!field_dive_owned(actor)) field_dive.actor = 0;
+        return true;
+    }
+    if (group == 2 && action == FIELD_GU_ESCAPE_ACTION && combat_active(actor) &&
+        !(FIELD(uint8_t, actor, DRAWN) & 1) && !FIELD(uint8_t, actor, PHYSICS_MODE) &&
+        field_has_escape_motion(actor)) {
+        *result=is_action(actor,2,FIELD_DASH_ACTION)?0:submit(actor,2,FIELD_DASH_ACTION,param);
+        return true;
+    }
+    if (((group == 1 && action == 26) || (group == 2 && action == FIELD_STOP_ACTION)) &&
+        field_tired_bound(actor) && combat_active(actor) && field_sprint_held() &&
+        FIELD(uint16_t, actor, STICK_MAGNITUDE) >= FIELD_STICK_MIN)
+        return true;
+    if (group == 2 && action == FIELD_LIGHT_WALK_ACTION && !field_allow_light_walk(actor)) return true;
+    if (group == 2 && action == FIELD_BACKWARD_ACTION && !(FIELD(uint8_t, actor, DRAWN) & 1) &&
+        !FIELD(uint8_t, actor, PHYSICS_MODE) && combat_active(actor) &&
+        (is_action(actor, 1, 0) || is_action(actor, 2, FIELD_LIGHT_WALK_ACTION))) {
+        Word pad = gameplay_pad();
+        unsigned target = pad && (FIELD(Word, pad, PAD_HELD) & PAD_R) ? FIELD_DASH_ACTION : FIELD_RUN_ACTION;
+        *result=submit(actor, 2, target, 0);
+        return true;
+    }
+    return false;
+}
+
+static Word accept_action(Word actor, Word group, Word action, Word param)
+{
+    Word field_result;
+    if(scoped_field_request(actor,group,action,param,original_action,&field_result))return field_result;
+    if (radial_owns_input(actor) && combat_active(actor) && (group == 16 ||
+        (group == 32 && action <= 2) || (group == 1 && (action == 1 || roll_action(action)))))
+        return 0;
+    if (counter_ready && scroll_chord(actor, true) && scroll_idle(actor) && start_scroll(actor))
+        return 0;
+    if (counter_ready && group == 16 && scroll_chord(actor, false)) return 0;
+    if (combat_active(actor) && scroll_idle(actor) && art_modifier_held()) {
+        bool draw_request = group == 1 && action == 1;
+        Word pad = gameplay_pad();
+        bool aiming = pad && (FIELD(Word,pad,PAD_HELD) & SETTINGS_MORPH);
+        if ((draw_request || group == 16 || group == 32) &&
+            (aiming || scroll_chord(actor,false) || scroll_waits_for_face(actor,0) ||
+             scroll_waits_for_face(actor,1))) return 0;
+    }
+    if (dash_bound(actor) && (group == 16 || group == 32 ||
+        (group == 1 && dash_airborne(actor) && roll_action(action)))) return 0;
+    const struct RollFollowWindows *roll = roll_follow_windows(actor);
+    bool sheathe = group == 1 && blade_sheathe_request(action);
+    if (roll && (group == 16 || group == 32 || (sheathe && roll->sheathe.start)))
+        return 0;
+    if (can_rise_roll(actor) && rise_roll_bound(actor) && roll_slot == ROLL_COMMON_SLOT &&
+        (group == 16 || group == 32 || (group == 1 && action == 23))) return 0;
+    if (roll_draw_bound(actor) && combat_active(actor) &&
+        (group == 16 || (group == 32 && action <= 2) || (group == 1 && roll_action(action)) || sheathe))
+        return 0;
+    if (scroll_bound(actor) && combat_active(actor) &&
+        (group == 16 || group == 32 || (group == 1 && roll_action(action)) || sheathe))
+        return 0;
+    /* Type 3 can queue a normal weapon move on the same chord as the art. */
+    if (counter_ready && group == 16 && (actor == counter_actor || actor == ready_actor) &&
+        FIELD(uint16_t, actor, ACTION_GROUP) == 32 && combat_active(actor))
+        return 0;
+    if (group == 1 && (ready_bound(actor) || (actor == counter_actor &&
+        FIELD(uint16_t, actor, ACTION_GROUP) == 32)) &&
+        (roll_action(action) || sheathe) && combat_active(actor))
+        return 0;
+    if (load_bound(actor) && (group == 16 || (group == 1 && roll_action(action)) || sheathe) &&
+        combat_active(actor))
+        return 0;
+    if (air_follow_bound(actor) && combat_active(actor) &&
+        (group == 16 || group == 32 || (group == 1 && roll_action(action)) || sheathe))
+        return 0;
+    if (ledge_bound(actor) && !ledge_in_flight(actor) && combat_active(actor) &&
+        (group == 16 || group == 32 || (group == 1 && roll_action(action)) || sheathe))
+        return 0;
+    /* The donor command reader owns ordinary attacks during these clips. */
+    if (group == 16 && action < ENERGY_BLADE_ACTION && combat_active(actor) &&
+        (sword_active(actor) || axe_active(actor))) return 0;
+    if (axe_active(actor) && saw_buff_active(actor) &&
+        (group == 16 || (group == 1 && roll_action(action)) || sheathe) && combat_active(actor))
+        return 0;
+    if (counter_ready && (actor == hopper_actor || actor == airdash_actor) && group == 16 &&
+        is_action(actor, 16, LIMIT_BREAK_ACTION) && combat_active(actor))
+        return 0;
+    if (counter_ready && actor == advance_actor && group == 16 &&
+        is_action(actor, 16, ENERGY_BLADE_ACTION) && combat_active(actor))
+        return 0;
+    if (group == 16 && action < ENERGY_BLADE_ACTION && morph_active(actor) && combat_active(actor))
+        return 0;
+    if (morph_recoil_active(actor) && combat_active(actor) &&
+        (group == 16 || (group == 1 && roll_action(action)) || sheathe)) return 0;
+    if (group == 1 && roll_action(action) && can_rise_roll(actor)) {
+        if (ordinary_guard_bound(actor)) {
+            /* GU may dispatch a side roll before the ordinary guard handler runs. */
+            prepare_ordinary_guard_roll(actor);
+            return original_action(actor, 1, 6, 0);
+        }
+        prepare_rise_roll(actor, input_heading(actor), FIELD(uint16_t, actor, ACTION_GROUP) == 16);
+    }
+    if (counter_ready && replace_ground_draw(actor, group, action)) return 0;
+    /* GU uses action 6 for simultaneous weapon + X from sword idle.
+     * Its guard-first path already requests the configurable morph carrier. */
+    if (group == 16 && action == 6 && counter_ready && combat_active(actor) && scroll_idle(actor) &&
+        (FIELD(uint8_t, actor, DRAWN) & 1) && FIELD(Word, actor, CB_FORM) &&
+        !FIELD(uint8_t, actor, PHYSICS_MODE) && !art_modifier_held() && contains_morph_motions(actor)) {
+        unsigned chord = weapon_button() | BUTTON_X;
+        if ((FIELD(uint16_t, actor, HUNTER_HELD) & chord) == chord &&
+            (FIELD(uint16_t, actor, HUNTER_PRESSED) & chord)) action = MORPH_TO_AXE;
+    }
+    return original_action(actor, group, action, param);
+}
+
+static Word select_art_action(Word actor, Word group, Word action, Word param)
+{
+    if (field_dive_owned(actor) && field_dive.clip && combat_active(actor)) return 0;
+    if (combat_active(actor)) return 0;
+    return original_art(actor, group, action, param);
+}
+
+static Word weapon_update(Word actor, Word b, Word c, Word d)
+{
+    if (dash_bound(actor) && combat_active(actor)) { update_wiredash(actor); return 0; }
+    if (roll_draw_bound(actor) && combat_active(actor)) {
+        update_roll_draw(actor);
+        return 0;
+    }
+    if (scroll_bound(actor) && combat_active(actor)) {
+        update_scroll(actor);
+        return 0;
+    }
+    if (counter_ready && combat_active(actor)) {
+        if (air_follow_bound(actor)) {
+            update_air_follow(actor);
+            return 0;
+        }
+        if (FIELD(uint16_t, actor, ACTION_GROUP) == 16 && FIELD(uint8_t, actor, PHYSICS_MODE) == 2 &&
+            start_air_follow(actor, FIELD(uint16_t, actor, ACTION_NO), !FIELD(Word, actor, CB_FORM)))
+            return 0;
+    }
+    if (counter_ready && original_morph_equipment && original_morph_placement &&
+        (is_action(actor, 16, MORPH_TO_AXE) || is_action(actor, 16, MORPH_TO_SWORD)) &&
+        actor != native_morph_actor && combat_active(actor) &&
+        contains_morph_motions(actor) && update_morph(actor))
+        return 0;
+    if (counter_ready && is_action(actor, 16, ENERGY_BLADE_ACTION) && combat_active(actor) &&
+        contains_advance_motions(actor) && update_advance(actor))
+        return 0;
+    if (counter_ready && hopper_ready && is_action(actor, 16, LIMIT_BREAK_ACTION) && combat_active(actor)) {
+        if (actor == airdash_actor || (actor != hopper_actor && active_silk == SILK_DASH)) {
+            if (update_airdash(actor)) return 0;
+        } else if (contains_hopper_motions(actor) && update_hopper(actor)) {
+            return 0;
+        }
+    }
+    if (counter_ready && is_action(actor, 16, READY_ART_ACTION) && combat_active(actor) && begin_ready_stance(actor))
+        return 0;
+    if (counter_ready && original_morph_equipment && original_morph_placement &&
+        FIELD(uint16_t, actor, ACTION_GROUP) == 16 && combat_active(actor) && update_ground_release(actor))
+        return 0;
+    if (counter_ready && original_morph_equipment && original_morph_placement &&
+        FIELD(uint16_t, actor, ACTION_GROUP) == 16 && combat_active(actor) &&
+        (update_load(actor) || update_sword(actor) || update_axe(actor)))
+        return 0;
+    if (!counter_ready || !is_action(actor, 16, HEALING_PHIAL_ACTION) ||
+        !combat_active(actor) || !contains_counter_motions(actor))
+        return original_weapon(actor, b, c, d);
+    counter_started_in_axe = FIELD(Word, actor, CB_FORM) == 0;
+    request_action(actor, 32, 0);
+    if (!is_action(actor, 32, 0))
+        return original_weapon(actor, b, c, d);
+    counter_actor = actor;
+    counter_phase = PREPARE_GUARD;
+    counter_guard_buffered = false;
+    forge_log(1, "[rise-cb] Hunter Art started counter in %s form",
+        counter_started_in_axe ? "axe" : "sword");
+    return 0;
+}
+
+static bool counter_resume_guard(Word actor, float frame, float start, float pre)
+{
+    if (frame >= start - pre && !weapon_commands_suppressed(actor) &&
+        (FIELD(uint16_t, actor, HUNTER_HELD) & weapon_button()))
+        counter_guard_buffered = true;
+    if (!counter_guard_buffered || frame < start) return false;
+    counter_guard_buffered = false;
+    counter_actor = 0;
+    request_action(actor, 32, 0);
+    return true;
+}
+
+static bool counter_follow_swap(Word actor, float frame, unsigned start, unsigned end, unsigned pre)
+{
+    if (in_input_window(frame, start, end, pre) && scroll_chord(actor, true))
+        counter_swap_buffered = true;
+    if (!counter_swap_buffered || !in_input_window(frame, start, end, 0)) return false;
+    counter_swap_buffered = false;
+    if (!start_scroll(actor)) return false;
+    counter_actor = 0;
+    forge_log(1, "[rise-cb] Counter Peak Performance dispatched Swap at %.1f", (double)frame);
+    return true;
+}
+
+static Word guard_update(Word actor, Word b, Word c, Word d)
+{
+    if (morph_recoil_active(actor) && combat_active(actor))
+        return update_morph_recoil(actor, b, c, d);
+    if (actor == ready_actor && combat_active(actor))
+        return update_ready_guard(actor, b, c, d);
+    if (!combat_active(actor))
+        return original_guard(actor, b, c, d);
+    if (actor != counter_actor)
+        return update_ordinary_guard(actor, b, c, d);
+
+    if (counter_phase == PREPARE_GUARD && is_action(actor, 32, 0)) {
+        Word result = original_guard(actor, b, c, d);
+        unsigned slot = counter_started_in_axe ? AXE_GUARD_SLOT : SWORD_GUARD_SLOT;
+        if (is_action(actor, 32, 0) && play_counter_motion(actor, slot)) {
+            counter_phase = HOLD_GUARD;
+            counter_swap_buffered = false;
+            forge_log(1, "[rise-cb] counter guard motion bound");
+        } else {
+            forge_log(2, "[rise-cb] counter guard could not bind (action=%u motion=%u)",
+                FIELD(uint16_t, actor, ACTION_NO), FIELD(uint16_t, actor, MAIN_MOTION));
+            counter_actor = 0;
+        }
+        return result;
+    }
+    if (counter_phase == PREPARE_SUCCESS) {
+        request_action(actor, 32, 2);
+        if (!is_action(actor, 32, 2)) {
+            counter_actor = 0;
+            return original_guard(actor, b, c, d);
+        }
+        Word result = original_guard(actor, b, c, d);
+        if (is_action(actor, 32, 2) && play_counter_motion(actor, COUNTER_SUCCESS_SLOT)) {
+            counter_phase = COUNTER_SUCCESS;
+            counter_swap_buffered = false;
+            play_blade_rumble(actor, rumble_guard_saw);
+            forge_log(1, "[rise-cb] counter success motion bound");
+        } else {
+            counter_actor = 0;
+        }
+        return result;
+    }
+    float frame = FIELD(float, actor, MAIN_FRAME);
+    unsigned motion = FIELD(uint16_t, actor, MAIN_MOTION);
+    if (counter_phase == HOLD_GUARD) {
+        if (is_action(actor, 32, 0) && motion == 0x500 + AXE_GUARD_SLOT) {
+            if (frame < AXE_GUARD_END) return 0;
+            set_blade_form(actor, 1);
+            /* ChargeAxe 4488→4489 enters the shared hold at F40. */
+            if (play_blade_motion(actor, SWORD_GUARD_SLOT, AXE_GUARD_END, 1.f)) return 0;
+        }
+        if (is_action(actor, 32, 0) && motion == 0x500 + SWORD_GUARD_SLOT && frame < GUARD_WINDOW)
+            return 0;
+        if (is_action(actor, 32, 0) && motion == 0x500 + SWORD_GUARD_SLOT) {
+            request_action(actor, 32, 2);
+            if (is_action(actor, 32, 2)) {
+                Word result = original_guard(actor, b, c, d);
+                if (!play_blade_motion(actor, SWORD_GUARD_SLOT, frame, 1.f))
+                    counter_actor = 0;
+                return result;
+            }
+        }
+    }
+
+    if (counter_phase == HOLD_GUARD && is_action(actor, 32, 2) &&
+        motion == 0x500 + SWORD_GUARD_SLOT) {
+        if (!counter_started_in_axe && counter_resume_guard(actor, frame, 200.f, 20.f)) return 0;
+        if (counter_follow_swap(actor, frame, 200, 0, counter_started_in_axe ? 0 : 20) ||
+            frame < SWORD_GUARD_END) return 0;
+    }
+
+    if (counter_phase == COUNTER_SUCCESS &&
+        motion == 0x500 + COUNTER_SUCCESS_SLOT) {
+        if (counter_follow_swap(actor, frame, 0, SUCCESS_INPUT_END, 0)) return 0;
+        unsigned combo = BUTTON_X | BUTTON_A;
+        if (in_input_window(frame, 0, SUCCESS_INPUT_END, 0) && !weapon_commands_suppressed(actor)) {
+            unsigned press = FIELD(uint16_t, actor, HUNTER_PRESSED) & combo;
+            unsigned held = FIELD(uint16_t, actor, HUNTER_HELD) & combo;
+            if (press && held == combo && play_counter_motion(actor, RELEASE_PREP_SLOT)) {
+                counter_phase = RELEASE_PREP;
+                set_blade_form(actor, 0);
+                return 0;
+            }
+            if (press == BUTTON_A && play_counter_motion(actor, STRIKE_PREP_SLOT)) {
+                counter_phase = STRIKE_PREP;
+                set_blade_form(actor, 0);
+                return 0;
+            }
+            if (press == BUTTON_X && contains_load_motions(actor)) {
+                if (scroll_selects_saw(actor) && contains_saw_motions(actor) && play_counter_motion(actor, SAW_PREP_SLOT)) {
+                    counter_phase = SAW_PREP;
+                    set_blade_form(actor, 0);
+                    return 0;
+                }
+                if (play_counter_motion(actor, SWORD_PREP_SLOT)) {
+                    counter_phase = SWORD_PREP;
+                    return 0;
+                }
+            }
+        }
+        if (counter_resume_guard(actor, frame, 95.f, 18.f)) return 0;
+        if (frame < SUCCESS_END)
+            return 0;
+    }
+    if (counter_phase == STRIKE_PREP && motion == 0x500 + STRIKE_PREP_SLOT) {
+        if (frame < STRIKE_PREP_END) return 0;
+        counter_actor = 0;
+        /* The last pose of MOT 335 matches MOT 119 F21. Continue from
+         * there so the shared Axe Smash retains its original hit window. */
+        next_axe_at(actor, AXE_SMASH, STRIKE_FOLLOW_START);
+        return 0;
+    }
+    if (counter_phase == RELEASE_PREP && motion == 0x500 + RELEASE_PREP_SLOT) {
+        if (frame < RELEASE_PREP_END) return 0;
+        counter_actor = 0;
+        if (!begin_wound_release(actor)) request_action(actor, 16, GROUND_RELEASE_ACTION);
+        return 0;
+    }
+    if (counter_phase == SWORD_PREP && motion == 0x500 + SWORD_PREP_SLOT) {
+        if (frame < 38.f) return 0;
+        counter_actor = 0;
+        start_pressure_slash(actor);
+        return 0;
+    }
+    if (counter_phase == SAW_PREP && motion == 0x500 + SAW_PREP_SLOT) {
+        if (frame < 74.f) return 0;
+        counter_actor = 0;
+        next_axe(actor, AXE_SAW_CUT);
+        return 0;
+    }
+    counter_actor = 0;
+    request_action(actor, 1, 0);
+    return 0;
+}
+
+static bool counter_window(Word actor)
+{
+    unsigned motion = FIELD(uint16_t, actor, MAIN_MOTION);
+    float frame = FIELD(float, actor, MAIN_FRAME);
+    return counter_phase == HOLD_GUARD && is_action(actor, 32, 0) &&
+        ((motion == 0x500 + AXE_GUARD_SLOT && frame < AXE_GUARD_END) ||
+         (motion == 0x500 + SWORD_GUARD_SLOT && frame < GUARD_WINDOW));
+}
+
+static Word guard_eligible(Word actor, Word angle, Word c, Word d)
+{
+    bool morph = morph_active(actor);
+    bool ready = ready_bound(actor);
+    bool draw = roll_draw_bound(actor);
+    if ((morph || sword_active(actor) || ready || draw) && combat_active(actor)) {
+        bool guarding = ready ? ready_guard_window(actor) : morph ? morph_guard_window(actor) :
+            draw ? roll_draw_guard(actor) : sword_guard_window(actor);
+        if (!guarding) return 0;
+        unsigned facing = FIELD(uint16_t, actor, HEADING);
+        return (uint16_t)(facing - angle + 0x4000u) <= 0x8000u &&
+            !(FIELD(uint8_t, actor, 0x3215) & 1);
+    }
+    if (counter_ready && actor == counter_actor && FIELD(uint16_t, actor, ACTION_GROUP) == 32 &&
+        !counter_window(actor) && combat_active(actor))
+        return 0;
+    return original_guard_eligible(actor, angle, c, d);
+}
+
+static Word guard_contact(Word actor, Word kind, Word hit, Word damage)
+{
+    bool rise_guard = counter_ready && kind <= 2 && combat_active(actor);
+    bool can_counter = rise_guard && actor == counter_actor && counter_window(actor);
+    bool can_ready = rise_guard && ready_guard_window(actor);
+    bool morph_guard = rise_guard && morph_active(actor) && morph_guard_window(actor);
+    bool sword_guard = rise_guard && sword_active(actor) && sword_guard_window(actor);
+    bool draw_guard = rise_guard && roll_draw_guard(actor);
+    bool ordinary_guard = rise_guard && actor != counter_actor && actor != ready_actor &&
+        FIELD(uint16_t, actor, ACTION_GROUP) == 32;
+    bool guard_burst = original_native_guard_phial && !can_counter && (can_ready || morph_guard || sword_guard || draw_guard) &&
+        FIELD(Word, actor, SHIELD_CHARGE) == RED_SHIELD && FIELD(float, actor, SHIELD_TIME) > 0.f;
+    uint16_t heading = guard_burst ? FIELD(uint16_t, actor, HEADING) : 0;
+    Word result = original_contact(actor, can_counter ? 0 : kind, hit, damage);
+    unsigned reaction = FIELD(uint16_t, actor, ACTION_GROUP) == 32 ? FIELD(uint16_t, actor, ACTION_NO) : 0;
+    if (can_ready && reaction) {
+        if (reaction == 3 || reaction == 4) {
+            ready_phase = READY_HIT;
+            forge_log(1, "[rise-cb] Ready Stance accepted guard reaction %u", reaction);
+        } else if (reaction == 5) {
+            set_blade_form(actor, 1);
+            ready_actor = 0;
+            forge_log(1, "[rise-cb] Ready Stance took heavy guard recoil");
+        }
+    }
+    if (morph_guard) {
+        close_morph_hit(actor);
+        morph_actor = 0;
+    }
+    if (ordinary_guard || morph_guard || sword_guard || draw_guard)
+        bind_guard_recoil(actor, morph_guard && !morph_standard);
+    else if (morph_recoil.actor == actor) morph_recoil.actor = 0;
+    if (guard_burst && reaction >= 3 && reaction <= (can_ready ? 4u : 5u))
+        spawn_guard_phial(actor, heading);
+    if (can_counter && reaction >= 3 && reaction <= 5) {
+        set_blade_form(actor, 1);
+        call(0x2ad4f4, actor, FIELD(uint8_t, actor, PHIAL_CAPACITY), 0, 0);
+        counter_phase = PREPARE_SUCCESS;
+        forge_log(1, "[rise-cb] native guard contact filled phials");
+    }
+    return result;
+}
+
+static void install_counter(void)
+{
+    const struct { Word slot, function; Call detour; Call *original; } hooks[] = {
+        {0x2f8, 0x2ab670, accept_action, &original_action},
+        {0x31c, 0x2e5810, update_ground_movement, &original_movement},
+        {0x320, 0x2b8178, weapon_update, &original_weapon},
+        {0x33c, 0x2c8110, ledge_update, &original_ledge},
+        {0x328, 0x2c4eec, guard_update, &original_guard},
+        {0x354, 0x2acb60, select_art_action, &original_art},
+        {0x590, 0x11ddd34, guard_contact, &original_contact},
+    };
+    const Word eligible = 0x2f2ba0;
+    if (FIELD(Word, base, eligible) != 0xe92d41f0 || FIELD(Word, base, eligible + 4) != 0xe1a04000) {
+        forge_log(3, "[rise-cb] counter skipped because the guard eligibility entry differs");
+        return;
+    }
+    Word vtable = base + CHARGE_BLADE_VTABLE;
+    for (unsigned i = 0; i < sizeof(hooks) / sizeof(*hooks); ++i) {
+        Word address = FIELD(Word, vtable, hooks[i].slot);
+        if (address != base + hooks[i].function) {
+            forge_log(3, "[rise-cb] counter skipped because a Charge Blade slot differs: %x", hooks[i].slot);
+            return;
+        }
+        *hooks[i].original = (Call)(uintptr_t)address;
+    }
+    for (unsigned i = 0; i < sizeof(hooks) / sizeof(*hooks); ++i) {
+        Word address = vtable + hooks[i].slot;
+        counter_patches[i] = forge_patch_create((void *)(uintptr_t)address, &hooks[i].detour, 4, 0);
+        if (counter_patches[i].address)
+            forge_patch_enable(&counter_patches[i]);
+        if (FIELD(Word, address, 0) != (Word)(uintptr_t)hooks[i].detour) {
+            for (unsigned j = 0; j <= i; ++j) {
+                if (counter_patches[j].address) {
+                    forge_patch_disable(&counter_patches[j]);
+                    forge_patch_destroy(&counter_patches[j]);
+                }
+            }
+            return;
+        }
+    }
+    forge_hook_create((void *)(uintptr_t)(base + eligible), (void *)guard_eligible,
+        (void **)&original_guard_eligible);
+    counter_ready = original_guard_eligible != 0;
+    if (counter_ready)
+        forge_log(1, "[rise-cb] counter callbacks ready");
+}
