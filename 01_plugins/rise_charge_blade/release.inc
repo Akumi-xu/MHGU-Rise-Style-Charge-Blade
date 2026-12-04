@@ -29,7 +29,7 @@ static const struct ReleaseMotion release_motions[] = {
 static Word release_actor;
 static enum ReleaseStage release_stage;
 static unsigned release_cancel, release_art;
-static uint16_t release_facing, release_evade_heading, release_hit_id;
+static uint16_t release_facing, release_aim, release_evade_heading, release_hit_id;
 static bool release_evade, release_hit_live, release_phial_pending, release_counter_morph;
 static bool release_advance_locked, release_rumbled;
 static unsigned release_hits_started;
@@ -104,7 +104,7 @@ static bool start_ground_release(Word actor, enum ReleaseStage cue)
     release_cancel = 0;
     release_counter_morph = false;
     release_advance_locked = false;
-    release_facing = FIELD(uint16_t, actor, HEADING);
+    release_aim = release_facing = FIELD(uint16_t, actor, HEADING);
     if (!stage_release(actor, cue)) return false;
     if (cue != RELEASE_SWORD_CUE) set_blade_form(actor, 0);
     return true;
@@ -130,7 +130,7 @@ static unsigned read_release_cancel(Word actor)
     return rear_release_pressed(actor, release_facing) ? RELEASE_CANCEL_TO_AED : 0;
 }
 
-static void aim_release(Word actor)
+static void sample_release_aim(Word actor)
 {
     if (FIELD(uint16_t, actor, STICK_MAGNITUDE) < 50) return;
     int turn = (int16_t)(input_heading(actor) - release_facing);
@@ -138,7 +138,7 @@ static void aim_release(Word actor)
     if (turn >= 24576 || turn <= -24576) return;
     if (turn > limit) turn = limit;
     if (turn < -limit) turn = -limit;
-    face_heading(actor, release_facing + turn);
+    release_aim = release_facing + turn;
 }
 
 static void charge_ground_shield(Word actor)
@@ -304,12 +304,12 @@ static bool update_ground_release(Word actor)
     }
     float frame = FIELD(float, actor, MAIN_FRAME);
     unsigned length = release_motions[release_stage].length;
-    if (release_advance_locked && release_stage >= RELEASE_WINDUP && release_stage <= RELEASE_SAED)
-        face_heading(actor, release_facing);
     if (release_stage <= RELEASE_ED2_CUE) {
         if (frame >= length - 20) release_cancel |= read_release_cancel(actor);
         if (frame >= length && stage_release(actor, RELEASE_WINDUP)) set_blade_form(actor, 0);
     } else if (release_stage == RELEASE_WINDUP) {
+        sample_release_aim(actor);
+        if (release_advance_locked) face_heading(actor, release_facing);
         if (!release_rumbled && frame >= 6.f) {
             release_rumbled = true;
             play_blade_rumble(actor, rumble_windup);
@@ -317,7 +317,7 @@ static bool update_ground_release(Word actor)
         release_cancel |= read_release_cancel(actor);
         if (frame >= length) {
             if (release_cancel & RELEASE_CANCEL_SHIELD) {
-                if (!release_advance_locked) aim_release(actor);
+                if (!release_advance_locked) face_heading(actor, release_aim);
                 stage_release(actor, RELEASE_SHIELD_CUE);
             } else {
                 bool super = FIELD(Word, actor, SHIELD_CHARGE) == RED_SHIELD &&
@@ -327,14 +327,16 @@ static bool update_ground_release(Word actor)
         }
     } else if (release_stage == RELEASE_AED || release_stage == RELEASE_SAED) {
         bool super = release_stage == RELEASE_SAED;
+        if (frame <= 28.f) sample_release_aim(actor);
+        if (super && frame >= 11.f) face_heading(actor, release_aim);
+        else if (release_advance_locked) face_heading(actor, release_facing);
         unsigned cancel = read_release_cancel(actor);
         if (frame <= 28 && (cancel & RELEASE_CANCEL_SHIELD)) {
-            if (!release_advance_locked) aim_release(actor);
+            if (!release_advance_locked) face_heading(actor, release_aim);
             stage_release(actor, super && frame >= 11.f ? RELEASE_SHIELD_BRIDGE : RELEASE_SHIELD_CUE);
         } else if (super && frame <= 20 && (cancel & RELEASE_CANCEL_TO_AED)) {
             stage_release(actor, RELEASE_AED);
         } else {
-            if (!release_advance_locked && super && frame >= 11 && frame <= 28) aim_release(actor);
             update_release_hits(actor, super, frame);
             if (frame >= length && stage_release(actor, super ? RELEASE_SAED_END : RELEASE_AED_END))
                 set_blade_form(actor, 1);

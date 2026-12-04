@@ -68,7 +68,11 @@ static void start_pressure_slash(Word actor)
 static bool load_x_follow(Word actor, bool held)
 {
     if (!held) return stage_load(actor, LOAD_TO_UP);
-    if (!scroll_selects_saw(actor) || !contains_saw_motions(actor)) return stage_load(actor, PRESSURE_START);
+    if (!scroll_selects_saw(actor) || !contains_saw_motions(actor)) {
+        if (!stage_load(actor, PRESSURE_START)) return false;
+        if (!FIELD(Word, actor, CB_FORM)) set_blade_form(actor, 1);
+        return true;
+    }
     if (!stage_load(actor, LOAD_SAW_START)) return false;
     set_blade_form(actor, 0);
     return true;
@@ -103,7 +107,7 @@ static bool update_loading_commands(Word actor, float frame)
             load_buffer |= 1u << SWORD_EVADE;
             load_heading = input_heading(actor);
         }
-        if ((held & BUTTON_Y) && in_input_window(frame, start, 0, failed ? 20 : 10))
+        if (sheathe_requested(actor) && in_input_window(frame, start, 0, failed ? 20 : 10))
             load_buffer |= 1u << SWORD_SHEATHE;
         if (!failed && (held & weapon_button()) && !(held & chord) &&
             in_input_window(frame, 90, 0, small ? 20 : 18))
@@ -181,7 +185,7 @@ static bool update_load(Word actor)
         return true;
     }
     if (load_phase == PRESSURE_LOOP && !x_held) {
-        if (frame < 49.f) start_pressure_slash(actor);
+        if (frame <= 49.f) start_pressure_slash(actor);
         else return stage_load(actor, LOAD_TO_UP);
         return true;
     }

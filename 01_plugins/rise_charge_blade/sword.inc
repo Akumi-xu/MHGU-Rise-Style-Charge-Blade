@@ -121,7 +121,8 @@ static bool bind_sword(Word actor, enum SwordMove move, float start)
     } else {
         unsigned previous = current_blade_slot(actor), blend = 0;
         if ((previous == 293 && move == SWORD_VERTICAL) ||
-            (previous == sword_motions[SWORD_UP].slot && move == SWORD_ROUND)) blend = 10;
+            ((previous == sword_motions[SWORD_UP].slot || previous == sword_motions[SWORD_DOUBLE].slot) &&
+             move == SWORD_ROUND)) blend = 10;
         else if (previous == sword_motions[SWORD_VERTICAL].slot && move == SWORD_UP) blend = 2;
         if (!play_blade_motion_blended(actor, slot, start, 1.f, blend)) return false;
         sword_slot = slot;
@@ -134,6 +135,7 @@ static bool bind_sword(Word actor, enum SwordMove move, float start)
     sword_hit_live = sword_phial_pending = false;
     sword_art_slot = NO_ART_SLOT;
     pressure_burst_pending = move == SWORD_PRESSURE && FIELD(Word, actor, SHIELD_CHARGE) == RED_SHIELD;
+    if (move == SWORD_PRESSURE && !FIELD(Word, actor, CB_FORM)) set_blade_form(actor, 1);
     if (pressure_burst_pending) {
         sword_buff_actor = actor;
         sword_buff_left = SWORD_BUFF_LENGTH;
@@ -327,27 +329,29 @@ static void read_sword_commands(Word actor, const struct SwordMotion *motion, fl
     if ((held & weapon) && !(held & chord) &&
         in_input_window(frame, motion->guard_start, 0, motion->guard_pre))
         sword_buffer |= 1u << SWORD_GUARD;
-    if ((held & BUTTON_Y) && frame >= motion->follow_start - motion->pre)
+    if (sheathe_requested(actor) && frame >= motion->follow_start - motion->pre)
         sword_buffer |= 1u << SWORD_SHEATHE;
     if (!in_input_window(frame, motion->follow_start, motion->follow_end, motion->pre)) return;
 
-    bool morph = (held & (weapon | BUTTON_X)) == (weapon | BUTTON_X) && (pressed & (weapon | BUTTON_X));
-    bool load = (held & (weapon | BUTTON_A)) == (weapon | BUTTON_A) && (pressed & (weapon | BUTTON_A));
+    bool morph = (held & weapon) && (pressed & BUTTON_X) && !(held & BUTTON_A);
+    bool load = (held & (weapon | BUTTON_A)) == (weapon | BUTTON_A) && (pressed & (weapon | BUTTON_A)) &&
+        !(held & BUTTON_X);
     bool combo = (held & chord) == chord && (pressed & chord);
     if (morph || load || combo) {
         if (morph && (sword_move != SWORD_SHIELD || frame >= 30.f)) sword_buffer |= 1u << SWORD_MORPH;
         if (load) sword_buffer |= 1u << SWORD_LOAD;
         if (combo) sword_buffer |= 1u << SWORD_COMBO;
-    } else if ((pressed & BUTTON_A) && book_slide_enabled(actor) &&
-               FIELD(uint16_t, actor, STICK_MAGNITUDE) >= 50 &&
-               (sword_move < SWORD_SLIDE_FORWARD || sword_move > SWORD_SLIDE_RIGHT)) {
-        sword_slide = sword_slide_move(actor);
-        sword_buffer |= 1u << SWORD_SLIDE;
     } else if ((pressed & BUTTON_X) && sword_move != SWORD_ROUND &&
                (sword_move != SWORD_SHIELD || frame >= 30.f)) {
         sword_buffer |= 1u << SWORD_X;
-    } else if ((pressed & BUTTON_A) && sword_move != SWORD_DOUBLE && sword_move != SWORD_SHORT) {
-        sword_buffer |= 1u << SWORD_A;
+    } else if ((pressed & BUTTON_A) || ((sword_buffer & (1u << SWORD_A)) && (held & BUTTON_A) && !(held & weapon))) {
+        if (book_slide_enabled(actor) && FIELD(uint16_t, actor, STICK_MAGNITUDE) >= 50 &&
+            (sword_move < SWORD_SLIDE_FORWARD || sword_move > SWORD_SLIDE_RIGHT)) {
+            sword_slide = sword_slide_move(actor);
+            sword_buffer |= 1u << SWORD_SLIDE;
+        } else if ((pressed & BUTTON_A) && sword_move != SWORD_DOUBLE && sword_move != SWORD_SHORT) {
+            sword_buffer |= 1u << SWORD_A;
+        }
     }
 }
 

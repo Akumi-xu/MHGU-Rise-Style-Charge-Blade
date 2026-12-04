@@ -3,7 +3,6 @@ typedef void (__attribute__((pcs("aapcs-vfp"))) *RunAmount)(Word, float);
 static RunAmount native_run_stamina, native_run_advance;
 static Call native_escape_check;
 static bool run_target_status_ready;
-static Word active_drink_runner;
 static Word dash_runner;
 static float dash_running_frames;
 
@@ -59,11 +58,7 @@ static bool field_can_escape_dash(Word actor)
 static void __attribute__((pcs("aapcs-vfp"))) rise_run_stamina(Word actor, float amount)
 {
     Word caller = (Word)(uintptr_t)__builtin_return_address(0);
-    if (actor == active_drink_runner && amount < 0.f) {
-        /* The GU drink helper already applies its no-cost and half-cost
-           statuses. Keep those modifiers and convert -1 to -0.2. */
-        amount *= .2f;
-    } else if (caller == base + 0x2e735c && amount < 0.f && field_tired_bound(actor) &&
+    if (caller == base + 0x2e735c && amount < 0.f && field_tired_bound(actor) &&
                combat_active(actor)) {
         amount = -.2f;
     } else if (caller == base + 0x2e77c0 && amount < 0.f && donor_dash_active(actor)) {
@@ -85,12 +80,6 @@ static void __attribute__((pcs("aapcs-vfp"))) rise_run_advance(Word actor, float
     native_run_advance(actor, distance);
 }
 
-static void settle_drink_run(Word actor)
-{
-    active_drink_runner = actor;
-    call(0x2a6294, actor, 0, 0, 0);
-    active_drink_runner = 0;
-}
 
 static void scale_dash_root(Word actor)
 {

@@ -75,8 +75,8 @@ def append_hitdata(raw, stock_count, rows):
     return result
 
 
-def main():
-    version, entries = arc_pack.parse(ROOT / "04_assets/MHGU_romfs/romfs" / ARC)
+def build(gu_romfs, output_romfs):
+    version, entries = arc_pack.parse(gu_romfs / ARC)
     if version != 17:
         raise ValueError("Expected GU shell ARC17")
     stock_attached, = (e for e in entries if e["name"] == ATTACHED + "_hitsize")
@@ -100,10 +100,10 @@ def main():
         data = patch(original)
         entry["blob"] = zlib.compress(data, 9)
         entry["dsize"] = len(data)
-    output = ROOT / "02_build/latest/rise_charge_blade/romfs" / ARC
+    output = output_romfs / ARC
     output.parent.mkdir(parents=True, exist_ok=True)
     arc_pack.write(output, version, entries)
 
 
 if __name__ == "__main__":
-    main()
+    build(ROOT / "04_assets/MHGU_romfs/romfs", ROOT / "02_build/latest/rise_charge_blade/romfs")

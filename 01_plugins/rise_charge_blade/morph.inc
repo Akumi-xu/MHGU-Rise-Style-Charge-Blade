@@ -15,7 +15,7 @@ enum MorphFollow {
     MORPH_SLIDE, MORPH_RUSH,
 };
 
-static Word morph_actor;
+static Word morph_actor, interrupted_special_morph;
 static Call original_morph_equipment, original_morph_placement;
 static unsigned morph_action, morph_slot, morph_bound_slot, morph_buffer, morph_art_slot;
 static uint16_t morph_evade_heading, morph_rush_heading, morph_hit_id;
@@ -64,7 +64,20 @@ static bool leaving_wire_landing_for_gait(Word actor);
 static enum WeaponAssembly private_weapon_assembly(Word actor, Word object, const struct DrawMountClip **draw)
 {
     *draw = 0;
-    if (!combat_active(actor)) return ASSEMBLY_NATIVE;
+    if (!combat_active(actor)) {
+        if (interrupted_special_morph == actor) interrupted_special_morph = 0;
+        return ASSEMBLY_NATIVE;
+    }
+    if (FIELD(uint16_t, actor, ACTION_GROUP) == 64 && (FIELD(uint8_t, actor, DRAWN) & 1)) {
+        /* Minus commits the weapon form before its native assembly animation finishes. */
+        if (FIELD(uint16_t, actor, PREVIOUS_ACTION_GROUP) == 16 &&
+                FIELD(uint16_t, actor, PREVIOUS_ACTION_NO) == NATIVE_SPECIAL_MORPH)
+            interrupted_special_morph = actor;
+        if (interrupted_special_morph == actor)
+            return FIELD(Word, actor, CB_FORM) ? ASSEMBLY_SWORD : ASSEMBLY_AXE;
+    } else if (interrupted_special_morph == actor) {
+        interrupted_special_morph = 0;
+    }
     *draw = draw_mount_clip(actor);
     if (*draw) {
         float frame = FIELD(float, actor, MAIN_FRAME);
@@ -146,11 +159,12 @@ static Word morph_weapon_call(Call next, Word object, Word actor, Word c, Word d
     bool saw_layer = shield && assembly == ASSEMBLY_AXE && saw_buff_active(actor);
     bool ground_weapon = draw && ((draw->weapon_slot >= 43 && draw->weapon_slot <= 72) ||
                                   (draw->weapon_slot >= 79 && draw->weapon_slot <= 84));
-    if (draw && draw->weapon_slot && !(saw_layer && (draw->weapon_slot == 212 || ground_weapon)) &&
+    if (draw && draw->weapon_slot &&
+            !(saw_layer && (draw->weapon_slot == AXE_STANDING_WEAPON_SLOT || ground_weapon)) &&
             (shield || object == FIELD(Word, actor, 0x23a0)) &&
             call(0x953b10, object, draw->weapon_slot, 0, 0)) {
         weapon_motion = 0x500 + draw->weapon_slot;
-        weapon_frame = draw->weapon_slot == 211 ? 0.f : frame;
+        weapon_frame = draw->weapon_slot == SWORD_STANDING_WEAPON_SLOT ? 0.f : frame;
     }
     FIELD(uint16_t, actor, MAIN_MOTION) = weapon_motion;
     FIELD(float, actor, MAIN_FRAME) = weapon_frame;

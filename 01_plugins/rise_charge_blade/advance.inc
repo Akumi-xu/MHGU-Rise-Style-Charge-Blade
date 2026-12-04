@@ -82,7 +82,7 @@ static void finish_advance(Word actor, unsigned group, unsigned action)
         release_advance_locked = true;
         if (advance_cancel_to_aed) release_cancel |= RELEASE_CANCEL_TO_AED;
         face_heading(actor, advance_discharge_heading);
-        release_facing = advance_discharge_heading;
+        release_aim = release_facing = advance_discharge_heading;
         return;
     } else {
         request_action(actor, group, action);

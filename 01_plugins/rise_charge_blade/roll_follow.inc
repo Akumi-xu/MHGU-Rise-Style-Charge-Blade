@@ -15,7 +15,7 @@ static const struct RollFollowWindows roll_follows[2][3] = {
 };
 static unsigned roll_commands, roll_art;
 static enum SwordMove roll_slide;
-static bool roll_rush;
+static bool roll_rush, roll_slide_rearmed;
 static uint16_t roll_attack_heading;
 static enum RollDraw roll_draw_input;
 
@@ -59,7 +59,15 @@ static void read_roll_commands(Word actor, const struct RollFollowWindows *windo
     unsigned weapon = weapon_button();
     unsigned combo = BUTTON_X | BUTTON_A;
     bool directional = FIELD(uint16_t, actor, STICK_MAGNITUDE) >= 50;
-    if ((pressed & BUTTON_Y) && roll_input_open(frame, windows->sheathe)) roll_commands |= 1u << ROLL_SHEATHE;
+    bool sword_side = sword && windows == &roll_follows[true][1];
+    enum SwordMove slide = SWORD_SLIDE_FORWARD;
+    if (sword_side) {
+        slide = sword_slide_move(actor);
+        enum SwordMove dodge = roll_slot == roll_slots[true][ROLL_LEFT] ? SWORD_SLIDE_LEFT : SWORD_SLIDE_RIGHT;
+        /* Holding the dodge direction through recovery still permits neutral charge. */
+        if (!directional || slide != dodge) roll_slide_rearmed = true;
+    }
+    if (sheathe_requested(actor) && roll_input_open(frame, windows->sheathe)) roll_commands |= 1u << ROLL_SHEATHE;
     if (sword && (held & (weapon | BUTTON_A)) == (weapon | BUTTON_A)) {
         if ((pressed & (weapon | BUTTON_A)) && roll_input_open(frame, windows->attack)) roll_commands |= 1u << ROLL_LOAD;
     } else if (sword && (held & (weapon | BUTTON_X)) == (weapon | BUTTON_X)) {
@@ -69,12 +77,12 @@ static void read_roll_commands(Word actor, const struct RollFollowWindows *windo
         if (!sword && roll_input_open(frame, windows->attack)) roll_commands |= 1u << ROLL_MORPH;
     } else if ((held & combo) == combo) {
         if ((pressed & combo) && roll_input_open(frame, windows->combo)) roll_commands |= 1u << ROLL_COMBO;
-    } else if (pressed & BUTTON_A) {
-        bool slide = sword && directional && windows == &roll_follows[true][1] && book_slide_enabled(actor);
-        if (slide && roll_input_open(frame, windows->attack)) {
-            roll_slide = sword_slide_move(actor);
+    } else if ((pressed & BUTTON_A) || (sword_side && (held & BUTTON_A) && !(held & BUTTON_X))) {
+        if (sword_side && directional && roll_slide_rearmed && book_slide_enabled(actor) &&
+            roll_input_open(frame, windows->attack)) {
+            roll_slide = slide;
             roll_commands |= 1u << ROLL_SLIDE;
-        } else if (!slide && roll_input_open(frame, windows->charge)) {
+        } else if (roll_input_open(frame, windows->charge)) {
             roll_commands |= 1u << ROLL_A;
         }
     } else if ((pressed & BUTTON_X) && roll_input_open(frame, windows->attack)) {
@@ -165,11 +173,10 @@ static bool commit_roll_follow(Word actor, const struct RollFollowWindows *windo
 static void update_sheathed_roll(Word actor, float frame)
 {
     unsigned pressed = FIELD(uint16_t, actor, HUNTER_PRESSED);
-    unsigned held = FIELD(uint16_t, actor, HUNTER_HELD);
-    unsigned axe = weapon_button() | BUTTON_X | BUTTON_A;
     bool moving = FIELD(uint16_t, actor, STICK_MAGNITUDE) >= 50;
     if (frame >= 28.f && !weapon_commands_suppressed(actor)) {
-        if ((held & axe) == axe && (pressed & axe)) roll_draw_input = ROLL_DRAW_AXE;
+        Word pad = gameplay_pad();
+        if (pad && sheathed_axe_pressed(FIELD(Word, pad, PAD_PRESSED))) roll_draw_input = ROLL_DRAW_AXE;
         else if (pressed & BUTTON_X) roll_draw_input = ROLL_DRAW_READY;
     }
     if (frame >= 38.f && roll_draw_input != ROLL_DRAW_NONE) {
@@ -193,14 +200,16 @@ static void update_roll_follow(Word actor)
         roll_commands = 0;
         roll_art = NO_ART_SLOT;
         roll_draw_input = ROLL_DRAW_NONE;
+        roll_slide_rearmed = false;
     }
     float frame = FIELD(float, actor, MAIN_FRAME);
-    if (frame == roll_follow_frame) return;
-    roll_follow_frame = frame;
     if (sheathed) {
+        if (frame == roll_follow_frame) return;
+        roll_follow_frame = frame;
         update_sheathed_roll(actor, frame);
         return;
     }
+    roll_follow_frame = frame;
     bool sword = FIELD(Word, actor, CB_FORM) != 0;
     read_roll_commands(actor, windows, frame, sword);
     commit_roll_follow(actor, windows, frame, sword);

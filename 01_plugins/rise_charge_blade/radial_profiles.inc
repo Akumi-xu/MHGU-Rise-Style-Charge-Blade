@@ -1,9 +1,9 @@
 enum RadialConfirm { RADIAL_RELEASE, RADIAL_CLICK };
 enum {
-    RADIAL_SAVE_MAGIC = 0x344c5752, RADIAL_SAVE_CRAFT = 0x334c5752,
+    RADIAL_SAVE_MAGIC = 0x364c5752, RADIAL_SAVE_MODES = 0x354c5752,
+    RADIAL_SAVE_HUD = 0x344c5752, RADIAL_SAVE_CRAFT = 0x334c5752,
     RADIAL_SAVE_DIRECT = 0x324c5752, RADIAL_SAVE_LEGACY = 0x314c5752,
-    RADIAL_SLOTS = 8, RADIAL_ITEM_MASK = 0x3fff,
-    RADIAL_USE = 0, RADIAL_CRAFT_ONE = 0x8000, RADIAL_CRAFT_ALL = 0xc000,
+    RADIAL_SLOTS = 8, LEGACY_RADIAL_ITEM_MASK = 0x3fff, LEGACY_RADIAL_USE_ONLY = 0x4000,
 };
 
 enum { RADIAL_USE_DRAWN = 1, RADIAL_CRAFT_ONLY = 2 };
@@ -65,11 +65,7 @@ _Static_assert(sizeof(struct RadialSave) == 212, "wheel save layout");
 static struct RadialSave radial_save;
 static bool radial_loaded;
 /* Alternate copies so a failed write leaves the previous presets readable. */
-#ifdef RISE_LS_ITEMS
-static const char *const radial_paths[] = {"savedata:/rise_ls_wheel_a.bin", "savedata:/rise_ls_wheel_b.bin"};
-#else
 static const char *const radial_paths[] = {"savedata:/rise_cb_wheel_a.bin", "savedata:/rise_cb_wheel_b.bin"};
-#endif
 static unsigned radial_file;
 
 static inline struct ScrollHudOptions scroll_hud_options(unsigned character)
@@ -94,25 +90,26 @@ static void reset_radial_slots(struct RadialProfile *profile)
 
 static bool valid_radial_save(const struct RadialSave *saved)
 {
-    if (saved->magic != RADIAL_SAVE_MAGIC && saved->magic != RADIAL_SAVE_CRAFT &&
-        saved->magic != RADIAL_SAVE_DIRECT) return false;
+    if (saved->magic != RADIAL_SAVE_MAGIC && saved->magic != RADIAL_SAVE_MODES && saved->magic != RADIAL_SAVE_HUD &&
+        saved->magic != RADIAL_SAVE_CRAFT && saved->magic != RADIAL_SAVE_DIRECT) return false;
     for (unsigned c = 0; c < BOOK_CHARACTERS; ++c) {
         const struct RadialProfile *profile = &saved->profiles[c];
         if (profile->confirm > RADIAL_CLICK) return false;
-        if (saved->magic == RADIAL_SAVE_MAGIC &&
+        if ((saved->magic == RADIAL_SAVE_MAGIC || saved->magic == RADIAL_SAVE_MODES || saved->magic == RADIAL_SAVE_HUD) &&
             ((profile->hud.visible & ~(SCROLL_HUD_BOOK | SCROLL_HUD_SKILLS)) || profile->hud.dynamic_skills > 1 ||
              !profile->hud.seconds || profile->hud.seconds > 20 || profile->hud.seconds % 5)) return false;
         for (unsigned p = 0; p < RADIAL_PAGES; ++p)
             for (unsigned s = 0; s < RADIAL_SLOTS; ++s) {
-                unsigned entry = profile->items[p][s], item = entry & RADIAL_ITEM_MASK;
-                unsigned mode = entry & ~RADIAL_ITEM_MASK;
+                unsigned entry = profile->items[p][s], item = entry & LEGACY_RADIAL_ITEM_MASK;
                 const struct RadialItem *candidate = radial_catalog_item(item);
-                if (candidate->id != item) return false;
-                if (mode == RADIAL_USE) {
-                    if (candidate->flags & RADIAL_CRAFT_ONLY) return false;
-                } else if (saved->magic == RADIAL_SAVE_DIRECT ||
-                           (mode != RADIAL_CRAFT_ONE && mode != RADIAL_CRAFT_ALL) ||
-                           !radial_recipe(item)) return false;
+                if (candidate->id != item || (!item && entry)) return false;
+                unsigned mode = entry & ~LEGACY_RADIAL_ITEM_MASK;
+                if (saved->magic == RADIAL_SAVE_MAGIC) {
+                    if (mode) return false;
+                } else if ((mode && saved->magic == RADIAL_SAVE_DIRECT) ||
+                    (mode == LEGACY_RADIAL_USE_ONLY && saved->magic != RADIAL_SAVE_MODES) ||
+                    (mode > LEGACY_RADIAL_USE_ONLY ? !radial_recipe(item) : (candidate->flags & RADIAL_CRAFT_ONLY)))
+                    return false;
             }
     }
     return true;
@@ -128,10 +125,14 @@ static bool read_radial_settings(const char *path, struct RadialSave *saved)
         for (unsigned c = 0; c < BOOK_CHARACTERS; ++c) saved->profiles[c] = legacy.profiles[c][0];
         if (!valid_radial_save(saved)) return false;
     }
-    if (saved->magic != RADIAL_SAVE_MAGIC) {
+    if (saved->magic != RADIAL_SAVE_MAGIC && saved->magic != RADIAL_SAVE_MODES && saved->magic != RADIAL_SAVE_HUD) {
         for (unsigned c = 0; c < BOOK_CHARACTERS; ++c) saved->profiles[c].hud = default_scroll_hud;
-        saved->magic = RADIAL_SAVE_MAGIC;
     }
+    for (unsigned c = 0; c < BOOK_CHARACTERS; ++c)
+        for (unsigned p = 0; p < RADIAL_PAGES; ++p)
+            for (unsigned s = 0; s < RADIAL_SLOTS; ++s)
+                saved->profiles[c].items[p][s] &= LEGACY_RADIAL_ITEM_MASK;
+    saved->magic = RADIAL_SAVE_MAGIC;
     return true;
 }
 

@@ -56,12 +56,6 @@ static bool field_tired_bound(Word actor)
     return field_gait_bound(actor) && field_gait.source == FIELD_TIRED_LOOP;
 }
 
-static bool field_sprint_held(void)
-{
-    Word pad = gameplay_pad();
-    return pad && (FIELD(Word, pad, PAD_HELD) & PAD_R);
-}
-
 static bool field_dash_loop(unsigned source)
 {
     return source == FIELD_DASH_LOOP || source == FIELD_ESCAPE_LOOP;
@@ -312,8 +306,7 @@ static Word update_ground_movement(Word actor, Word b, Word c, Word d)
     /* The native full-speed walk updater only has a neutral exit.
        Wait for the source step boundary before changing to the native light carrier. */
     if (field_run_loop_bound(actor) && FIELD(float, actor, 0x24e4) <= 0.f && field_allow_light_walk(actor)) {
-        Word pad = gameplay_pad();
-        if (pad && !(FIELD(Word, pad, PAD_HELD) & PAD_R))
+        if (!field_sprint_held())
             request_action(actor, 2, FIELD_LIGHT_WALK_ACTION);
     }
 

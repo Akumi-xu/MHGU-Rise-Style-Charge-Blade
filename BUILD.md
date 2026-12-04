@@ -51,13 +51,9 @@ The following versions record the verified toolchain. The existing local build e
 .\build.ps1 -Python 'D:\local\python-env\Scripts\python.exe' -GURomfs 'D:\local\MHGU\romfs' -SunbreakRomfs 'D:\local\Sunbreak\romfs' -ToolRoot 'D:\local\mod-tools' -ArmCc 'D:\local\arm-toolchain\bin\arm-none-eabi-gcc.exe'
 ```
 
-结果为 `build/MHGU-Rise-Style-Charge-Blade_v0.9-Recomp.zip`。解压该 ZIP 后按其中的 `说明.txt` 安装。用 `-Output` 可指定另一位置。
+默认输出为 build/MHGU-Rise-Style-Charge-Blade_v0.10-Recomp.zip，使用 Recomp 原生分离操作。构建时加 -SharedR 生成合并 R 版本，输出文件名带 -Shared-R。也可用 -Output 指定另一位置。按生成包内的说明安装。
 
-The result is `build/MHGU-Rise-Style-Charge-Blade_v0.9-Recomp.zip`. Extract that ZIP and follow `说明.txt` to install. Use `-Output` to select another destination.
-
-使用上述环境重建并对照本机测试版，22 个 `romfs` 文件逐字节一致，包括插件与 102 项请求音库。
-
-In the environment above, all 22 rebuilt `romfs` files matched the locally tested v0.9 build byte for byte, including the plugin and the 102-request audio bank.
+The default output is build/MHGU-Rise-Style-Charge-Blade_v0.10-Recomp.zip for Recomp's split shoulder controls. Pass -SharedR for the shared-R build, which carries the -Shared-R suffix. Use -Output to choose another destination and follow the install instructions in the generated ZIP.
 
 构建工作目录内的 junction 指向本地转储和工具。清理工作目录时先移除 junction 本身，保护它们对应的原始目录。
 

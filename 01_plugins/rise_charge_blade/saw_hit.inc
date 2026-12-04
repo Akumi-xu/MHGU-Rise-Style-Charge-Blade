@@ -10,13 +10,13 @@ static unsigned saw_ticks;
 static uint16_t saw_parent_hit, saw_extra_hit, saw_motion;
 static float saw_charge, saw_elapsed, saw_normal_rate;
 static float saw_visual_frame;
-static bool saw_extra_live, saw_extra_counted, saw_air_dash;
+static bool saw_extra_live, saw_extra_counted;
 
 static void set_saw_motion_rate(Word actor, float rate)
 {
     /* GU temporarily slows the animation layer on contact. Leave that
        override in place until the engine resumes the player's normal rate. */
-    if (!saw_air_dash || FIELD(float, actor, MAIN_MOTION_RATE) >= FIELD(float, actor, PLAYER_MOTION_RATE))
+    if (FIELD(float, actor, MAIN_MOTION_RATE) >= FIELD(float, actor, PLAYER_MOTION_RATE))
         FIELD(float, actor, MAIN_MOTION_RATE) = rate;
     FIELD(float, actor, PLAYER_MOTION_RATE) = rate;
 }
@@ -26,7 +26,8 @@ static void close_saw_attack(Word actor)
     if (actor != saw_attack_actor) return;
     if (saw_extra_live && FIELD(uint16_t, actor, HIT_ID + SAW_HIT_STRIDE) == saw_extra_hit)
         FIELD(uint8_t, actor, HIT_ENABLE + SAW_HIT_STRIDE) = 0;
-    if (FIELD(uint16_t, actor, MAIN_MOTION) == saw_motion)
+    if (FIELD(uint16_t, actor, MAIN_MOTION) == saw_motion ||
+        FIELD(float, actor, PLAYER_MOTION_RATE) == saw_normal_rate * .4f)
         set_saw_motion_rate(actor, saw_normal_rate);
     saw_attack_actor = 0;
     saw_extra_live = false;
@@ -47,7 +48,7 @@ static bool saw_buff_active(Word actor)
         (FIELD(uint8_t, actor, DRAWN) & 1);
 }
 
-static void update_saw_hit(Word actor, uint16_t parent, bool live, unsigned row, unsigned buttons, bool air_dash)
+static void update_saw_hit(Word actor, uint16_t parent, bool live, unsigned row, unsigned buttons, bool airdash)
 {
     bool held = (FIELD(uint16_t, actor, HUNTER_HELD) & buttons) && !weapon_commands_suppressed(actor);
     if (!saw_buff_active(actor) || !held || (saw_attack_actor == actor && saw_parent_hit != parent)) {
@@ -59,8 +60,8 @@ static void update_saw_hit(Word actor, uint16_t parent, bool live, unsigned row,
         saw_attack_actor = actor;
         saw_parent_hit = parent;
         saw_motion = FIELD(uint16_t, actor, MAIN_MOTION);
-        saw_air_dash = air_dash;
-        saw_normal_rate = air_dash ? FIELD(float, actor, PLAYER_MOTION_RATE) : FIELD(float, actor, MAIN_MOTION_RATE);
+        saw_normal_rate = FIELD(float, actor, PLAYER_MOTION_RATE);
+        if (!(saw_normal_rate > 0.f)) saw_normal_rate = 1.f;
         saw_elapsed = 0.f;
         saw_ticks = 0;
     }
@@ -82,9 +83,8 @@ static void update_saw_hit(Word actor, uint16_t parent, bool live, unsigned row,
     if (saw_ticks < SAW_MAX_TICKS && saw_elapsed >= (saw_ticks + 1) * SAW_HIT_INTERVAL) {
         ++saw_ticks;
         call(0x2b7240, actor, 1, row, 3);
-        /* A tooth reuses the swing's HDP row. In Air Dash its own contact
-           must not restart the primary swing's hitstop every six frames. */
-        if (air_dash) FIELD(Word, actor, WEAPON_CONTACT_FLAGS + extra) &= ~CONTACT_APPLIES_HITSTOP;
+        /* Air Dash must leave each swing without another hitstop from its teeth. */
+        if (airdash) FIELD(Word, actor, WEAPON_CONTACT_FLAGS + extra) &= ~CONTACT_APPLIES_HITSTOP;
         arm_pin_axe_hit(actor, 1);
         FIELD(float, actor, WEAPON_HIT_DELAY + extra) = 0.f;
         FIELD(uint16_t, actor, HIT_MOTION_VALUE + extra) = 7;

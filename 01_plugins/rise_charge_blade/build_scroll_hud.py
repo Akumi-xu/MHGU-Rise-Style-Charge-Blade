@@ -13,7 +13,6 @@ sys.path[:0] = [str(ROOT / "01_plugins/sharpness_hud"), str(ROOT / ".tools/reasy
 from rise_hud_inputs import decode_rise_texture, read_dump
 from rise_sharpness_fx import RiseGui, sample, wide_string
 from file_handlers.uvs.uvs_file import UvsFile
-from build_radial_hud import write_wheel
 
 
 def pad_glyphs(resources, font, keymap, key_texture):
@@ -228,7 +227,6 @@ def write_scroll_hud(output, *, guide_back=False):
             lines.append("    {" + ", ".join(row) + "},")
         lines.append("  },")
     lines.append("};")
-    lines.extend(write_wheel(RISE_PAK.parent, sheet))
     lines.append("static const unsigned char scroll_pixels[] = {")
     raw = sheet.tobytes()
     lines.extend(",".join(str(v) for v in raw[i:i + 64]) + "," for i in range(0, len(raw), 64))

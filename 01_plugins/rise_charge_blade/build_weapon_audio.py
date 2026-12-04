@@ -98,6 +98,7 @@ EFFECTS = {
     "50-70": (622, SHIELD),
 }
 GROUND_DUST_MOTIONS = {118, 119, 125, 127, 133}
+GROUND_STEP_EFFECTS = {"0-11", "0-20"}
 
 
 # GU uses a short attack grunt (1), lifting/launch exertion (2), and a
@@ -163,6 +164,8 @@ def feedback_timeline(rows):
     # An axe entry crosses F10 in 173 and enters 170 at F14; a sword starts in 170.
     for slot, motion in ((77, 173), (78, 170)):
         yield slot, 10, WEAPON, READY_FLASH_SOUND, motion, "ready_shield_flash", "-", 100
+    # FSM 4054 calls the ready-success effect on entry to the charged double slash.
+    yield 167, 0, BLADE, 650, 106, "ready_slash_success", "-", 100
 
 
 def nodes(node):
@@ -273,7 +276,10 @@ def timeline(unmapped=None, *, banks=None, culling_props=True, include_slam=True
                                 rows.add((slot, key.frame, STEAM, 0, motion.motion_id, key.value, "-", bank))
                                 steam_seen.add((slot, key.frame))
                                 continue
-                            if bank == 100 and key.value == "0-0" and motion.motion_id in GROUND_DUST_MOTIONS:
+                            # Rise's two foot-contact emitters use terrain variants. GU's
+                            # common floor puff gives them a grounded equivalent.
+                            if (key.value in GROUND_STEP_EFFECTS or
+                                (bank == 100 and key.value == "0-0" and motion.motion_id in GROUND_DUST_MOTIONS)):
                                 rows.add((slots[motion.motion_id], key.frame, GROUND, 1000, motion.motion_id,
                                           key.value, "-", bank))
                                 continue
@@ -353,8 +359,8 @@ def build_weapon_audio(output):
         # The added layers were balanced as part of the complete 84-request
         # bank. Generic GU air/prop sounds would duplicate native feedback.
         pressure_cue = kind == WEAPON and request == VENT_SOUND and rise_request in vent_requests
-        requires_full_bank = cue not in legacy and not pressure_cue
-        if requires_full_bank and (kind != WEAPON or not variants):
+        requires_full_bank = kind == WEAPON and cue not in legacy and not pressure_cue
+        if requires_full_bank and not variants:
             raise ValueError(f"Expanded cue in slot {slot} has no source playback")
         if pressure_cue:
             kind, request = STEAM_SOUND, GP_VENT_SOUND

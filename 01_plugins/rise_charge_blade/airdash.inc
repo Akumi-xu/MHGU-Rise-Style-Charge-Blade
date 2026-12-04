@@ -31,6 +31,7 @@ static const float *positioned_phial_point;
 static enum PhialProfile positioned_phial_profile;
 static bool positioned_phial_spawned, positioned_phial_red;
 static Call original_airdash_damage, original_airdash_hp, original_airdash_flinch, original_hit_resistance;
+static Call original_monster_body_push;
 static Word flinch_owner, hyper_armor_owner, reduced_damage_owner;
 static void install_scroll_redirection(void);
 
@@ -59,6 +60,23 @@ static bool airdash_bound(Word actor)
 static bool airdash_in_flight(Word actor)
 {
     return airdash_bound(actor) && airdash_lifted;
+}
+
+static Word airdash_monster_body_push(Word manager, Word actor, Word monster, Word d)
+{
+    bool startup = airdash_phase == AIRDASH_START || airdash_phase == AIRDASH_COMBO_START;
+    if (!airdash_bound(actor) ||
+        (airdash_phase != AIRDASH_JUMP && (!startup || FIELD(float, actor, MAIN_FRAME) < 30.f)))
+        return original_monster_body_push(manager, actor, monster, d);
+
+    /* Keep other contacts and terrain resolution; discard this monster's horizontal push. */
+    enum { BODY_PUSH_X = 0x1040, BODY_PUSH_Z = 0x1048 };
+    float x = FIELD(float, actor, BODY_PUSH_X);
+    float z = FIELD(float, actor, BODY_PUSH_Z);
+    Word result = original_monster_body_push(manager, actor, monster, d);
+    FIELD(float, actor, BODY_PUSH_X) = x;
+    FIELD(float, actor, BODY_PUSH_Z) = z;
+    return result;
 }
 
 static float airdash_protection(float frame)
@@ -120,7 +138,6 @@ static Word airdash_damage(Word actor, Word b, Word c, Word d)
 static Word airdash_hp(Word actor, Word delta, Word c, Word d)
 {
     int32_t change = (int32_t)delta;
-    remember_medicine_delta(actor, change);
     if (actor && actor == reduced_damage_owner && change < -1)
         delta = (Word)(change / 2);
     return original_airdash_hp(actor, delta, c, d);
@@ -229,6 +246,7 @@ static void install_airdash(void)
         {0x2f0c9c, 0xe92d47f0, 0xe1a07002, airdash_hp, &original_airdash_hp},
         {0x2f4ee0, 0xe92d4070, 0xe1a04000, airdash_flinch, &original_airdash_flinch},
         {0x2f147c, 0xe92d4070, 0xe1a06001, silkbind_hit_resistance, &original_hit_resistance},
+        {0x17cf40, 0xe92d4ff0, 0xe28db01c, airdash_monster_body_push, &original_monster_body_push},
     };
     for (unsigned i = 0; i < sizeof(hooks) / sizeof(*hooks); ++i) {
         if (morph_weapon_entry(hooks[i].entry, hooks[i].first, hooks[i].second))

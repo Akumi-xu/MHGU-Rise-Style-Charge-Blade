@@ -25,7 +25,6 @@ static bool ledge_sword, ledge_big;
 static float ledge_air_time;
 static enum LedgeFollowOrder ledge_order;
 
-#ifndef RISE_LS_ITEMS
 static bool keep_attack_on_small_drop(Word actor)
 {
     if (!combat_active(actor)) return false;
@@ -46,7 +45,6 @@ static bool keep_attack_on_small_drop(Word actor)
         (double)drop, FIELD(uint16_t, actor, MAIN_MOTION) - 0x500u);
     return true;
 }
-#endif
 
 static bool ledge_bound(Word actor)
 {

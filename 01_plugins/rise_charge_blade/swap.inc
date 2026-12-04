@@ -35,10 +35,8 @@ static float scroll_pair_left;
 static unsigned scroll_pair_slot, scroll_idle_art = NO_ART_SLOT, scroll_pair_area;
 static uint8_t scroll_redirection_area;
 static bool scroll_auto_evade;
-#ifndef RISE_LS_ITEMS
 static unsigned scroll_feedback_serial;
 static bool scroll_feedback_from_sheathe;
-#endif
 static bool scroll_idle(Word actor);
 
 static bool scroll_menu_open(void)
@@ -92,7 +90,6 @@ static void update_scroll_pair(Word actor)
             scroll_pair_actor = actor;
             scroll_pair_slot = held & PAD_A ? 1 : 0;
             scroll_idle_art = (scroll_idle(actor) || wiredash_chain_window(actor) || wire_landing_wire_window(actor) ||
-                medicine_wire_window(actor, 10.f) ||
                 (!(FIELD(uint8_t,actor,DRAWN) & 1) && FIELD(uint16_t,actor,ACTION_GROUP)==4))
                 ? scroll_pair_slot : NO_ART_SLOT;
             scroll_pair_left = 4.f;
@@ -191,10 +188,8 @@ static bool start_scroll(Word actor)
     if (!combat_active(actor) || scroll_menu_open() || !contains_motion_set(actor, &slot, 1)) return false;
     if (!is_action(actor, 16, SCROLL_ACTION)) request_action(actor, 16, SCROLL_ACTION);
     if (!is_action(actor, 16, SCROLL_ACTION) || !bind_scroll(actor, pose, slot, motion->length, 0.f)) return false;
-#ifndef RISE_LS_ITEMS
     ++scroll_feedback_serial;
     scroll_feedback_from_sheathe = !drawn;
-#endif
     scroll_idle_art = NO_ART_SLOT;
     scroll_pair_actor = 0;
     scroll_blue = !(scroll_book_actor == actor && scroll_blue);
@@ -277,7 +272,7 @@ static void read_scroll_commands(Word actor, const struct ScrollMotion *motion, 
         return;
     }
     unsigned sheathe = scroll_pose == SCROLL_EVADE_AXE ? 80 : motion->art;
-    if (sheathe && in_input_window(frame, sheathe, 0, 20) && (pressed & BUTTON_Y))
+    if (sheathe && in_input_window(frame, sheathe, 0, 20) && sheathe_requested(actor))
         scroll_commands |= 1u << SCROLL_Y;
     if (motion->guard && in_input_window(frame,
             scroll_slot == 31 ? 80 : motion->guard, 0, 20) && (held & weapon) && !(held & (BUTTON_X | BUTTON_A)))
@@ -392,10 +387,6 @@ static void update_scroll(Word actor)
     } else if ((scroll_commands & (1u << SCROLL_Y)) && frame >= (scroll_pose == SCROLL_EVADE_AXE ? 80 : motion->art)) {
         scroll_commands &= ~(1u << SCROLL_Y);
         if (scroll_pose == SCROLL_SHEATHED) {
-            if (begin_selected_item(actor)) {
-                scroll_actor = 0;
-                return;
-            }
         } else {
             scroll_actor = 0;
             request_action(actor, 1, blade_sheathe_action(actor));
@@ -404,8 +395,7 @@ static void update_scroll(Word actor)
     }
     if (motion->walk && frame >= motion->walk && FIELD(uint16_t, actor, STICK_MAGNITUDE) >= 50 &&
         (scroll_pose != SCROLL_EVADE_SWORD || frame < scroll_length)) {
-        Word pad = gameplay_pad();
-        bool sprint = scroll_pose == SCROLL_SHEATHED && pad && (FIELD(Word, pad, PAD_HELD) & PAD_R);
+        bool sprint = scroll_pose == SCROLL_SHEATHED && field_sprint_held();
         scroll_actor = 0;
         if (scroll_pose == SCROLL_SHEATHED) request_action(actor, 2, sprint ? 2 : 0);
         else request_drawn_walk(actor, scroll_pose >= SCROLL_EVADE_SWORD);

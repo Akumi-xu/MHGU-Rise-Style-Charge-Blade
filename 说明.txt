@@ -1,18 +1,23 @@
-﻿崛起风格盾斧 v0.9-Recomp
-Rise-Style Charge Blade v0.9-Recomp
+崛起风格盾斧 v0.10-Recomp
+Rise-Style Charge Blade v0.10-Recomp
 
 适用版本 / Requirements
-MHGU 1.4.0，Windows Recomp 0.21.1，Forge 2.0.0。
-MHGU 1.4.0, Windows Recomp 0.21.1, Forge 2.0.0.
+MHGU 1.4.0，Windows Recomp 0.21.2，Forge 2.0.0。
+MHGU 1.4.0, Windows Recomp 0.21.2, Forge 2.0.0.
 
-安装 / Install
-退出游戏。把本地构建的 romfs 放进 Recomp 的 mods/MHGU_Rise_Style_Charge_Blade/。更新时替换本 MOD 的 romfs。只启用一套崛起风格盾斧。
-Close the game. Put the locally built romfs inside Recomp’s mods/MHGU_Rise_Style_Charge_Blade/. Replace this mod’s romfs when updating. Enable only one copy.
+安装与设置 / Installation and setup
+退出游戏。把本地构建的 romfs 放进 Recomp 的 mods/MHGU_Rise_Style_Charge_Blade/。更新时替换该目录的 romfs。装备盾斧后，在道具箱的「更改风格・狩技」选择「崛起风格」。按 A 设置替换技，L/R 切换红蓝书。
+Close the game and put the generated romfs inside mods/MHGU_Rise_Style_Charge_Blade/. Replace the romfs there when updating. Equip a Charge Blade and select Rise Style under Change Style / Hunter Arts at the item box. Press A to configure Switch Skills and L/R to switch scrolls.
 
-启用与设置 / Enable and configure
-装备盾斧后，在道具箱的「更改风格・狩技」中选择「崛起风格」。按 A 打开替换技，L/R 切换红蓝书。类型 5 操作已集成，使用时停用独立的 rise_controls.nro。音效随原生音量选项调节。
-Equip a Charge Blade and choose Rise Style under Change Style / Hunter Arts at the item box. Press A for Switch Skills and L/R to change scrolls. Type 5 controls are integrated. Disable the separate rise_controls.nro when using them. Sound effects follow the game volume settings.
+肩键 / Shoulder controls
+分离版使用 Recomp 原生分离，推荐 Dash 为 R、WeaponR 为 ZR。合并 R 版带 rise_charge_blade_shared_r.flag，使用时关闭 Recomp 的游戏动作重绑。两版任选其一。
+The split build uses Recomp's split controls. Suggested bindings are R for Dash and ZR for WeaponR. The shared-R build includes rise_charge_blade_shared_r.flag. Disable Recomp's in-game action rebinding for that build. Enable one variant at a time.
+
+独立移动用药 / Standalone mobile medicine
+盾斧使用 GU 原版道具功能。走路、奔跑用药由独立 MOD 提供。
+Charge Blade uses GU's stock item system. Walking and running while using medicine are available in the standalone mod.
+https://github.com/Akumi-xu/MHGU-Rise-Mobile-Medicine
 
 卸载 / Uninstall
-先在道具箱换回常用风格，再退出游戏并禁用这个 MOD。
-Switch back to a stock style at the item box, close the game, then disable this mod.
+先在道具箱换回原版风格，再退出游戏并禁用或移走本 MOD。
+Switch to a stock style at the item box, close the game, then disable or remove this mod.

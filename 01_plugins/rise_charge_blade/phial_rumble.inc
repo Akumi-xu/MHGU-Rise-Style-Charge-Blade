@@ -1,10 +1,5 @@
 /* Typed MoveParam data selects the vibration for the phial's active burst.
  * The sword-charge follow-up and the unignited pin do not select a wave. */
-#ifdef RISE_LS_ITEMS
-static bool resolve_axe_phial(Word actor) { return !call(0x11ddf0c, actor, 0, 0, 0); }
-#define bind_phial_rumble(shell, attached_owner, profile) ((void)0)
-#define play_phial_rumble(shell, once) ((void)0)
-#else
 struct PhialRumble {
     Word shell, setup;
     const uint32_t *wave;
@@ -55,4 +50,3 @@ static void play_phial_rumble(Word shell, bool once)
         return;
     }
 }
-#endif

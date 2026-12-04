@@ -87,7 +87,10 @@ static bool bind_axe(Word actor, enum AxeMove move, float start)
     axe_loaded = (move == AXE_ELEMENT_ONE || move == AXE_ELEMENT_TWO) &&
         FIELD(uint8_t, actor, 0x2b82) != 0;
     if (axe_loaded) call(0x2ad4f4, actor, (Word)-1, 0, 0);
-    if (axe_move == AXE_SAW_CUT) set_saw_buff(actor);
+    if (axe_move == AXE_SAW_CUT) {
+        if (FIELD(Word, actor, CB_FORM)) set_blade_form(actor, 0);
+        set_saw_buff(actor);
+    }
     return true;
 }
 
@@ -171,8 +174,7 @@ static void read_axe_commands(Word actor, const struct AxeMotion *motion, float 
     if (in_input_window(frame, recovery_start, 0, recovery_pre))
         buffer_hunter_art(actor, &axe_art_slot);
     if (axe_jump_recovery && axe_art_slot == 1 && !radial_owns_input(actor)) {
-        Word pad = gameplay_pad();
-        if (pad && (FIELD(Word, pad, PAD_PRESSED) & physical_weapon_button()))
+        if (weapon_action_sample(true))
             axe_commands |= 1u << AXE_MORPH;
     }
     if (weapon_commands_suppressed(actor)) return;
@@ -185,7 +187,7 @@ static void read_axe_commands(Word actor, const struct AxeMotion *motion, float 
             axe_commands |= 1u << AXE_EVADE;
             axe_evade_heading = input_heading(actor);
         }
-        if (held & BUTTON_Y) axe_commands |= 1u << AXE_SHEATHE;
+        if (sheathe_requested(actor)) axe_commands |= 1u << AXE_SHEATHE;
     }
     if (weapon_pressed(actor) && in_input_window(frame, recovery_start, motion->follow_end, recovery_pre))
         axe_commands |= 1u << AXE_MORPH;

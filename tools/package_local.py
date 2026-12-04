@@ -9,6 +9,7 @@ def main():
     parser.add_argument("romfs", type=Path)
     parser.add_argument("instructions", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--shared-r", action="store_true")
     args = parser.parse_args()
     members = sorted(path for path in args.romfs.rglob("*") if path.is_file())
     expected = {
@@ -21,6 +22,8 @@ def main():
         "nativeNX/arc/weapon/w14/g00.arc",
         "nativeNX/GUI/99_texture/RiseChargeBlade.tex",
     }
+    if args.shared_r:
+        expected.add("nativeNX/plugins/rise_charge_blade_shared_r.flag")
     for lang in ("chS", "chT", "eng", "fre", "ger", "ita", "spa"):
         expected.add(f"nativeNX/{lang}/arc/quest_{lang}.arc")
         expected.add(f"nativeNX/{lang}/arc/village/common_{lang}.arc")

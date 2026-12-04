@@ -42,8 +42,7 @@ static void update_sheathe_follow(Word actor, bool item_pending)
      * before handing off at the source's early movement/item window. */
     native_medicine_finish(actor, 0, 4, 0, 0);
     if (!item_pending && is_action(actor, 1, 0) && FIELD(uint16_t, actor, STICK_MAGNITUDE) >= 50) {
-        Word pad = gameplay_pad();
-        bool sprint = pad && (FIELD(Word, pad, PAD_HELD) & PAD_R) && FIELD(float, actor, ROLL_STAMINA) > 0.f;
+        bool sprint = field_sprint_held() && FIELD(float, actor, ROLL_STAMINA) > 0.f;
         unsigned action = sprint ? FIELD_DASH_ACTION : FIELD_RUN_ACTION;
         float start = sprint ? 26.f : motion->action == SWORD_SHEATHE_ACTION + 1 ? 6.f : 18.f;
         enter_field_gait(actor, action, start, sprint ? 20 : 16);

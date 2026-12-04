@@ -133,8 +133,7 @@ static Word update_ordinary_guard(Word actor, Word b, Word c, Word d)
                 play_blade_motion_blended(actor, private_motion_slot(actor, idle), 0.f, 1.f, 10);
         }
     } else if (!scroll_menu_open()) {
-        Word pad = gameplay_pad();
-        if (pad && !(FIELD(Word, pad, PAD_HELD) & physical_weapon_button()) && ordinary_guard.art >= NO_ART_SLOT) {
+        if (!weapon_action_sample(false) && ordinary_guard.art >= NO_ART_SLOT) {
             request_action(actor, 32, 2);
         } else {
             bool moving = FIELD(uint16_t, actor, STICK_MAGNITUDE) >= 50;

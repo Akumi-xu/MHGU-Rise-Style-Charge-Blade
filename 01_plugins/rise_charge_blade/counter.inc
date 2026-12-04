@@ -1,6 +1,7 @@
 /* Counter Peak Performance uses 16:85 as a native action carrier. */
 enum {
     ACTION_GROUP = 0x2506, ACTION_NO = 0x250a, DRAWN = 0x2749,
+    PREVIOUS_ACTION_GROUP = 0x2508, PREVIOUS_ACTION_NO = 0x250c,
     MAIN_FRAME = 0x500, MAIN_MOTION = 0x4b4, PHIAL_CAPACITY = 0x2b84,
     CB_FORM = 0x3328, PAD_SINGLETON = 0x2126888, PAD_HELD = 0x1d0, PAD_PRESSED = 0x1e0,
     PAD_L = 0x100, PAD_R = 0x200, PAD_ZL = 0x400, PAD_X = 0x1000, PAD_A = 0x2000, PAD_Y = 0x8000,
@@ -8,14 +9,16 @@ enum {
      * +0x13fc is the full held mask and remains set on every update. */
     HUNTER_HELD = 0x13f4, HUNTER_PRESSED = 0x1404,
     BUTTON_Y = 0x10, BUTTON_X = 0x20, BUTTON_A = 0x100, BUTTON_B = 0x80,
-    HUNTER_R = 0x40, HUNTER_ZR = 0x800,
+    HUNTER_R = 0x40, HUNTER_ZR = 0x800, HUNTER_WEAPON_R = 0x8000,
+    HUNTER_JOY = 0x6b9c, JOY_L = 0x400,
+    HUNTER_LOGICAL_HELD = 0x1414, LOGICAL_SHEATHE = (1u << 13) | (1u << 14),
     GAME_OPTIONS = 0x1897f78, SHOULDER_SWAP = 0x446e,
     HEALING_PHIAL_ACTION = 85, AXE_GUARD_SLOT = 244, SWORD_GUARD_SLOT = 245,
     COUNTER_SUCCESS_SLOT = 246, SAW_PREP_SLOT = 247, STRIKE_PREP_SLOT = 248, RELEASE_PREP_SLOT = 249, SWORD_PREP_SLOT = 250,
     AXE_GUARD_END = 40, GUARD_WINDOW = 155, SWORD_GUARD_END = 225,
     SUCCESS_INPUT_END = 72, SUCCESS_END = 120,
     STRIKE_PREP_END = 26, STRIKE_FOLLOW_START = 21, RELEASE_PREP_END = 48,
-    MORPH_TO_AXE = 11, MORPH_TO_SWORD = 37,
+    NATIVE_SPECIAL_MORPH = 6, MORPH_TO_AXE = 11, MORPH_TO_SWORD = 37,
 };
 
 #include "rumble.inc"
@@ -43,6 +46,7 @@ extern void forge_patch_enable(CounterPatch *);
 extern void forge_patch_disable(CounterPatch *);
 extern void forge_patch_destroy(CounterPatch *);
 static CounterPatch counter_patches[7];
+static bool shared_weapon_r;
 
 static Word gameplay_pad(void)
 {
@@ -52,30 +56,53 @@ static Word gameplay_pad(void)
     return slot < 9 ? pad + slot * 0xb50 : 0;
 }
 
-static unsigned weapon_button(void)
+static unsigned dash_button(void)
 {
     Word options = FIELD(Word, base, GAME_OPTIONS);
     return options && FIELD(uint8_t, options, SHOULDER_SWAP) ? HUNTER_ZR : HUNTER_R;
 }
 
-static Word physical_weapon_button(void)
+static unsigned weapon_button(void)
 {
-    unsigned mode = rise_control_mode();
-    if (mode) return mode == 1 ? SETTINGS_MORPH : PAD_R;
-    return weapon_button() == HUNTER_ZR ? SETTINGS_MORPH : PAD_R;
+    return shared_weapon_r ? dash_button() : HUNTER_WEAPON_R;
+}
+
+
+/* Guard hold and buffered landings read the source sample even during a mod chord. */
+static bool weapon_action_sample(bool pressed)
+{
+    Word pad = FIELD(Word, base, PAD_SINGLETON);
+    return pad && (FIELD(Word, pad, HUNTER_JOY + (pressed ? 8 : 0)) & weapon_button());
 }
 
 static bool sheathed_axe_pressed(Word pressed)
 {
-    if (rise_control_mode() == 1) return (pressed & SETTINGS_MORPH) != 0;
-    Word pad = gameplay_pad();
-    Word chord = physical_weapon_button() | PAD_X | PAD_A;
-    return pad && (pressed & chord) && (FIELD(Word, pad, PAD_HELD) & chord) == chord;
+    (void)pressed;
+    if (shared_weapon_r) {
+        Word pad = FIELD(Word, base, PAD_SINGLETON);
+        unsigned chord = weapon_button() | BUTTON_X | BUTTON_A;
+        return pad && (FIELD(Word, pad, HUNTER_JOY + 8) & chord) &&
+            (FIELD(Word, pad, HUNTER_JOY) & chord) == chord;
+    }
+    return weapon_action_sample(true);
 }
 
 static bool weapon_pressed(Word actor)
 {
     return (FIELD(uint16_t, actor, HUNTER_PRESSED) & weapon_button()) != 0;
+}
+
+static bool sheathe_requested(Word actor)
+{
+    /* Recomp asks to sheathe through the command table without pressing Y. */
+    return (FIELD(uint16_t, actor, HUNTER_HELD) & BUTTON_Y) ||
+        (FIELD(Word, actor, HUNTER_LOGICAL_HELD) & LOGICAL_SHEATHE);
+}
+
+static bool field_sprint_held(void)
+{
+    Word pad = FIELD(Word, base, PAD_SINGLETON);
+    return pad && (FIELD(Word, pad, HUNTER_JOY) & dash_button());
 }
 
 static bool art_modifier_held(void)
@@ -85,7 +112,6 @@ static bool art_modifier_held(void)
 }
 
 static bool radial_owns_input(Word actor);
-static bool begin_selected_item(Word actor);
 static unsigned sheathe_motion(Word actor, Word native_motion);
 static bool field_gait_bound(Word actor);
 static void bind_field_gait(Word actor, Word *motion, Word *flags, float *blend, float *start, float *rate);
@@ -235,10 +261,7 @@ static bool wiredash_chain_window(Word actor);
 static bool wire_landing_wire_window(Word actor);
 static bool queue_wiredash_input(Word actor, unsigned kind);
 static bool start_wiredash(Word actor, unsigned kind);
-static bool medicine_wire_window(Word actor, float anticipation);
-static void reserve_medicine_wire(unsigned kind);
 static bool try_wirefall(Word actor);
-static void remember_medicine_delta(Word actor, int32_t amount);
 static void update_wiredash(Word actor);
 static enum SilkSkill current_skill(unsigned slot);
 static unsigned available_bug(void);
@@ -335,8 +358,7 @@ static bool scoped_field_request(Word actor,Word group,Word action,Word param,Ca
     if (group == 2 && action == FIELD_BACKWARD_ACTION && !(FIELD(uint8_t, actor, DRAWN) & 1) &&
         !FIELD(uint8_t, actor, PHYSICS_MODE) && combat_active(actor) &&
         (is_action(actor, 1, 0) || is_action(actor, 2, FIELD_LIGHT_WALK_ACTION))) {
-        Word pad = gameplay_pad();
-        unsigned target = pad && (FIELD(Word, pad, PAD_HELD) & PAD_R) ? FIELD_DASH_ACTION : FIELD_RUN_ACTION;
+        unsigned target = field_sprint_held() ? FIELD_DASH_ACTION : FIELD_RUN_ACTION;
         *result=submit(actor, 2, target, 0);
         return true;
     }
@@ -419,7 +441,7 @@ static Word accept_action(Word actor, Word group, Word action, Word param)
     if (counter_ready && replace_ground_draw(actor, group, action)) return 0;
     /* GU uses action 6 for simultaneous weapon + X from sword idle.
      * Its guard-first path already requests the configurable morph carrier. */
-    if (group == 16 && action == 6 && counter_ready && combat_active(actor) && scroll_idle(actor) &&
+    if (group == 16 && action == NATIVE_SPECIAL_MORPH && counter_ready && combat_active(actor) && scroll_idle(actor) &&
         (FIELD(uint8_t, actor, DRAWN) & 1) && FIELD(Word, actor, CB_FORM) &&
         !FIELD(uint8_t, actor, PHYSICS_MODE) && !art_modifier_held() && contains_morph_motions(actor)) {
         unsigned chord = weapon_button() | BUTTON_X;

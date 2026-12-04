@@ -5,7 +5,8 @@ param(
     [Parameter(Mandatory)][string]$ToolRoot,
     [string]$Python = "python",
     [string]$ArmCc,
-    [string]$Output
+    [string]$Output,
+    [switch]$SharedR
 )
 
 $ErrorActionPreference = 'Stop'
@@ -20,7 +21,10 @@ if (!(Test-Path -LiteralPath (Join-Path $rise 're_chunk_000.pak.patch_001.pak') 
     throw 'SunbreakRomfs must contain the Nintendo Switch base game and title updates'
 }
 $Python = (Get-Command $Python -ErrorAction Stop).Source
-if (!$Output) { $Output = Join-Path $source 'build/MHGU-Rise-Style-Charge-Blade_v0.9-Recomp.zip' }
+if (!$Output) {
+    $mode = if ($SharedR) { '-Shared-R' } else { '' }
+    $Output = Join-Path $source "build/MHGU-Rise-Style-Charge-Blade_v0.10$mode-Recomp.zip"
+}
 $Output = [IO.Path]::GetFullPath($Output)
 if (Test-Path -LiteralPath $Output) { throw "Output already exists: $Output" }
 
@@ -59,21 +63,16 @@ Push-Location -LiteralPath $work
 try {
     $project = '01_plugins/rise_charge_blade'
     $build = '02_build/latest/rise_charge_blade'
-    Run-Step "$project/build_motions.py"
-    Run-Step "$project/build_phials.py"
-    Run-Step "$project/build.py"
+    Run-Step "$project/build.py" @('--full')
     $romfs = "$build/romfs"
     $plugins = "$romfs/nativeNX/plugins"
-    $null = New-Item -ItemType Directory -Path $plugins
-    Copy-Item -LiteralPath "$build/rise_charge_blade.nro" -Destination $plugins
     Run-Step '06_tools/check_relocations.py' @("$plugins/rise_charge_blade.nro")
-    $audio = "$romfs/nativeNX/arc/forge/rise_cb_audio.arc"
-    Run-Step "$project/stage_cb_source_audio.py" @($audio, '--report', "$build/source-mix.tsv")
-    Run-Step "$project/calibrate_gu_sound.py" @($audio, $audio, '--report', "$build/gu-mix.tsv")
-    Run-Step "$project/stage_cb_steam_b.py" @($audio, $audio)
-    Run-Step "$project/stage_cb_pressure_levels.py" @($audio, $audio)
-    Run-Step "$project/stage_cb_kamura_swings.py" @($audio, $audio)
-    Run-Step 'tools/package_local.py' @($romfs, (Join-Path $source '说明.txt'), $Output)
+    $packageArgs = @($romfs, (Join-Path $source '说明.txt'), $Output)
+    if ($SharedR) {
+        $null = New-Item -ItemType File -Path "$plugins/rise_charge_blade_shared_r.flag"
+        $packageArgs += '--shared-r'
+    }
+    Run-Step 'tools/package_local.py' $packageArgs
 } finally {
     Pop-Location
     $env:ARM_CC = $oldArm

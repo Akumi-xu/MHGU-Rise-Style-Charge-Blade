@@ -17,7 +17,7 @@ enum WireLanding {
 };
 enum WireTouchdown { TOUCH_LIGHT, TOUCH_MIDDLE, TOUCH_LARGE, TOUCH_SLIDE };
 enum { WIRE_FOLLOW_SWORD = 1, WIRE_FOLLOW_AXE = 2, WIRE_FOLLOW_ROLL = 4 };
-enum { DAMAGE_ACTION_PHASE = 5, PREVIOUS_ACTION_GROUP = 0x2508, PREVIOUS_ACTION_NO = 0x250c };
+enum { DAMAGE_ACTION_PHASE = 5 };
 
 struct WireRecoveryMotion {
     uint16_t action, motion;
@@ -294,13 +294,9 @@ static bool start_wiredash(Word actor, unsigned kind)
 {
     bool chain = wiredash_chain_window(actor);
     bool from_land = wire_landing_active(actor);
-    bool from_drink = medicine_wire_window(actor, 10.f);
-#ifdef RISE_LS_ITEMS
-    bool after_swap = ml_ls_common_after_swap(actor);
-#else
+    const bool from_drink = false;
     bool after_swap = scroll_sheathed(actor) && scroll_pose == SCROLL_SHEATHED &&
         FIELD(float, actor, MAIN_FRAME) >= 70.f;
-#endif
     bool air = chain || FIELD(uint8_t, actor, PHYSICS_MODE) == 2;
     unsigned group = FIELD(uint16_t, actor, ACTION_GROUP);
     bool wait_cast = !air && kind != DASH_AIM &&
@@ -309,16 +305,8 @@ static bool start_wiredash(Word actor, unsigned kind)
     if ((FIELD(uint8_t, actor, DRAWN) & 1) || scroll_menu_open() ||
         !(chain || after_swap || from_land || from_drink || scroll_idle(actor) ||
           (air && group == 4))) return false;
-    if (from_drink && !medicine_wire_window(actor, 0.f)) {
-        reserve_medicine_wire(kind);
-        return true;
-    }
     if (from_land && FIELD(float, actor, MAIN_FRAME) < wire_land_motions[wiredash.landing].wire) return false;
-#ifdef RISE_LS_ITEMS
-    unsigned bug = ml_ls_common_bug(actor) ? 0 : WIREBUG_COUNT;
-#else
     unsigned bug = available_bug();
-#endif
     const unsigned clips[] = {295,296,297,298,299,300,301,302,303,304,305,306,307,308,309,
         319,320,321,322,323,WIRE_DODGE,WIRE_HANG_FALL};
     if (bug >= WIREBUG_COUNT || !contains_motion_set(actor, clips, sizeof(clips)/sizeof(*clips)) ||
@@ -360,11 +348,7 @@ static bool start_wiredash(Word actor, unsigned kind)
     };
     if (!chain) {
         wiredash.gravity = FIELD(float, actor, GRAVITY);
-        #ifdef RISE_LS_ITEMS
-        if (!from_land) request_action(actor, 16, SCROLL_ACTION);
-#else
         if (!after_swap && !from_land) request_action(actor, 16, SCROLL_ACTION);
-#endif
         if (!is_action(actor, 16, SCROLL_ACTION)) return false;
     }
     wiredash.actor = actor;
@@ -388,11 +372,7 @@ static bool start_wiredash(Word actor, unsigned kind)
     float step = FIELD(float, actor, 0x1c);
     if (air && kind == DASH_AIM) hopper_impulse(actor, 10.f + .24f * step, .8f, -.48f);
     else if (air) hopper_impulse(actor, 18.f + .4f * step, 8.f, -.8f);
-#ifdef RISE_LS_ITEMS
-    ml_ls_common_spend(actor, kind == DASH_AIM ? 480 : 350);
-#else
     book_session.remaining[bug] = book_session.duration[bug] = kind == DASH_AIM ? 480.f : 350.f;
-#endif
     forge_log(1,"[rise-cb] wiredash %u air %u bug %u",kind,air,bug);
     return true;
 }
@@ -457,26 +437,18 @@ static bool try_wirefall(Word actor)
                 FIELD(uint16_t, actor, MAIN_MOTION) != (front_hit ? 0x106 : 0x109)) return false;
         } else {
             if (hopper_grounded(actor)) return false;
-#ifndef RISE_LS_ITEMS
             /* Rise nodes 380/388 open at air-loop F0, after the launch.
                GU also switches clips inside the same damage action. */
             if (FIELD(uint8_t, actor, DAMAGE_ACTION_PHASE) != 1 ||
                 FIELD(uint16_t, actor, MAIN_MOTION) != (front_hit ? 0x10e : 0x114)) return false;
-#endif
         }
     } else {
         const struct WireRecoveryMotion *motion = wirefall_recovery_motion(actor);
         if (!motion) return false;
-#ifndef RISE_LS_ITEMS
         float frame = FIELD(float, actor, MAIN_FRAME);
         if (frame < motion->first_frame || frame >= motion->end_frame) return false;
-#endif
     }
-#ifdef RISE_LS_ITEMS
-    unsigned bug = ml_ls_common_bug(actor) ? 0 : WIREBUG_COUNT;
-#else
     unsigned bug = available_bug();
-#endif
     static const unsigned clips[] = {WIREFALL_CAST_SLOT, WIREFALL_FLIGHT_SLOT, WIREFALL_LOOP_SLOT,
         314, 315, 316, 317, 318};
     if (bug >= WIREBUG_COUNT || !contains_motion_set(actor, clips, sizeof(clips) / sizeof(*clips))) return false;
@@ -505,11 +477,7 @@ static bool try_wirefall(Word actor)
     ((SetInvulnerability)(uintptr_t)(base + 0x2a6760))(actor, 1, 24.f);
     typedef void (__attribute__((pcs("aapcs-vfp"))) *Stamina)(Word, float);
     ((Stamina)(uintptr_t)(base + 0x2a5ce4))(actor, -150.f);
-#ifdef RISE_LS_ITEMS
-    ml_ls_common_spend(actor, 960);
-#else
     book_session.remaining[bug] = book_session.duration[bug] = 960.f;
-#endif
     forge_log(1, "[rise-cb] wirefall %s bug %u", ground ? "ground" : "air", bug);
     return true;
 }
@@ -660,9 +628,10 @@ static void leave_wire_landing(Word actor, bool moving, bool sprint)
 
 static void update_wire_landing(Word actor, float frame, unsigned pressed, unsigned held)
 {
+    (void)held;
     const struct WireLandMotion *motion = &wire_land_motions[wiredash.landing];
     bool moving = FIELD(uint16_t, actor, STICK_MAGNITUDE) >= 50;
-    bool sprint = (held & PAD_R) && FIELD(float, actor, ROLL_STAMINA) > RISE_RUN_STAMINA_LIMIT;
+    bool sprint = field_sprint_held() && FIELD(float, actor, ROLL_STAMINA) > RISE_RUN_STAMINA_LIMIT;
     bool commands = !weapon_commands_suppressed(actor) && !scroll_menu_open();
     /* The root solver removes the authored yaw from displacement. Carry
        that yaw in the actor basis shared by the landing and gait poses. */
@@ -738,9 +707,6 @@ static void update_wire_landing(Word actor, float frame, unsigned pressed, unsig
         leave_wire_landing(actor, true, sprint);
     } else if (motion->run && moving && frame >= motion->move && sprint) {
         leave_wire_landing(actor, true, true);
-    } else if (commands && motion->item && frame >= motion->item &&
-        (pressed & PAD_Y) && !(held & PAD_L) && begin_selected_item(actor)) {
-        finish_wire_landing(actor);
     } else if (frame >= wiredash.land_length ||
             (motion->run && moving && frame + FIELD(float, actor, 0x1c) >= wiredash.land_length)) {
         if (!moving && wiredash.landing >= WIRE_SLIDE_FRONT) face_heading(actor, wiredash.land_heading);
@@ -827,11 +793,6 @@ static void update_wiredash(Word actor)
     if (!dash_bound(actor)) return;
     Word pad = gameplay_pad();
     unsigned pressed = pad ? FIELD(Word,pad,PAD_PRESSED) : 0;
-#ifdef RISE_LS_ITEMS
-    if(ls_wire_edge_actor==actor)pressed |= ls_wire_edges;
-    ls_wire_edge_actor=0;
-    ls_wire_edges=0;
-#endif
     float frame = FIELD(float,actor,MAIN_FRAME);
     float step = FIELD(float, actor, 0x1c);
     wiredash.age += step;

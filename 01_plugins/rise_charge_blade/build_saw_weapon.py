@@ -27,8 +27,12 @@ SILKBIND_CLIPS = ((159, 200, SWORD_POSE), (160, 201, AXE_POSE), (161, 202, SWORD
                   (162, 203, SWORD_POSE), (164, 204, SWORD_POSE), (335, 205, AXE_POSE),
                   (336, 206, AXE_POSE), (337, 207, AXE_POSE), (356, 208, SWORD_POSE),
                   (168, 209, AXE_POSE), (169, 210, AXE_POSE))
-STANDING_CLIPS = ((1, 211, SWORD_POSE), (17, 212, AXE_POSE))
-SHEATHE_CLIPS = ((3, 213, SWORD_POSE), (9, 214, SWORD_POSE), (65, 215, AXE_POSE), (29, 216, AXE_POSE))
+# GU's body uses slots 211–213 during native reactions. Its equipment banks
+# leave those slots empty so the native update falls back to the held pose.
+SWORD_STANDING_WEAPON_SLOT = 225
+AXE_STANDING_WEAPON_SLOT = 226
+STANDING_CLIPS = ((1, SWORD_STANDING_WEAPON_SLOT, SWORD_POSE), (17, AXE_STANDING_WEAPON_SLOT, AXE_POSE))
+SHEATHE_CLIPS = ((3, 227, SWORD_POSE), (9, 214, SWORD_POSE), (65, 215, AXE_POSE), (29, 216, AXE_POSE))
 # All other weapon-specific donors used by the ported ground and follow-up actions.
 GROUND_MOTIONS = (109, 110, 111, 116, 117, 118, 121, 130, 131, 132, 133, 134,
                   136, 153, 154, 305, 306, 307, 308, 309, 312, 313, 315, 318,

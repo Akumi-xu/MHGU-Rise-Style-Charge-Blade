@@ -1,6 +1,3 @@
-#ifdef RISE_LS_ITEMS
-#define play_blade_rumble(actor, waveform) ((void)0)
-#else
 #include "rumble_data.h"
 
 static void play_blade_rumble(Word actor, const uint32_t *waveform)
@@ -24,4 +21,3 @@ static void play_blade_rumble(Word actor, const uint32_t *waveform)
         (unsigned)FIELD(uint16_t, actor, MAIN_MOTION), (double)FIELD(float, actor, MAIN_FRAME));
 #endif
 }
-#endif

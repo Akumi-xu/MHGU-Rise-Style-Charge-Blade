@@ -1,4 +1,5 @@
 """Build the Charge Blade motions from local Rise and GU Switch dumps."""
+import argparse
 from math import atan2, cos, sin, tau
 from pathlib import Path
 import struct
@@ -118,13 +119,11 @@ EXTENDED_MOTIONS = [
     (4, 347), (5, 348), (6, 349), (7, 350),
     (18, 352), (19, 353), (20, 354), (21, 355), (22, 356), (23, 357),
     (3, 358), (9, 359), (65, 360), (29, 361),
-    (605, 400), (606, 401), (607, 402), (608, 403), (609, 404), (610, 405),
 ]
 PHYSICS_LIFT_MOTIONS = {
     74, 75, 76, 83, 84, 85, 120, 121, 122, 123, 135, 136, 137, 138, 163, 166, 167, 168, 169,
     176, 177, 178, 179, 180, 181,
 }
-MEDICINE_POSE_SLOT = 310
 
 
 def body_bank(archive):
@@ -330,11 +329,11 @@ def write_field_slope_data(output):
     output.write_text("\n".join([*lines, "};", ""]), encoding="ascii")
 
 
-def encode_motion_batch(original, clips, slots):
+def encode_motion_batch(original, clips):
     for index, clip in enumerate(clips):
         clip["index"] = index
     bank = bytearray(encode_bank(original, clips))
-    for header, clip, slot in zip(gu_lmt.anims(bank), clips, slots, strict=True):
+    for header, clip in zip(gu_lmt.anims(bank), clips, strict=True):
         root = next(track for track in clip["tracks"] if track["usage"] == 4)
         struct.pack_into("<II4f", bank, header + 8, clip["frames"], 0 if clip["loop_in_engine"] else 0xffffffff,
                          *root["values"][-1][:3], 0)
@@ -343,12 +342,6 @@ def encode_motion_batch(original, clips, slots):
             struct.pack_into("<4f", bank, header + 0x20, *root_rotation["values"][-1])
         # These clips use their own dispatch events. Template events do not follow them.
         struct.pack_into("<I", bank, header + 0x34, 0)
-        if slot == MEDICINE_POSE_SLOT:
-            table = struct.unpack_from("<I", bank, header)[0]
-            for index, track in enumerate(clip["tracks"]):
-                row = table + index * gu_lmt.TRACK
-                bank[row] = 2 if track["usage"] == 0 else 1
-                struct.pack_into("<II", bank, row + 8, 0, 0)
     return bytes(bank)
 
 
@@ -359,7 +352,6 @@ def motion_sources(source, common, wire):
     motions.extend((common, motion, slot) for motion, slot in FIELD_GAIT_MOTIONS)
     motions.extend((common, blend[1], slot) for slot, blend in FIELD_DIRECTIONAL_STARTS.items())
     motions.extend((wire, motion, slot) for motion, slot in WIRE_MOTIONS + WIRE_LAND_MOTIONS)
-    motions.append((common, 1, MEDICINE_POSE_SLOT))
     motions.extend((common, motion, slot) for motion, slot in FIELD_ESCAPE_MOTIONS)
     motions.extend((wire, motion, slot) for motion, slot in WALL_RUN_MOTIONS)
     motions.append((common, *WALL_RUN_LIP))
@@ -390,8 +382,8 @@ def make_bank(original, source, common, wire):
             split_root_rotation(clip, root_turn_angles(wire, motion, starts_reversed=True))
         if slot in WIRE_LAND_TURN_SLOTS:
             split_root_rotation(clip, root_turn_angles(motion_list, motion, starts_reversed=None))
-        if slot == MEDICINE_POSE_SLOT or slot in FIELD_GAIT_ENDS:
-            clip["frames"] = 1 if slot == MEDICINE_POSE_SLOT else FIELD_GAIT_ENDS[slot] + 1
+        if slot in FIELD_GAIT_ENDS:
+            clip["frames"] = FIELD_GAIT_ENDS[slot] + 1
             for track in clip["tracks"]:
                 track["values"] = track["values"][:clip["frames"]]
         clip["loop_in_engine"] = slot in FIELD_GAIT_LOOPS or slot in WALL_RUN_LOOPS or (motion_list is source and motion in (1, 4, 17, 23, 431, 433)) or (
@@ -439,7 +431,7 @@ def make_bank(original, source, common, wire):
     # absolute destination slots in the same expanded, validated LMT table.
     for start in range(0, len(clips), 256):
         batch_slots = [slot for _, _, slot in motions[start:start + 256]]
-        batch = encode_motion_batch(original, clips[start:start + 256], batch_slots)
+        batch = encode_motion_batch(original, clips[start:start + 256])
         result = gu_lmt.splice(result, batch, list(enumerate(batch_slots)))
     directory_end = 8 + 4 * (max(slots) + 1)
     if result[directory_end:len(stock_bank)] != stock_bank[directory_end:]:
@@ -452,7 +444,7 @@ def make_bank(original, source, common, wire):
     return result
 
 
-def main():
+def main(romfs):
     source = Pak(RISE_PAK)
     try:
         motion_list = MotionList(source.data(87161))
@@ -473,10 +465,10 @@ def main():
     wrapped.extend(packed)
     if body_bank(wrapped)[2] != bank:
         raise ValueError("Incorrect ARC round trip")
-    output = ROOT / "02_build/latest/rise_charge_blade/romfs" / ARC
+    output = romfs / ARC
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_bytes(wrapped)
-    build_weapon_motions(GU_ROMFS, ROOT / "02_build/latest/rise_charge_blade/romfs",
+    build_weapon_motions(GU_ROMFS, romfs,
                          shield_motions, sword_motions, shield_common, sword_common)
     print("Rise motion -> GU slot (source frames)")
     for motion, slot in MOTIONS + EXTENDED_MOTIONS:
@@ -490,4 +482,6 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--romfs", type=Path, default=ROOT / "02_build/latest/rise_charge_blade/romfs")
+    main(parser.parse_args().romfs.resolve())
