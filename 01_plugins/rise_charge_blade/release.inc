@@ -2,13 +2,14 @@
 enum ReleaseStage {
     RELEASE_AXE_CUE, RELEASE_SWORD_CUE, RELEASE_ED2_CUE, RELEASE_WINDUP,
     RELEASE_AED, RELEASE_SAED, RELEASE_AED_END, RELEASE_SAED_END,
-    RELEASE_SHIELD_BRIDGE, RELEASE_SHIELD_CUE, RELEASE_SCROLL_BRIDGE, RELEASE_SCROLL_WINDUP,
+    RELEASE_SHIELD_CUE, RELEASE_SCROLL_BRIDGE, RELEASE_SCROLL_WINDUP,
 };
 enum {
     GROUND_RELEASE_ACTION = 40, GROUND_AED_ACTION = 46, GROUND_SAED_ACTION = 59,
     SHIELD_TIME = 0x332c, DISCHARGE_FLAGS = 0x3340, DISCHARGE_PHIALS = 0x3354,
     LOADED_PHIALS = 0x2b82,
     RELEASE_CANCEL_SHIELD = 1, RELEASE_CANCEL_TO_AED = 2,
+    RELEASE_SHIELD_CUE_SLOT = 79,
 };
 
 struct ReleaseMotion { uint8_t action, slot, length; };
@@ -21,8 +22,7 @@ static const struct ReleaseMotion release_motions[] = {
     [RELEASE_SAED]          = {GROUND_SAED_ACTION,    84, 142},
     [RELEASE_AED_END]       = {GROUND_AED_ACTION,     85,  90},
     [RELEASE_SAED_END]      = {GROUND_SAED_ACTION,    83, 116},
-    [RELEASE_SHIELD_BRIDGE] = {GROUND_RELEASE_ACTION, 228, 41},
-    [RELEASE_SHIELD_CUE]    = {GROUND_RELEASE_ACTION, 79,  28},
+    [RELEASE_SHIELD_CUE]    = {GROUND_RELEASE_ACTION, RELEASE_SHIELD_CUE_SLOT,  28},
     [RELEASE_SCROLL_BRIDGE] = {GROUND_RELEASE_ACTION, 228, 41},
     [RELEASE_SCROLL_WINDUP] = {GROUND_RELEASE_ACTION, 87,  14},
 };
@@ -31,7 +31,7 @@ static enum ReleaseStage release_stage;
 static unsigned release_cancel, release_art;
 static uint16_t release_facing, release_aim, release_evade_heading, release_hit_id;
 static bool release_evade, release_hit_live, release_phial_pending, release_counter_morph;
-static bool release_advance_locked, release_rumbled;
+static bool release_advance_locked, release_rumbled, release_loaded;
 static unsigned release_hits_started;
 
 /* ChargeAxeShell003: grounded and flying move parameters, one to six bottles. */
@@ -86,11 +86,14 @@ static bool stage_release(Word actor, enum ReleaseStage stage)
     if (!is_action(actor, 16, motion->action)) finish_release(actor, 16, motion->action);
     else close_release_hit(actor);
     unsigned slot = motion->slot;
+    unsigned blend = stage == RELEASE_SWORD_CUE || stage == RELEASE_AXE_CUE ? 8 :
+        stage == RELEASE_ED2_CUE || stage == RELEASE_SHIELD_CUE ? 6 : 0;
     if (!is_action(actor, 16, motion->action) || !contains_motion_set(actor, &slot, 1) ||
-        !play_counter_motion(actor, slot)) return false;
+        !play_blade_motion_blended(actor, slot, 0.f, 1.f, blend)) return false;
     release_actor = actor;
     release_stage = stage;
     release_hits_started = 0;
+    release_loaded = (stage == RELEASE_AED || stage == RELEASE_SAED) && FIELD(uint8_t, actor, LOADED_PHIALS);
     release_rumbled = false;
     release_evade = false;
     release_art = NO_ART_SLOT;
@@ -99,7 +102,7 @@ static bool stage_release(Word actor, enum ReleaseStage stage)
 
 static bool start_ground_release(Word actor, enum ReleaseStage cue)
 {
-    static const unsigned slots[] = {89, 82, 88, 87, 86, 84, 85, 83, 228, 79, 208};
+    static const unsigned slots[] = {89, 82, 88, 87, 86, 84, 85, 83, 228, RELEASE_SHIELD_CUE_SLOT, 208};
     if (!contains_motion_set(actor, slots, sizeof(slots) / sizeof(*slots))) return false;
     release_cancel = 0;
     release_counter_morph = false;
@@ -151,7 +154,7 @@ static void charge_ground_shield(Word actor)
     }
     set_blade_form(actor, 1);
     finish_release(actor, 16, 13);
-    if (is_action(actor, 16, 13)) bind_sword(actor, SWORD_ELEMENT_ROUND, 26.f);
+    if (is_action(actor, 16, 13)) bind_sword_blended(actor, SWORD_ELEMENT_ROUND, 26.f, 4);
 }
 
 static void spawn_area_phial(Word actor, unsigned phials)
@@ -327,13 +330,20 @@ static bool update_ground_release(Word actor)
         }
     } else if (release_stage == RELEASE_AED || release_stage == RELEASE_SAED) {
         bool super = release_stage == RELEASE_SAED;
-        if (frame <= 28.f) sample_release_aim(actor);
+        /* Keep the whole authored F28 open on Recomp's fractional motion clock. */
+        bool shield_window = frame < 29.f;
+        if (shield_window) sample_release_aim(actor);
         if (super && frame >= 11.f) face_heading(actor, release_aim);
         else if (release_advance_locked) face_heading(actor, release_facing);
         unsigned cancel = read_release_cancel(actor);
-        if (frame <= 28 && (cancel & RELEASE_CANCEL_SHIELD)) {
+#ifdef RISE_CB_TRACE_FEEDBACK
+        if (super && (cancel & RELEASE_CANCEL_SHIELD) && frame < 32.f)
+            forge_log(1, "[rise-cb] SAED shield input at %.3f, accepted %u", (double)frame, shield_window);
+#endif
+        if (shield_window && (cancel & RELEASE_CANCEL_SHIELD)) {
             if (!release_advance_locked) face_heading(actor, release_aim);
-            stage_release(actor, super && frame >= 11.f ? RELEASE_SHIELD_BRIDGE : RELEASE_SHIELD_CUE);
+            /* SAED's F11–28 FSM node only sets the turn before the shield cue. */
+            stage_release(actor, RELEASE_SHIELD_CUE);
         } else if (super && frame <= 20 && (cancel & RELEASE_CANCEL_TO_AED)) {
             stage_release(actor, RELEASE_AED);
         } else {
@@ -345,7 +355,7 @@ static bool update_ground_release(Word actor)
         update_release_recovery(actor, release_stage == RELEASE_SAED_END, frame);
     } else if (frame >= length) {
         if (release_stage == RELEASE_SCROLL_BRIDGE) stage_release(actor, RELEASE_SCROLL_WINDUP);
-        else if (release_stage == RELEASE_SHIELD_BRIDGE || release_stage == RELEASE_SCROLL_WINDUP)
+        else if (release_stage == RELEASE_SCROLL_WINDUP)
             stage_release(actor, RELEASE_SHIELD_CUE);
         else charge_ground_shield(actor);
     }

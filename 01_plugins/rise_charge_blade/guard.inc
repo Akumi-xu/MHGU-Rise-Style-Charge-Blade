@@ -100,6 +100,9 @@ static Word update_ordinary_guard(Word actor, Word b, Word c, Word d)
         return original_guard(actor, b, c, d);
     if (!ordinary_guard_bound(actor)) {
         bool finishing = action == 2 && ordinary_guard.actor == actor;
+        unsigned previous_slot = current_blade_slot(actor);
+        bool from_landing = previous_slot == air_motions[AIR_SWORD].land ||
+            (previous_slot >= 273 && previous_slot <= 276);
         Word result = original_guard(actor, b, c, d);
         if (!is_action(actor, 32, action) ||
             !contains_motion_set(actor, ordinary_guard_slots, sizeof(ordinary_guard_slots) / sizeof(*ordinary_guard_slots)))
@@ -111,7 +114,7 @@ static Word update_ordinary_guard(Word actor, Word b, Word c, Word d)
             ordinary_guard.turn_fraction = 0.f;
             ordinary_guard.walk_timer = 0.f;
         }
-        if (!bind_ordinary_guard(actor, action, phase, 0)) return result;
+        if (!bind_ordinary_guard(actor, action, phase, from_landing ? 8 : 0)) return result;
     }
     if (!scroll_menu_open() && ordinary_guard_follow(actor)) {
         ordinary_guard.actor = 0;

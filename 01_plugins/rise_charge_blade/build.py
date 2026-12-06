@@ -24,7 +24,7 @@ from build_wire_line import build_wire_line
 from build_phials import build as build_phials
 
 
-def main(output, full=False):
+def main(output, full=False, local_source_feedback=False, trace_feedback=False, recorded_audio_steam=None):
     cc = os.environ.get("ARM_CC") or shutil.which("arm-none-eabi-gcc")
     if not cc:
         cc = next((ROOT / ".cache/arm-embedded-gcc").glob("*/bin/arm-none-eabi-gcc.exe"), None)
@@ -40,30 +40,13 @@ def main(output, full=False):
     write_root_turns(output / "root_turn_data.h")
     write_field_slope_data(output / "field_slope_data.h")
     write_wall_run_data(output / "wall_run_data.h")
-    write_scroll_hud(output / "scroll_hud_data.h", guide_back=True)
+    write_scroll_hud(output / "scroll_hud_data.h", guide_back=True, item_wheel=False)
     write_rumble_data(output / "rumble_data.h")
-    build_weapon_audio(output)
-    build_wire_fx(output)
-    build_wire_line(output)
+    build_weapon_audio(output, local_source_feedback, recorded_audio_steam is not None)
+    aiki_ribbon, saw_ribbon = build_wire_fx(output, local_source_feedback)
+    build_wire_line(output, aiki_ribbon, saw_ribbon, local_source_feedback)
     build_charge_hud(romfs / "nativeNX")
     build_book_menu(romfs / "nativeNX")
-    elf = output / "rise_charge_blade.elf"
-    support = NRO_SUPPORT / "src"
-    subprocess.run([
-        str(cc), "-std=c11", "-mcpu=cortex-a57", "-marm", "-mfpu=neon", "-mfloat-abi=softfp",
-        "-O2", "-fPIC", "-ffreestanding", "-fno-builtin", "-fno-stack-protector",
-        "-fno-unwind-tables", "-fno-asynchronous-unwind-tables", "-fvisibility=hidden",
-        "-nostdlib", "-shared", "-Wall", "-Wextra", "-Werror",
-        "-I", str(output),
-        str(PROJECT / "style.c"), str(support / "nro_start.S"),
-        "-Wl,-T," + str(support / "nro.ld"), "-Wl,--hash-style=both",
-        "-Wl,--version-script=" + str(PROJECT / "exports.map"),
-        "-Wl,--build-id=none", "-Wl,-z,noexecstack", "-Wl,-init,init,-fini,fini",
-        "-o", str(elf),
-    ], check=True)
-    nro = output / "rise_charge_blade.nro"
-    nro.write_bytes(convert(elf.read_bytes()))
-
     if full:
         audio = output / "rise_cb_audio.arc"
         subprocess.run([
@@ -76,7 +59,51 @@ def main(output, full=False):
         ], check=True)
         for script in ("stage_cb_steam_b.py", "stage_cb_pressure_levels.py", "stage_cb_kamura_swings.py"):
             subprocess.run([sys.executable, "-B", str(PROJECT / script), str(audio), str(audio)], check=True)
+        if local_source_feedback:
+            from stage_cb_kamura_charge import stage_kamura_charge
+            from stage_cb_contact_audio import stage_contact_audio
+            from stage_cb_phial_audio import stage_phial_audio
+            from stage_cb_scroll_audio import stage_scroll_audio
+            from stage_cb_wire_audio import stage_field_audio
+            from stage_cb_ground_audio import stage_ground_audio
+            from stage_cb_wall_audio import stage_wall_audio
+            stage_kamura_charge(audio)
+            stage_scroll_audio(romfs / "nativeNX/arc/forge/rise_cb_scroll_audio.arc",
+                               output / "source-mix.tsv", output / "scroll-source-mix.tsv")
+            stage_phial_audio(romfs / "nativeNX/arc/forge/rise_cb_phial_audio.arc",
+                              output / "source-mix.tsv", output / "phial-source-mix.tsv")
+            stage_contact_audio(romfs / "nativeNX/arc/forge/rise_cb_contact_audio.arc",
+                                output / "source-mix.tsv", output / "contact-source-mix.tsv")
+            stage_field_audio(romfs / "nativeNX/arc/forge/rise_cb_field_audio.arc",
+                              output / "source-mix.tsv", output / "field-source-mix.tsv")
+            stage_ground_audio(romfs / "nativeNX/arc/forge/rise_cb_ground_audio.arc",
+                               output / "source-mix.tsv", output / "ground_audio_data.h",
+                               output / "ground-source-mix.tsv")
+            stage_wall_audio(romfs / "nativeNX/arc/forge/rise_cb_wall_audio.arc",
+                             output / "source-mix.tsv", output / "wall_audio_data.h", output / "wall-source-mix.tsv")
         audio.replace(romfs / "nativeNX/arc/forge/rise_cb_audio.arc")
+
+    if recorded_audio_steam is not None:
+        from stage_cb_recorded_audio import stage_recorded_audio
+        stage_recorded_audio(romfs / "nativeNX/arc/forge/rise_cb_recorded_audio.arc", recorded_audio_steam)
+
+    elf = output / "rise_charge_blade.elf"
+    support = NRO_SUPPORT / "src"
+    subprocess.run([
+        str(cc), "-std=c11", "-mcpu=cortex-a57", "-marm", "-mfpu=neon", "-mfloat-abi=softfp",
+        "-O2", "-fPIC", "-ffreestanding", "-fno-builtin", "-fno-stack-protector",
+        "-fno-unwind-tables", "-fno-asynchronous-unwind-tables", "-fvisibility=hidden",
+        "-nostdlib", "-shared", "-Wall", "-Wextra", "-Werror",
+        "-I", str(output),
+        str(PROJECT / "style.c"), str(support / "nro_start.S"),
+        "-Wl,-T," + str(support / "nro.ld"), "-Wl,--hash-style=both",
+        "-Wl,--version-script=" + str(PROJECT / "exports.map"),
+        "-Wl,--build-id=none", "-Wl,-z,noexecstack", "-Wl,-init,init,-fini,fini",
+        *(("-DRISE_CB_TRACE_FEEDBACK",) if trace_feedback else ()),
+        "-o", str(elf),
+    ], check=True)
+    nro = output / "rise_charge_blade.nro"
+    nro.write_bytes(convert(elf.read_bytes()))
 
     plugin = romfs / "nativeNX/plugins" / nro.name
     plugin.parent.mkdir(parents=True, exist_ok=True)
@@ -87,5 +114,13 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, default=ROOT / "02_build/latest/rise_charge_blade")
     parser.add_argument("--full", action="store_true", help="also rebuild motions, phials and the local audio bank")
+    parser.add_argument("--local-source-feedback", action="store_true", help="enable the locally verified source cues")
+    parser.add_argument("--trace-feedback", action="store_true", help="log sound and effect dispatch for testing")
+    parser.add_argument("--recorded-audio-steam", type=Path, metavar="RISE_DIR",
+                        help="stage the locally verified media from the installed Steam version")
     args = parser.parse_args()
-    main(args.output.resolve(), full=args.full)
+    if args.local_source_feedback and not args.full:
+        parser.error("--local-source-feedback requires --full")
+    if args.recorded_audio_steam and not args.local_source_feedback:
+        parser.error("--recorded-audio-steam requires --local-source-feedback")
+    main(args.output.resolve(), args.full, args.local_source_feedback, args.trace_feedback, args.recorded_audio_steam)

@@ -28,8 +28,13 @@ static bool begin_ground_draw(Word actor, enum RollDraw draw, uint16_t facing)
 {
     const struct RollDrawMotion *motion = &roll_draw_motions[draw];
     if (!contains_motion_set(actor, &motion->slot, 1)) return false;
+    unsigned blend = FIELD(uint16_t, actor, ACTION_GROUP) == 2 ||
+        current_blade_slot(actor) == ROLL_COMMON_SLOT || wire_landing_active(actor) ? 6 : 0;
     request_action(actor, 16, motion->action);
-    if (!is_action(actor, 16, motion->action) || !play_private_motion(actor, motion->slot, &roll_draw_slot)) return false;
+    if (!is_action(actor, 16, motion->action)) return false;
+    unsigned slot = private_motion_slot(actor, motion->slot);
+    if (!play_blade_motion_blended(actor, slot, 0.f, 1.f, blend)) return false;
+    roll_draw_slot = slot;
     roll_draw = draw;
     roll_draw_actor = actor;
     roll_draw_follow_actor = 0;
@@ -43,12 +48,12 @@ static void update_roll_draw(Word actor)
 {
     if (FIELD(float, actor, MAIN_FRAME) < roll_draw_motions[roll_draw].length) return;
     roll_draw_actor = 0;
-    /* FSM transition records 1726/1727 enter the existing attack on its
-     * own timeline, with zero interpolation. The carrier action is shared. */
-    if (roll_draw == ROLL_DRAW_AXE && bind_axe(actor, AXE_SMASH, 66.f)) {
+    /* Keep the entry frames from FSM transitions 1726/1727. Blend the GU
+     * presentation to carry the held weapon pose across the two clips. */
+    if (roll_draw == ROLL_DRAW_AXE && bind_axe_blended(actor, AXE_SMASH, 66.f, 6)) {
         roll_draw_follow_actor = actor;
         update_axe_hit(actor, &axe_motions[AXE_SMASH], 66.f);
-    } else if (roll_draw == ROLL_DRAW_SWORD && bind_sword(actor, SWORD_RUSH, 30.f)) {
+    } else if (roll_draw == ROLL_DRAW_SWORD && bind_sword_blended(actor, SWORD_RUSH, 30.f, 6)) {
         roll_draw_follow_actor = actor;
     } else {
         request_action(actor, 1, 0);

@@ -83,7 +83,7 @@ static void update_field_dive(Word actor)
         if (hopper_grounded(actor)) {
             FIELD(float, actor, POSITION_Y) = FIELD(float, actor, FLOOR_Y);
             stop_air_motion(actor);
-            dive_stage(actor, FIELD_DIVE_GROUND, 0);
+            dive_stage(actor, FIELD_DIVE_GROUND, 8);
         } else if (field_dive.clip == FIELD_DIVE_FLY && ended) {
             dive_stage(actor, FIELD_DIVE_FALL, 0);
         }

@@ -11,7 +11,7 @@ static const struct { uint8_t slot, length; } load_motions[] = {
     [LOAD_NORMAL] = {57, 100}, [LOAD_DRY_START] = {57, LOAD_DRY_START_END},
     [LOAD_DRY] = {56, 104}, [LOAD_DRY_END] = {57, 100},
     [PRESSURE_START] = {55, 106}, [PRESSURE_LOOP] = {50, 60},
-    [LOAD_TO_UP] = {48, 14}, [LOAD_TO_AXE] = {47, 38}, [LOAD_TO_SHIELD] = {46, 16},
+    [LOAD_TO_UP] = {48, 14}, [LOAD_TO_AXE] = {47, 38}, [LOAD_TO_SHIELD] = {LOAD_SHIELD_BRIDGE_SLOT, 16},
     [PRESSURE_TO_CHARGE] = {45, 48}, [PRESSURE_TO_ROUND] = {44, 33}, [PRESSURE_TO_LOAD] = {43, 30},
     [LOAD_SAW_START] = {42, 60}, [LOAD_SAW_LOOP] = {41, 60},
 };
@@ -19,6 +19,7 @@ static const struct { uint8_t slot, length; } load_motions[] = {
 static Word load_actor;
 static enum LoadPhase load_phase;
 static unsigned load_action, load_buffer, load_art_slot;
+static struct CommandChord load_chord;
 static uint16_t load_heading;
 static bool load_committed;
 
@@ -30,7 +31,7 @@ static unsigned sword_load_action(Word actor)
 
 static bool contains_load_motions(Word actor)
 {
-    static const unsigned slots[] = {43, 44, 45, 46, 47, 48, 49, 50, 55, 56, 57, SWORD_PREP_SLOT};
+    static const unsigned slots[] = {43, 44, 45, LOAD_SHIELD_BRIDGE_SLOT, 47, 48, 49, 50, 55, 56, 57, SWORD_PREP_SLOT};
     return contains_motion_set(actor, slots, sizeof(slots) / sizeof(slots[0]));
 }
 
@@ -48,13 +49,17 @@ static bool load_axe_clip(Word actor)
 
 static bool stage_load(Word actor, enum LoadPhase phase)
 {
-    if (!play_blade_motion(actor, load_motions[phase].slot, phase == LOAD_DRY_END ? 76.f : 0.f, 1.f)) {
+    unsigned blend = phase == LOAD_NORMAL || phase == LOAD_DRY_START ? 8 : 0;
+    if (phase == LOAD_TO_SHIELD || phase == LOAD_TO_AXE || phase == PRESSURE_START)
+        blend = 6;
+    if (!play_blade_motion_blended(actor, load_motions[phase].slot, phase == LOAD_DRY_END ? 76.f : 0.f, 1.f, blend)) {
         load_actor = 0;
         return false;
     }
     load_actor = actor;
     load_phase = phase;
     load_buffer = 0;
+    load_chord = (struct CommandChord){0};
     load_art_slot = NO_ART_SLOT;
     return true;
 }
@@ -112,16 +117,23 @@ static bool update_loading_commands(Word actor, float frame)
         if (!failed && (held & weapon_button()) && !(held & chord) &&
             in_input_window(frame, 90, 0, small ? 20 : 18))
             load_buffer |= 1u << SWORD_GUARD;
-        if (!tail && (held & chord) == chord && (press & chord) &&
-            in_input_window(frame, start, end, failed ? 43 : small ? 28 : 30)) {
+        bool combo_open = !tail && in_input_window(frame, start, end, failed ? 43 : small ? 28 : 30);
+        bool x_open = !tail && in_input_window(frame, start, failed ? 100 : end, failed ? 53 : small ? 38 : 40);
+        unsigned fresh = held & press & chord;
+        unsigned recent = recent_chord_press(actor, &load_chord, held);
+        bool paired = fresh && (held & (failed ? chord : (fresh | recent))) == chord;
+        if (!failed && x_open && !paired) remember_chord_press(&load_chord, fresh);
+        if (combo_open && paired) {
             load_buffer |= 1u << SWORD_COMBO;
-        } else if (!tail && ((failed ? held : press) & BUTTON_X) &&
-            in_input_window(frame, start, failed ? 100 : end, failed ? 53 : small ? 38 : 40)) {
+            load_chord = (struct CommandChord){0};
+        } else if (x_open && ((failed ? held : press) & BUTTON_X)) {
             load_buffer |= 1u << SWORD_X;
         } else if (!tail && (press & BUTTON_A) && !(held & weapon_button()) &&
             in_input_window(frame, start, end, failed ? 33 : small ? 18 : 20)) {
             load_buffer |= 1u << SWORD_A;
         }
+    } else {
+        load_chord = (struct CommandChord){0};
     }
     if (frame < start) return false;
     if ((load_buffer & (1u << SWORD_EVADE)) && FIELD(float, actor, ROLL_STAMINA) >= 150.f) {
@@ -136,6 +148,10 @@ static bool update_loading_commands(Word actor, float frame)
             perform_hunter_art(actor, &art);
         } else if (load_buffer & (1u << SWORD_COMBO)) {
             return stage_load(actor, LOAD_TO_SHIELD);
+        } else if (!failed && (load_buffer & ((1u << SWORD_X) | (1u << SWORD_A))) &&
+                   waiting_for_chord(actor, &load_chord) &&
+                   in_input_window(frame + FIELD(float, actor, 0x1c), start, end, 0)) {
+            return true;
         } else if (load_buffer & (1u << SWORD_X)) {
             return load_x_follow(actor, held & BUTTON_X);
         } else if (load_buffer & (1u << SWORD_A)) {
@@ -218,7 +234,7 @@ static bool update_load(Word actor)
     load_actor = 0;
     switch (load_phase) {
     case LOAD_TO_UP: next_sword_at(actor, SWORD_UP_FROM_LOAD, 6.f); break;
-    case LOAD_TO_AXE: next_axe_at(actor, AXE_ELEMENT_ONE, 38.f); break;
+    case LOAD_TO_AXE: next_axe_at_blended(actor, AXE_ELEMENT_ONE, 38.f, 6); break;
     case LOAD_TO_SHIELD: next_sword_at(actor, SWORD_SHIELD, 10.f); break;
     case PRESSURE_TO_CHARGE: next_sword_at(actor, SWORD_CHARGE_START, 28.f); break;
     case PRESSURE_TO_ROUND: next_sword_at(actor, SWORD_ROUND, 25.f); break;

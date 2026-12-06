@@ -13,6 +13,7 @@ sys.path[:0] = [str(ROOT / "01_plugins/sharpness_hud"), str(ROOT / ".tools/reasy
 from rise_hud_inputs import decode_rise_texture, read_dump
 from rise_sharpness_fx import RiseGui, sample, wide_string
 from file_handlers.uvs.uvs_file import UvsFile
+from build_radial_hud import write_wheel
 
 
 def pad_glyphs(resources, font, keymap, key_texture):
@@ -93,7 +94,7 @@ def scroll_fly_glyph():
     return sprite
 
 
-def write_scroll_hud(output, *, guide_back=False):
+def write_scroll_hud(output, *, guide_back=False, item_wheel=True):
     layout = "gui/04_quest/hud/hud_weapontechniquemyset.gui.430033"
     bases = ("cmn_icon_mr", "start_window_mr")
     sequences = {name: f"gui/70_uvsequence/{name}.uvs.7" for name in bases}
@@ -227,6 +228,8 @@ def write_scroll_hud(output, *, guide_back=False):
             lines.append("    {" + ", ".join(row) + "},")
         lines.append("  },")
     lines.append("};")
+    if item_wheel:
+        lines.extend(write_wheel(RISE_PAK.parent, sheet))
     lines.append("static const unsigned char scroll_pixels[] = {")
     raw = sheet.tobytes()
     lines.extend(",".join(str(v) for v in raw[i:i + 64]) + "," for i in range(0, len(raw), 64))

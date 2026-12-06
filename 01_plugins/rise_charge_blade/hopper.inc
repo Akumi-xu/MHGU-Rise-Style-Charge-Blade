@@ -26,6 +26,8 @@ static bool hopper_lifted, hopper_hit_live;
 static uint16_t hopper_hit_id;
 static uint8_t hopper_ground_mode, hopper_ground_jump;
 static float hopper_ground_gravity, hopper_swap_left;
+static struct CommandChord hopper_chord;
+static unsigned hopper_air_attack;
 
 static bool contains_hopper_motions(Word actor)
 {
@@ -42,6 +44,10 @@ static bool stage_hopper(Word actor, enum HopperPhase phase, unsigned start, uns
 {
     if (!play_blade_motion_blended(actor, hopper_slots[phase], (float)start, 1.f, blend)) return false;
     hopper_phase = phase;
+    if (phase == HOPPER_AIR) {
+        hopper_chord = (struct CommandChord){0};
+        hopper_air_attack = 0;
+    }
     return true;
 }
 
@@ -113,15 +119,19 @@ static float hopper_sine(uint16_t heading)
     return x * (1.f + x2 * (-1.f / 6.f + x2 * (1.f / 120.f - x2 / 5040.f)));
 }
 
-static void hopper_impulse(Word actor, float up, float forward, float gravity)
+static void hopper_impulse_toward(Word actor, uint16_t heading, float up, float forward, float gravity)
 {
-    uint16_t heading = FIELD(uint16_t, actor, HEADING);
     FIELD(uint8_t, actor, PHYSICS_MODE) = 2;
     FIELD(uint8_t, actor, JUMP_FLAG) = 1;
     FIELD(float, actor, VELOCITY) = hopper_sine(heading) * forward;
     FIELD(float, actor, VELOCITY + 4) = up;
     FIELD(float, actor, VELOCITY + 8) = hopper_sine(heading + 16384u) * forward;
     FIELD(float, actor, GRAVITY) = gravity;
+}
+
+static void hopper_impulse(Word actor, float up, float forward, float gravity)
+{
+    hopper_impulse_toward(actor, FIELD(uint16_t, actor, HEADING), up, forward, gravity);
 }
 
 static void steer_silkbind_heading(Word actor, bool airborne)
@@ -198,38 +208,52 @@ static bool update_hopper(Word actor)
             return true;
         }
         break;
-    case HOPPER_AIR:
+    case HOPPER_AIR: {
         steer_silkbind_heading(actor, true);
         if (scroll_chord_edge(actor)) hopper_swap_left = HOPPER_SWAP_PRE;
         else if (hopper_swap_left > 0.f) hopper_swap_left -= FIELD(float, actor, 0x1c);
+        bool grounded = hopper_grounded(actor);
         if (!weapon_commands_suppressed(actor)) {
             unsigned pressed = FIELD(uint16_t, actor, HUNTER_PRESSED);
             unsigned held = FIELD(uint16_t, actor, HUNTER_HELD);
             unsigned combo = BUTTON_X | BUTTON_A;
             unsigned follow = 0;
-            if ((pressed & combo) && (held & combo) == combo &&
-                FIELD(Word, actor, SHIELD_CHARGE) == RED_SHIELD)
+            bool red = FIELD(Word, actor, SHIELD_CHARGE) == RED_SHIELD;
+            unsigned recent = recent_chord_press(actor, &hopper_chord, held);
+            unsigned fresh = pressed & held & combo;
+            if (red && fresh && (held & (recent | fresh)) == combo) {
                 follow = AIR_SUPER_DISCHARGE;
-            else if (pressed & BUTTON_A)
-                follow = AIR_DISCHARGE;
-            else if (weapon_pressed(actor))
+            } else if (!(pressed & BUTTON_A) && weapon_pressed(actor)) {
                 follow = AIR_SWORD_SLASH;
-            else if (pressed & BUTTON_X)
-                follow = AXE_SLASH;
+            } else {
+                if (red && !hopper_air_attack) remember_chord_press(&hopper_chord, fresh);
+                if (!hopper_air_attack) {
+                    if (pressed & BUTTON_A) hopper_air_attack = AIR_DISCHARGE;
+                    else if (pressed & BUTTON_X) hopper_air_attack = AXE_SLASH;
+                }
+                if (!red || grounded || !waiting_for_chord(actor, &hopper_chord))
+                    follow = hopper_air_attack;
+            }
             if (follow) {
+                hopper_air_attack = 0;
+                hopper_chord = (struct CommandChord){0};
                 if (start_air_follow(actor, follow, true)) {
                     hopper_actor = 0;
                     return true;
                 }
             }
+        } else {
+            hopper_air_attack = 0;
+            hopper_chord = (struct CommandChord){0};
         }
-        if (!hopper_grounded(actor)) return true;
+        if (!grounded) return true;
         hopper_on_ground(actor);
         if (stage_hopper(actor, HOPPER_LAND, 0, 6)) {
             hopper_start_swap(actor);
             return true;
         }
         break;
+    }
     case HOPPER_LAND:
         if (hopper_start_swap(actor)) return true;
         steer_silkbind_heading(actor, false);

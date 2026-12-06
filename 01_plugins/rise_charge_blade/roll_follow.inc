@@ -14,6 +14,7 @@ static const struct RollFollowWindows roll_follows[2][3] = {
      { {75,20}, {75,30}, {80,20}, {75,20}, {75,20}, {75,20}, {95,0} }},
 };
 static unsigned roll_commands, roll_art;
+static struct CommandChord roll_chord;
 static enum SwordMove roll_slide;
 static bool roll_rush, roll_slide_rearmed;
 static uint16_t roll_attack_heading;
@@ -52,7 +53,10 @@ static void read_roll_commands(Word actor, const struct RollFollowWindows *windo
         }
         if (art != NO_ART_SLOT && roll_input_open(frame, roll_art_window(actor, windows, art))) roll_art = art;
     }
-    if (weapon_commands_suppressed(actor)) return;
+    if (weapon_commands_suppressed(actor)) {
+        roll_chord = (struct CommandChord){0};
+        return;
+    }
 
     unsigned held = FIELD(uint16_t, actor, HUNTER_HELD);
     unsigned pressed = FIELD(uint16_t, actor, HUNTER_PRESSED);
@@ -67,16 +71,29 @@ static void read_roll_commands(Word actor, const struct RollFollowWindows *windo
         /* Holding the dodge direction through recovery still permits neutral charge. */
         if (!directional || slide != dodge) roll_slide_rearmed = true;
     }
+    bool attack_open = roll_input_open(frame, windows->attack);
+    bool combo_open = roll_input_open(frame, windows->combo);
+    bool charge_open = roll_input_open(frame, windows->charge);
+    bool guard_open = roll_input_open(frame, windows->guard);
+    unsigned fresh = pressed & held & (combo | (sword ? weapon : 0));
+    unsigned recent = recent_chord_press(actor, &roll_chord, held);
+    unsigned paired = held & (fresh | recent | (sword ? weapon : 0));
+    unsigned load = weapon | BUTTON_A;
+    unsigned morph = weapon | BUTTON_X;
+    bool load_pair = sword && attack_open && (fresh & load) && (paired & load) == load;
+    bool morph_pair = sword && attack_open && (fresh & morph) && (paired & morph) == morph;
+    bool attack_pair = combo_open && (fresh & combo) && (paired & combo) == combo;
     if (sheathe_requested(actor) && roll_input_open(frame, windows->sheathe)) roll_commands |= 1u << ROLL_SHEATHE;
-    if (sword && (held & (weapon | BUTTON_A)) == (weapon | BUTTON_A)) {
-        if ((pressed & (weapon | BUTTON_A)) && roll_input_open(frame, windows->attack)) roll_commands |= 1u << ROLL_LOAD;
-    } else if (sword && (held & (weapon | BUTTON_X)) == (weapon | BUTTON_X)) {
-        if ((pressed & (weapon | BUTTON_X)) && roll_input_open(frame, windows->attack)) roll_commands |= 1u << ROLL_MORPH;
+    if (load_pair || morph_pair) {
+        if ((recent | fresh) & weapon) roll_commands &= ~(1u << ROLL_GUARD);
+        roll_commands |= 1u << (load_pair ? ROLL_LOAD : ROLL_MORPH);
+        roll_chord = (struct CommandChord){0};
     } else if (sword ? (held & weapon) : (pressed & weapon)) {
-        if (sword && !(held & combo) && roll_input_open(frame, windows->guard)) roll_commands |= 1u << ROLL_GUARD;
-        if (!sword && roll_input_open(frame, windows->attack)) roll_commands |= 1u << ROLL_MORPH;
-    } else if ((held & combo) == combo) {
-        if ((pressed & combo) && roll_input_open(frame, windows->combo)) roll_commands |= 1u << ROLL_COMBO;
+        if (sword && !(held & combo) && guard_open) roll_commands |= 1u << ROLL_GUARD;
+        if (!sword && attack_open) roll_commands |= 1u << ROLL_MORPH;
+    } else if (attack_pair) {
+        roll_commands |= 1u << ROLL_COMBO;
+        roll_chord = (struct CommandChord){0};
     } else if ((pressed & BUTTON_A) || (sword_side && (held & BUTTON_A) && !(held & BUTTON_X))) {
         if (sword_side && directional && roll_slide_rearmed && book_slide_enabled(actor) &&
             roll_input_open(frame, windows->attack)) {
@@ -85,11 +102,13 @@ static void read_roll_commands(Word actor, const struct RollFollowWindows *windo
         } else if (roll_input_open(frame, windows->charge)) {
             roll_commands |= 1u << ROLL_A;
         }
-    } else if ((pressed & BUTTON_X) && roll_input_open(frame, windows->attack)) {
+    } else if ((pressed & BUTTON_X) && attack_open) {
         roll_rush = !sword && directional;
         roll_attack_heading = input_heading(actor);
         roll_commands |= 1u << ROLL_X;
     }
+    if (!load_pair && !morph_pair && !attack_pair && (attack_open || combo_open || charge_open || guard_open))
+        remember_chord_press(&roll_chord, fresh);
 }
 
 static void roll_follow_sword(Word actor, enum SwordMove move)
@@ -138,6 +157,9 @@ static bool commit_roll_follow(Word actor, const struct RollFollowWindows *windo
     for (unsigned i = 0; i < count; ++i) {
         enum RollFollow command = order[i];
         if (!(roll_commands & (1u << command)) || frame < command_windows[command].start) continue;
+        if (waiting_for_chord(actor, &roll_chord) &&
+            (command == ROLL_GUARD || command == ROLL_SLIDE || command == ROLL_A || command == ROLL_X))
+            return true;
         roll_actor = 0;
         switch (command) {
         case ROLL_LOAD: request_action(actor, 16, sword_load_action(actor)); break;
@@ -198,6 +220,7 @@ static void update_roll_follow(Word actor)
     if (!windows && !sheathed) return;
     if (roll_follow_frame < 0.f) {
         roll_commands = 0;
+        roll_chord = (struct CommandChord){0};
         roll_art = NO_ART_SLOT;
         roll_draw_input = ROLL_DRAW_NONE;
         roll_slide_rearmed = false;

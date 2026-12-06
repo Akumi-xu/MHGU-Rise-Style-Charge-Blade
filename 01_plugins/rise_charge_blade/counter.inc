@@ -14,11 +14,13 @@ enum {
     HUNTER_LOGICAL_HELD = 0x1414, LOGICAL_SHEATHE = (1u << 13) | (1u << 14),
     GAME_OPTIONS = 0x1897f78, SHOULDER_SWAP = 0x446e,
     HEALING_PHIAL_ACTION = 85, AXE_GUARD_SLOT = 244, SWORD_GUARD_SLOT = 245,
+    LOAD_SHIELD_BRIDGE_SLOT = 46,
     COUNTER_SUCCESS_SLOT = 246, SAW_PREP_SLOT = 247, STRIKE_PREP_SLOT = 248, RELEASE_PREP_SLOT = 249, SWORD_PREP_SLOT = 250,
     AXE_GUARD_END = 40, GUARD_WINDOW = 155, SWORD_GUARD_END = 225,
     SUCCESS_INPUT_END = 72, SUCCESS_END = 120,
     STRIKE_PREP_END = 26, STRIKE_FOLLOW_START = 21, RELEASE_PREP_END = 48,
     NATIVE_SPECIAL_MORPH = 6, MORPH_TO_AXE = 11, MORPH_TO_SWORD = 37,
+    NATIVE_SWORD_DEFLECT = 14, NATIVE_AXE_DEFLECT = 16, NATIVE_DEFLECT_PARAM = 0x4000,
 };
 
 #include "rumble.inc"
@@ -46,7 +48,9 @@ extern void forge_patch_enable(CounterPatch *);
 extern void forge_patch_disable(CounterPatch *);
 extern void forge_patch_destroy(CounterPatch *);
 static CounterPatch counter_patches[7];
+#ifndef RISE_LS_ITEMS
 static bool shared_weapon_r;
+#endif
 
 static Word gameplay_pad(void)
 {
@@ -64,19 +68,49 @@ static unsigned dash_button(void)
 
 static unsigned weapon_button(void)
 {
+#ifdef RISE_LS_ITEMS
+    return dash_button();
+#else
     return shared_weapon_r ? dash_button() : HUNTER_WEAPON_R;
+#endif
 }
 
+#ifdef RISE_LS_ITEMS
+static Word physical_weapon_button(void)
+{
+    unsigned mode = rise_control_mode();
+    if (mode) return mode == 1 ? SETTINGS_MORPH : PAD_R;
+    return weapon_button() == HUNTER_ZR ? SETTINGS_MORPH : PAD_R;
+}
+#endif
 
 /* Guard hold and buffered landings read the source sample even during a mod chord. */
 static bool weapon_action_sample(bool pressed)
 {
+#ifdef RISE_LS_ITEMS
+    Word pad = gameplay_pad();
+    return pad && (FIELD(Word, pad, pressed ? PAD_PRESSED : PAD_HELD) & physical_weapon_button());
+#else
     Word pad = FIELD(Word, base, PAD_SINGLETON);
     return pad && (FIELD(Word, pad, HUNTER_JOY + (pressed ? 8 : 0)) & weapon_button());
+#endif
 }
+
+#ifdef RISE_LS_ITEMS
+static bool ls_sheathed_spirit_pressed(Word pressed, Word held)
+{
+    if (rise_control_mode() == 1) return (pressed & SETTINGS_MORPH) != 0;
+    Word chord = physical_weapon_button() | PAD_X | PAD_A;
+    return (pressed & chord) && (held & chord) == chord;
+}
+#endif
 
 static bool sheathed_axe_pressed(Word pressed)
 {
+#ifdef RISE_LS_ITEMS
+    Word pad = gameplay_pad();
+    return ls_sheathed_spirit_pressed(pressed, pad ? FIELD(Word, pad, PAD_HELD) : 0);
+#else
     (void)pressed;
     if (shared_weapon_r) {
         Word pad = FIELD(Word, base, PAD_SINGLETON);
@@ -85,6 +119,7 @@ static bool sheathed_axe_pressed(Word pressed)
             (FIELD(Word, pad, HUNTER_JOY) & chord) == chord;
     }
     return weapon_action_sample(true);
+#endif
 }
 
 static bool weapon_pressed(Word actor)
@@ -101,8 +136,13 @@ static bool sheathe_requested(Word actor)
 
 static bool field_sprint_held(void)
 {
+#ifdef RISE_LS_ITEMS
+    Word pad = gameplay_pad();
+    return pad && (FIELD(Word, pad, PAD_HELD) & PAD_R);
+#else
     Word pad = FIELD(Word, base, PAD_SINGLETON);
     return pad && (FIELD(Word, pad, HUNTER_JOY) & dash_button());
+#endif
 }
 
 static bool art_modifier_held(void)
@@ -112,7 +152,11 @@ static bool art_modifier_held(void)
 }
 
 static bool radial_owns_input(Word actor);
+#ifdef RISE_LS_ITEMS
+static bool begin_selected_item(Word actor);
+#endif
 static unsigned sheathe_motion(Word actor, Word native_motion);
+static bool field_clip_matches(Word actor);
 static bool field_gait_bound(Word actor);
 static void bind_field_gait(Word actor, Word *motion, Word *flags, float *blend, float *start, float *rate);
 static void bind_field_dive(Word actor, Word *motion, Word *flags, float *blend, float *start, float *rate);
@@ -233,8 +277,25 @@ static void set_blade_form(Word actor, Word sword)
 
 static uint16_t input_heading(Word actor);
 static void face_heading(Word actor, uint16_t heading);
+
+enum { BLADE_ENTRY_TURN_FRAMES = 10 };
+struct BladeEntryTurn { uint16_t from; int16_t delta; };
+
+static void step_blade_entry_turn(Word actor, struct BladeEntryTurn *turn, float frame)
+{
+    if (!turn->delta) return;
+    float progress = frame / BLADE_ENTRY_TURN_FRAMES;
+    if (progress >= 1.f) {
+        face_heading(actor, (uint16_t)(turn->from + turn->delta));
+        turn->delta = 0;
+    } else {
+        float weight = progress * progress * (3.f - 2.f * progress);
+        face_heading(actor, (uint16_t)(turn->from + (int)(turn->delta * weight)));
+    }
+}
 static void set_main_motion_rate(Word actor, float rate);
 static bool begin_wound_release(Word actor);
+enum { READY_GUARD_SLOT = 78, READY_SUCCESS_SLOT = 75 };
 static bool ready_bound(Word actor);
 static bool ready_weapon_joined(Word actor);
 static unsigned ready_weapon_motion(Word actor);
@@ -258,10 +319,18 @@ static bool scroll_menu_open(void);
 static bool dash_airborne(Word actor);
 static bool dash_bound(Word actor);
 static bool wiredash_chain_window(Word actor);
+static bool wire_landing_active(Word actor);
 static bool wire_landing_wire_window(Word actor);
 static bool queue_wiredash_input(Word actor, unsigned kind);
 static bool start_wiredash(Word actor, unsigned kind);
+#ifdef RISE_LS_ITEMS
+static bool medicine_wire_window(Word actor, float anticipation);
+static void reserve_medicine_wire(unsigned kind);
+#endif
 static bool try_wirefall(Word actor);
+#ifdef RISE_LS_ITEMS
+static void remember_medicine_delta(Word actor, int32_t amount);
+#endif
 static void update_wiredash(Word actor);
 static enum SilkSkill current_skill(unsigned slot);
 static unsigned available_bug(void);
@@ -274,6 +343,7 @@ static bool scroll_selects_normal_morph(Word actor);
 static void switch_book_arts(Word actor, unsigned book);
 static bool start_scroll(Word actor);
 static void request_drawn_walk(Word actor, bool forward);
+static void request_drawn_walk_loop(Word actor);
 static bool roll_draw_bound(Word actor);
 static bool resolve_sword_phial(Word actor);
 static void arm_pin_axe_hit(Word actor, unsigned work);
@@ -284,13 +354,56 @@ enum PhialProfile {
     PHIAL_GUARD_IMPACT, PHIAL_GUARD_ELEMENT, PHIAL_PIN_IMPACT, PHIAL_PIN_ELEMENT,
     PHIAL_AIRDASH_IMPACT, PHIAL_AIRDASH_ELEMENT,
     PHIAL_SAED_SLAM, PHIAL_SAED_COUNTER_SLAM,
+    PHIAL_AED_IMPACT, PHIAL_AED_ELEMENT, PHIAL_AXE_IMPACT, PHIAL_AXE_ELEMENT,
 };
 static bool spawn_phial_at(Word actor, const float position[3], enum PhialProfile profile);
-static bool show_saed_phial(Word actor, const float at[3], enum PhialProfile profile);
+static bool show_phial_visual(Word actor, const float at[3], enum PhialProfile profile);
+static bool play_source_impact_phial(Word actor, Word shell, const float at[3]);
+#ifndef RISE_LS_ITEMS
+static bool play_source_attached_phial(Word actor, Word shell, bool burst);
+#endif
 static bool pin_phials_available(void);
 static void spawn_positioned_phial(Word actor, float height, float forward, enum PhialProfile profile);
 static bool resolve_aed_phial(Word actor, bool counter);
 static bool resolve_axe_phial(Word actor);
+
+struct CommandChord {
+    unsigned first;
+    float left;
+};
+
+/* Steam Sunbreak at 60 fps accepted the sword chord at 88 ms and took
+ * the single attack at 92 ms. Count simulation steps for the 90 ms window. */
+static float command_input_step(Word actor)
+{
+    /* The input clock is shared across weapons and keeps running through local hitstop. */
+    Word system = FIELD(Word, base, 0x2126764);
+    float step = system ? FIELD(float, system, 0x68) : 0.f;
+    return step > 0.f ? step : FIELD(float, actor, 0x1c);
+}
+
+static unsigned recent_chord_press(Word actor, struct CommandChord *chord, unsigned held)
+{
+    chord->left -= command_input_step(actor);
+    if (!(held & chord->first) || chord->left < -0.001f)
+        *chord = (struct CommandChord){0};
+    return chord->first;
+}
+
+static void remember_chord_press(struct CommandChord *chord, unsigned fresh)
+{
+    if (fresh && !(fresh & (fresh - 1)))
+        *chord = (struct CommandChord){fresh, 60.f * .090f};
+}
+
+static bool waiting_for_chord(Word actor, const struct CommandChord *chord)
+{
+    /* Commit a single on the last update that can still accept its partner. */
+    return chord->first && chord->left >= command_input_step(actor) - 0.001f;
+}
+
+static struct CommandChord counter_success_chord;
+static unsigned counter_success_attack;
 
 #include "hopper.inc"
 #include "roll.inc"
@@ -458,6 +571,23 @@ static Word select_art_action(Word actor, Word group, Word action, Word param)
     return original_art(actor, group, action, param);
 }
 
+static bool native_blade_deflect(Word actor)
+{
+    bool sword = sword_active(actor) && sword_hit_live && sword_move != SWORD_SHIELD && !sword_buff_active(actor);
+    bool axe = axe_active(actor) && axe_hit_live && !saw_buff_active(actor);
+    if (!sword && !axe) return false;
+
+    /* The imported attack bypasses the GU command table. Its recoil row
+     * uses selector 57, which accepts these three native contact results. */
+    Call contact_result = (Call)(uintptr_t)FIELD(Word, FIELD(Word, actor, 0), 0x26c);
+    Word result = contact_result(actor, 0, 0, 0);
+    if (result != 0 && result != 1 && result != 5) return false;
+
+    unsigned action = sword ? NATIVE_SWORD_DEFLECT : NATIVE_AXE_DEFLECT;
+    original_action(actor, 16, action, NATIVE_DEFLECT_PARAM);
+    return is_action(actor, 16, action);
+}
+
 static Word weapon_update(Word actor, Word b, Word c, Word d)
 {
     if (dash_bound(actor) && combat_active(actor)) { update_wiredash(actor); return 0; }
@@ -500,7 +630,7 @@ static Word weapon_update(Word actor, Word b, Word c, Word d)
         return 0;
     if (counter_ready && original_morph_equipment && original_morph_placement &&
         FIELD(uint16_t, actor, ACTION_GROUP) == 16 && combat_active(actor) &&
-        (update_load(actor) || update_sword(actor) || update_axe(actor)))
+        (native_blade_deflect(actor) || update_load(actor) || update_sword(actor) || update_axe(actor)))
         return 0;
     if (!counter_ready || !is_action(actor, 16, HEALING_PHIAL_ACTION) ||
         !combat_active(actor) || !contains_counter_motions(actor))
@@ -573,8 +703,12 @@ static Word guard_update(Word actor, Word b, Word c, Word d)
             return original_guard(actor, b, c, d);
         }
         Word result = original_guard(actor, b, c, d);
-        if (is_action(actor, 32, 2) && play_counter_motion(actor, COUNTER_SUCCESS_SLOT)) {
+        /* Keep the successful contact frame while passing from the raised shield
+         * into the brace pose, which starts far from an early block pose. */
+        if (is_action(actor, 32, 2) && play_blade_motion_blended(actor, COUNTER_SUCCESS_SLOT, 0.f, 1.f, 8)) {
             counter_phase = COUNTER_SUCCESS;
+            counter_success_chord = (struct CommandChord){0};
+            counter_success_attack = 0;
             counter_swap_buffered = false;
             play_blade_rumble(actor, rumble_guard_saw);
             forge_log(1, "[rise-cb] counter success motion bound");
@@ -617,9 +751,27 @@ static Word guard_update(Word actor, Word b, Word c, Word d)
         if (counter_follow_swap(actor, frame, 0, SUCCESS_INPUT_END, 0)) return 0;
         unsigned combo = BUTTON_X | BUTTON_A;
         if (in_input_window(frame, 0, SUCCESS_INPUT_END, 0) && !weapon_commands_suppressed(actor)) {
-            unsigned press = FIELD(uint16_t, actor, HUNTER_PRESSED) & combo;
             unsigned held = FIELD(uint16_t, actor, HUNTER_HELD) & combo;
-            if (press && held == combo && play_counter_motion(actor, RELEASE_PREP_SLOT)) {
+            unsigned fresh = FIELD(uint16_t, actor, HUNTER_PRESSED) & held;
+            unsigned recent = recent_chord_press(actor, &counter_success_chord, held);
+            unsigned press = 0;
+            if (fresh && (held & (recent | fresh)) == combo) {
+                press = combo;
+            } else {
+                if (!counter_success_attack) {
+                    counter_success_attack = fresh;
+                    remember_chord_press(&counter_success_chord, fresh);
+                }
+                float next_frame = frame + FIELD(float, actor, 0x1c);
+                if (!waiting_for_chord(actor, &counter_success_chord) ||
+                    !in_input_window(next_frame, 0, SUCCESS_INPUT_END, 0))
+                    press = counter_success_attack;
+            }
+            if (press) {
+                counter_success_attack = 0;
+                counter_success_chord = (struct CommandChord){0};
+            }
+            if (press == combo && play_counter_motion(actor, RELEASE_PREP_SLOT)) {
                 counter_phase = RELEASE_PREP;
                 set_blade_form(actor, 0);
                 return 0;
@@ -640,6 +792,9 @@ static Word guard_update(Word actor, Word b, Word c, Word d)
                     return 0;
                 }
             }
+        } else {
+            counter_success_attack = 0;
+            counter_success_chord = (struct CommandChord){0};
         }
         if (counter_resume_guard(actor, frame, 95.f, 18.f)) return 0;
         if (frame < SUCCESS_END)
@@ -668,7 +823,7 @@ static Word guard_update(Word actor, Word b, Word c, Word d)
     if (counter_phase == SAW_PREP && motion == 0x500 + SAW_PREP_SLOT) {
         if (frame < 74.f) return 0;
         counter_actor = 0;
-        next_axe(actor, AXE_SAW_CUT);
+        next_axe_at_blended(actor, AXE_SAW_CUT, 0.f, 6);
         return 0;
     }
     counter_actor = 0;
@@ -710,6 +865,8 @@ static Word guard_contact(Word actor, Word kind, Word hit, Word damage)
     bool can_counter = rise_guard && actor == counter_actor && counter_window(actor);
     bool can_ready = rise_guard && ready_guard_window(actor);
     bool morph_guard = rise_guard && morph_active(actor) && morph_guard_window(actor);
+    bool sword_morph_guard = morph_guard &&
+        (morph_slot == MORPH_ED2_COUNTER || morph_slot == MORPH_SWORD_MAIN_SLOT);
     bool sword_guard = rise_guard && sword_active(actor) && sword_guard_window(actor);
     bool draw_guard = rise_guard && roll_draw_guard(actor);
     bool ordinary_guard = rise_guard && actor != counter_actor && actor != ready_actor &&
@@ -733,8 +890,9 @@ static Word guard_contact(Word actor, Word kind, Word hit, Word damage)
         close_morph_hit(actor);
         morph_actor = 0;
     }
-    if (ordinary_guard || morph_guard || sword_guard || draw_guard)
-        bind_guard_recoil(actor, morph_guard && !morph_standard);
+    bool ready_heavy = can_ready && reaction == 5;
+    if (ordinary_guard || morph_guard || sword_guard || draw_guard || ready_heavy)
+        bind_guard_recoil(actor, morph_guard && !morph_standard, ready_heavy || sword_morph_guard ? 8 : 0);
     else if (morph_recoil.actor == actor) morph_recoil.actor = 0;
     if (guard_burst && reaction >= 3 && reaction <= (can_ready ? 4u : 5u))
         spawn_guard_phial(actor, heading);
@@ -793,3 +951,4 @@ static void install_counter(void)
     if (counter_ready)
         forge_log(1, "[rise-cb] counter callbacks ready");
 }
+

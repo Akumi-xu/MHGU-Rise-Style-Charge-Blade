@@ -57,6 +57,54 @@ static bool prepare_radial_editor(void)
     return true;
 }
 
+#ifdef RISE_LS_ITEMS
+static void draw_wheel_editor(void)
+{
+    struct RadialProfile *profile = &radial_editor.draft;
+    if (igRadioButton_Bool("回中确认", profile->confirm == RADIAL_RELEASE)) {
+        profile->confirm = RADIAL_RELEASE;
+        radial_editor.status = 0;
+    }
+    igSameLine(0.f, -1.f);
+    if (igRadioButton_Bool("按右摇杆确认", profile->confirm == RADIAL_CLICK)) {
+        profile->confirm = RADIAL_CLICK;
+        radial_editor.status = 0;
+    }
+
+    static const char *const groups[] = {"第 1 组", "第 2 组", "第 3 组", "第 4 组"};
+    static const char *const directions[] = {"上", "右上", "右", "右下", "下", "左下", "左", "左上"};
+    for (unsigned page = 0; page < RADIAL_PAGES; ++page) {
+        if (page) igSameLine(0.f, -1.f);
+        if (igRadioButton_Bool(groups[page], radial_editor.page == page)) radial_editor.page = page;
+    }
+    const Vec2 usual = {0.f, 0.f};
+    if (igBeginCombo("方向", directions[radial_editor.slot], 0)) {
+        for (unsigned slot = 0; slot < RADIAL_SLOTS; ++slot)
+            if (igSelectable_Bool(directions[slot], radial_editor.slot == slot, 0, usual)) radial_editor.slot = slot;
+        igEndCombo();
+    }
+    uint16_t *selected = &profile->items[radial_editor.page][radial_editor.slot];
+    const struct RadialItem *active = radial_catalog_item(*selected);
+    if (igBeginCombo("道具", active->name, 0)) {
+        for (unsigned i = 0; i < sizeof(radial_catalog) / sizeof(*radial_catalog); ++i) {
+            const struct RadialItem *item = &radial_catalog[i];
+            if (igSelectable_Bool(item->name, *selected == item->id, 0, usual)) {
+                *selected = item->id;
+                radial_editor.status = 0;
+            }
+        }
+        igEndCombo();
+    }
+    if (igButton("保存轮盘预设", usual)) request_radial_save(EDIT_WHEEL);
+    igSameLine(0.f, -1.f);
+    if (igButton("恢复默认预设", usual)) {
+        reset_radial_slots(profile);
+        radial_editor.status = 0;
+    }
+    if (radial_editor.status) igTextUnformatted(radial_editor.status, 0);
+}
+
+#endif
 
 static void draw_scroll_hud_editor(void)
 {
@@ -98,7 +146,10 @@ static void draw_scroll_hud_editor(void)
     if (radial_editor.hud_status) igTextUnformatted(radial_editor.hud_status, 0);
 }
 
+#ifndef RISE_LS_ITEMS
 EXPORT void forge_onImGuiRender(void)
 {
     if (igCollapsingHeader_TreeNodeFlags("崛起风格 HUD", 0) && prepare_radial_editor()) draw_scroll_hud_editor();
 }
+
+#endif

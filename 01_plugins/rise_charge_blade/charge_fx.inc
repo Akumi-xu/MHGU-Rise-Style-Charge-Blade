@@ -7,12 +7,13 @@ struct ChargeGlow {
 #endif
 };
 enum ChargeGlowIndex { SAW_RIM_FIRST, SAW_RIM_SECOND, SHIELD_GLOW, SWORD_GLOW_BASE, SWORD_GLOW_OUTER,
-    SHIELD_SPARK, SHIELD_PHIAL, CHARGE_GLOW_COUNT = SHIELD_PHIAL + 6 };
+    SHIELD_SPARK, SWORD_CHARGE_SPARK, SHIELD_PHIAL, CHARGE_GLOW_COUNT = SHIELD_PHIAL + SHIELD_PHIAL_EFFECTS };
 static struct ChargeGlow charge_glows[CHARGE_GLOW_COUNT];
 static Word charge_glow_actor, charge_glow_manager;
 static unsigned charge_glow_area;
 enum { GLOW_REFRESH_FRAME = 78 };
 #include "saw_run_windows.h"
+#include "source_phial_fx.h"
 
 static bool shield_effect_window(Word actor, const struct ShieldFxWindow *windows, unsigned count)
 {
@@ -87,26 +88,39 @@ static void saw_rim_point(const struct SawRimPose *pose, unsigned strand, float 
 static const struct {
     Word *resource;
     unsigned uid;
-} charge_glow_specs[CHARGE_GLOW_COUNT] = {
+} charge_glow_specs[SHIELD_PHIAL] = {
     [SAW_RIM_FIRST] = {&saw_rim_resource, SAW_RIM_UID},
     [SAW_RIM_SECOND] = {&saw_rim_resource, SAW_RIM_UID},
     [SHIELD_GLOW] = {&red_shield_resource, RED_SHIELD_UID},
     [SWORD_GLOW_BASE] = {&red_sword_resource, RED_SWORD_UID},
     [SWORD_GLOW_OUTER] = {&red_sword_resource, RED_SWORD_UID},
     [SHIELD_SPARK] = {&shield_spark_resource, SHIELD_SPARK_UID},
-    [SHIELD_PHIAL] = {&shield_phial_resource[0], SHIELD_PHIAL_UID},
-    [SHIELD_PHIAL+1] = {&shield_phial_resource[1], SHIELD_PHIAL_UID+1},
-    [SHIELD_PHIAL+2] = {&shield_phial_resource[2], SHIELD_PHIAL_UID+2},
-    [SHIELD_PHIAL+3] = {&shield_phial_resource[3], SHIELD_PHIAL_UID+3},
-    [SHIELD_PHIAL+4] = {&shield_phial_resource[4], SHIELD_PHIAL_UID+4},
-    [SHIELD_PHIAL+5] = {&shield_phial_resource[5], SHIELD_PHIAL_UID+5},
+    [SWORD_CHARGE_SPARK] = {&shield_spark_resource, SHIELD_SPARK_UID},
 };
+
+static bool source_sword_charge_spark_ready(void)
+{
+    return SOURCE_SWORD_CHARGE_SPARK && native_wirebug_glow_draw && wire_handle && shield_spark_resource &&
+        wire_manager == FIELD(Word, base, 0x18509e8);
+}
+
+static Word charge_glow_resource(unsigned index)
+{
+    return index < SHIELD_PHIAL ? *charge_glow_specs[index].resource : shield_phial_resource[index - SHIELD_PHIAL];
+}
 
 static bool is_equipment_light(Word resource)
 {
     for (unsigned i = 0; i < CHARGE_GLOW_COUNT; ++i)
-        if (*charge_glow_specs[i].resource == resource) return true;
+        if (charge_glow_resource(i) == resource) return true;
     return false;
+}
+
+static bool shield_phial_loaded(Word actor)
+{
+    if (axe_active(actor) && (axe_move == AXE_ELEMENT_ONE || axe_move == AXE_ELEMENT_TWO)) return axe_loaded;
+    if (release_active(actor) && (release_stage == RELEASE_AED || release_stage == RELEASE_SAED)) return release_loaded;
+    return FIELD(uint8_t, actor, LOADED_PHIALS) != 0;
 }
 
 static int shield_phial_layer(Word actor, bool red)
@@ -116,13 +130,12 @@ static int shield_phial_layer(Word actor, bool red)
     for (unsigned i = 0; i < sizeof(shield_phial_windows) / sizeof(*shield_phial_windows); ++i) {
         if (slot != shield_phial_windows[i].slot || frame < shield_phial_windows[i].first ||
                 frame >= shield_phial_windows[i].end) continue;
-        if (shield_phial_windows[i].needs_bottle ? !FIELD(uint8_t, actor, LOADED_PHIALS) : !red) continue;
+        if (shield_phial_windows[i].needs_bottle ? !shield_phial_loaded(actor) : !red) continue;
         Word equip = FIELD(Word, actor, EQUIP_RECORD);
         if (!equip) return -1;
-        if (!FIELD(int16_t, equip, 0x356)) return SHIELD_PHIAL;
-        Call property = (Call)(uintptr_t)FIELD(Word, FIELD(Word, actor, 0), 0x15c);
-        unsigned element = property(actor, 17, 0, 0);
-        if (element >= 1 && element <= 5) return SHIELD_PHIAL + (int)element;
+        unsigned offset = shield_phial_windows[i].family * 6;
+        if (offset >= SHIELD_PHIAL_EFFECTS) offset = 0;
+        return SHIELD_PHIAL + (int)offset;
     }
     return -1;
 }
@@ -139,6 +152,20 @@ static Word charge_glow_child(struct ChargeGlow *glow, Word resource)
     return glow->effect;
 }
 
+static Word shield_effect_joint(Word model, unsigned bone)
+{
+    Word palette = FIELD(Word, model, 0x494), remap = FIELD(Word, model, 0x498);
+    unsigned mapped = remap ? FIELD(uint8_t, remap, bone) : 255;
+    Word joint = palette && mapped <= 2 ? palette + mapped * 160 + 16 : 0;
+    if (!joint) return 0;
+    float distance = 0.f;
+    for (unsigned i = 0; i < 3; ++i) {
+        float delta = FIELD(float, joint, 48 + 4*i) - FIELD(float, model, 0xe0 + 4*i);
+        distance += delta * delta;
+    }
+    return distance < 260.f * 260.f ? joint : 0;
+}
+
 static bool charge_light_point(Word actor, unsigned index, float at[3])
 {
     if (index < SHIELD_GLOW) {
@@ -148,25 +175,24 @@ static bool charge_light_point(Word actor, unsigned index, float at[3])
         return true;
     }
     bool sword_glow = index == SWORD_GLOW_BASE || index == SWORD_GLOW_OUTER;
-    Word model = FIELD(Word, actor, sword_glow ? 0x23a0 : 0x23a4);
+    Word model = FIELD(Word, actor, sword_glow || index == SWORD_CHARGE_SPARK ? 0x23a0 : 0x23a4);
     if (!model || FIELD(Word, model, 0x30) != actor) return false;
+    if (index == SWORD_CHARGE_SPARK) {
+        /* Kamura blade _j004 is at the equipment origin in the source bind pose. */
+        for (unsigned i = 0; i < 3; ++i) at[i] = FIELD(float, model, 0xe0 + 4*i);
+        return true;
+    }
     if (index == SHIELD_SPARK || index >= SHIELD_PHIAL) {
         /* Child 91, _j002 (spark) or _j004 (phial). The GU shield merges
            the first into its rotor and maps _j004 to the second wing. */
-        unsigned bone = index == SHIELD_SPARK ? 0 : 2;
-        Word palette = FIELD(Word, model, 0x494), remap = FIELD(Word, model, 0x498);
-        unsigned mapped = remap ? FIELD(uint8_t, remap, bone) : 255;
-        Word joint = palette && mapped <= 2 ? palette + mapped * 160 + 16 : 0;
-        float distance = 0.f;
-        for (unsigned i = 0; i < 3; ++i) {
-            at[i] = FIELD(float, model, 0xe0 + 4*i);
-            if (joint) {
-                float delta = FIELD(float, joint, 48 + 4*i) - at[i];
-                distance += delta * delta;
-            }
+        Word joint = shield_effect_joint(model, index == SHIELD_SPARK ? 0 : 2);
+        Word axes = joint ? joint : model + 0xb0;
+        for (unsigned i = 0; i < 3; ++i) at[i] = FIELD(float, axes, 48 + 4*i);
+        if (index >= SHIELD_PHIAL) {
+            const struct ShieldPhialFx *fx = &shield_phial_fx[index - SHIELD_PHIAL];
+            for (unsigned i = 0; i < 3; ++i)
+                at[i] += fx->x * FIELD(float, axes, 4*i) + fx->z * FIELD(float, axes, 32 + 4*i);
         }
-        if (joint && distance < 260.f * 260.f)
-            for (unsigned i = 0; i < 3; ++i) at[i] = FIELD(float, joint, 48 + 4*i);
         charge_camera_offset(actor, 23.f, at);
         return true;
     }
@@ -192,13 +218,18 @@ static bool charge_glow_position(Word effect, Word resource, float at[3])
     if (!charge_glow_actor || charge_glow_manager != FIELD(Word, base, 0x18509e8)) return false;
     for (unsigned i = 0; i < CHARGE_GLOW_COUNT; ++i) {
         struct ChargeGlow *glow = &charge_glows[i];
-        if (*charge_glow_specs[i].resource != resource || charge_glow_child(glow, resource) != effect) continue;
+        if (charge_glow_resource(i) != resource || charge_glow_child(glow, resource) != effect) continue;
         bool visible = charge_light_point(charge_glow_actor, i, at);
 #ifdef RISE_CB_TRACE_FEEDBACK
         if (visible && (i == SWORD_GLOW_BASE || i == SWORD_GLOW_OUTER) && !glow->drawn) {
             glow->drawn = true;
             forge_log(1, "[rise-cb] red sword glow draw %u at %.1f %.1f %.1f",
                 i, (double)at[0], (double)at[1], (double)at[2]);
+        }
+        if (visible && i == SWORD_CHARGE_SPARK && !glow->drawn) {
+            glow->drawn = true;
+            forge_log(1, "[rise-cb] sword charge spark drawn at slot %u F%.1f",
+                current_blade_slot(charge_glow_actor), (double)FIELD(float, charge_glow_actor, MAIN_FRAME));
         }
 #endif
         return visible;
@@ -222,15 +253,18 @@ static void update_charge_glows(Word actor)
         FIELD(Word, actor, SHIELD_CHARGE) == RED_SHIELD && FIELD(float, actor, SHIELD_TIME) > 0.f;
     bool sword = drawn && FIELD(Word, actor, CB_FORM) && sword_buff_active(actor);
     bool spark = drawn && SHIELD_WINDOW(actor, shield_spark_windows);
-    bool enabled[CHARGE_GLOW_COUNT] = {saw, saw, red, sword, sword, spark};
+    bool charge_spark = drawn && SOURCE_SWORD_CHARGE_SPARK && SHIELD_WINDOW(actor, sword_charge_spark_windows);
+    bool enabled[CHARGE_GLOW_COUNT] = {saw, saw, red, sword, sword, spark, charge_spark};
     int phial = drawn ? shield_phial_layer(actor, red) : -1;
     if (phial >= 0) enabled[phial] = true;
     for (unsigned i = 0; i < CHARGE_GLOW_COUNT; ++i) {
         struct ChargeGlow *glow = &charge_glows[i];
-        Word resource = *charge_glow_specs[i].resource;
+        Word resource = charge_glow_resource(i);
+        const struct ShieldPhialFx *phial_fx = i < SHIELD_PHIAL ? 0 : &shield_phial_fx[i - SHIELD_PHIAL];
+        unsigned refresh = phial_fx ? phial_fx->refresh : GLOW_REFRESH_FRAME;
         bool active = resource && enabled[i];
         bool has_glow = glow->proof || glow->effect;
-        if (has_glow && (!same_hunter || !active || glow->age >= GLOW_REFRESH_FRAME)) {
+        if (has_glow && (!same_hunter || !active || glow->age >= refresh)) {
             if (same_view) finish_wirebug_child(charge_glow_child(glow, resource), resource);
             *glow = (struct ChargeGlow){0};
 #ifdef RISE_CB_TRACE_FEEDBACK
@@ -244,9 +278,14 @@ static void update_charge_glows(Word actor)
         } else {
             float at[3];
             if (!charge_light_point(actor, i, at)) continue;
-            glow->proof = emit_group2_fx(actor, wire_handle, at, charge_glow_specs[i].uid);
+            unsigned uid = phial_fx ? phial_fx->uid : charge_glow_specs[i].uid;
+            glow->proof = emit_group2_fx(actor, wire_handle, at, uid);
 #ifdef RISE_CB_TRACE_FEEDBACK
-            if (glow->proof)
+            if (glow->proof && phial_fx)
+                forge_log(1, "[rise-cb] shield phial UID %u slot %u F%.1f bottles %u", uid,
+                    current_blade_slot(actor), (double)FIELD(float, actor, MAIN_FRAME),
+                    FIELD(uint8_t, actor, LOADED_PHIALS));
+            else if (glow->proof)
                 forge_log(1, "[rise-cb] equipment light %u at %.1f %.1f %.1f", i,
                     (double)at[0], (double)at[1], (double)at[2]);
 #endif
@@ -254,25 +293,220 @@ static void update_charge_glows(Word actor)
     }
 }
 
-static bool show_saed_phial(Word actor, const float at[3], enum PhialProfile profile)
-{
-    if (!saed_impact_resource || !wire_handle || wire_manager != FIELD(Word, base, 0x18509e8)) return false;
-    bool elemental = profile == PHIAL_SAED_ELEMENT || profile == PHIAL_SAED_COUNTER_ELEMENT;
-    unsigned kind = 0;
-    if (elemental) {
-        /* The same native weapon-property getter supplies element identity
-           to the contact routine. Status or no element uses a neutral column. */
-        Call weapon_property = (Call)(uintptr_t)FIELD(Word, FIELD(Word, actor, 0), 0x15c);
-        kind = weapon_property(actor, 17, 0, 0);
-        if (kind > 5) kind = 0;
-    }
-    float center[3] = {at[0], at[1] + (elemental ? 128.f : 35.f), at[2]};
-    unsigned uid = elemental ? SAED_ELEMENT_UID + kind : SAED_IMPACT_UID;
-    Word proof = emit_group2_fx(actor, wire_handle, center, uid);
+static struct AttachedPhialBuildup {
+    Word actor, shell, setup, manager, proof;
+    unsigned area, layer;
+    float age;
 #ifdef RISE_CB_TRACE_FEEDBACK
-    if (proof)
-        forge_log(1, "[rise-cb] SAED FX %s element %u UID %u at %.1f %.1f %.1f",
-            elemental ? "column" : "shock", kind, uid, (double)center[0], (double)center[1], (double)center[2]);
+    bool drawn, aed;
+#endif
+} attached_phial_buildups[8];
+
+static void clear_attached_phial_buildup(struct AttachedPhialBuildup *buildup)
+{
+    if (buildup->manager == wire_manager && wire_manager == FIELD(Word, base, 0x18509e8)) {
+        Word resource = source_body_resources[buildup->layer];
+        finish_wirebug_child(wirebug_child(buildup->proof, resource), resource);
+#ifdef RISE_CB_TRACE_FEEDBACK
+        forge_log(1, "[rise-cb] %s buildup ended for %08x at %.1f",
+            buildup->aed ? "AED" : "Axe discharge", buildup->shell, (double)buildup->age);
+#endif
+    }
+    *buildup = (struct AttachedPhialBuildup){0};
+}
+
+static void stop_attached_phial_buildup(Word shell)
+{
+    if (!shell) return;
+    for (unsigned i = 0; i < sizeof(attached_phial_buildups) / sizeof(*attached_phial_buildups); ++i)
+        if (attached_phial_buildups[i].shell == shell) clear_attached_phial_buildup(&attached_phial_buildups[i]);
+}
+
+static bool attached_phial_buildup_valid(const struct AttachedPhialBuildup *buildup)
+{
+    return FIELD(Word, buildup->shell, 0) == base + ATTACHED_PHIAL_VTABLE &&
+        FIELD(Word, buildup->shell, PHIAL_SETUP) == buildup->setup;
+}
+
+static void start_attached_phial_buildup(Word actor, Word shell)
+{
+    Word equip = FIELD(Word, actor, EQUIP_RECORD);
+    unsigned layer = equip && FIELD(int16_t, equip, 0x356) ? BODY_SRC_AED_ELEMENT_BUILDUP : BODY_SRC_AED_PHIAL_BUILDUP;
+    if (!source_body_resources[layer] || !wire_handle || !native_wirebug_glow_draw ||
+        wire_manager != FIELD(Word, base, 0x18509e8)) return;
+    Word setup = FIELD(Word, shell, PHIAL_SETUP);
+    if (!setup) return;
+    const float *position = (const float *)(uintptr_t)(shell + 0x40);
+    for (unsigned i = 0; i < sizeof(attached_phial_buildups) / sizeof(*attached_phial_buildups); ++i) {
+        struct AttachedPhialBuildup *buildup = &attached_phial_buildups[i];
+        if (buildup->shell) continue;
+        Word proof = emit_group2_fx(actor, wire_handle, position, source_body_fx[layer].uid);
+        if (proof) {
+            *buildup = (struct AttachedPhialBuildup){.actor = actor, .shell = shell, .setup = setup,
+                .manager = wire_manager, .proof = proof, .area = FIELD(uint8_t, actor, ROLL_AREA), .layer = layer};
+#ifdef RISE_CB_TRACE_FEEDBACK
+            buildup->aed = find_aed_hit(shell) != 0;
+#endif
+        }
+        return;
+    }
+}
+
+static void update_attached_phial_buildup(Word actor)
+{
+    Word manager = FIELD(Word, base, 0x18509e8);
+    for (unsigned i = 0; i < sizeof(attached_phial_buildups) / sizeof(*attached_phial_buildups); ++i) {
+        struct AttachedPhialBuildup *buildup = &attached_phial_buildups[i];
+        if (!buildup->shell) continue;
+        if (actor != buildup->actor || buildup->manager != manager ||
+            buildup->area != FIELD(uint8_t, actor, ROLL_AREA) ||
+            !attached_phial_buildup_valid(buildup) ||
+            buildup->age >= source_body_fx[buildup->layer].life) {
+            clear_attached_phial_buildup(buildup);
+            continue;
+        }
+        buildup->age += FIELD(float, actor, 0x1c);
+    }
+}
+
+static bool attached_phial_buildup_position(Word effect, Word resource, float point[3])
+{
+    Word manager = FIELD(Word, base, 0x18509e8);
+    for (unsigned i = 0; i < sizeof(attached_phial_buildups) / sizeof(*attached_phial_buildups); ++i) {
+        struct AttachedPhialBuildup *buildup = &attached_phial_buildups[i];
+        if (!buildup->shell || buildup->manager != manager || source_body_resources[buildup->layer] != resource ||
+            wirebug_child(buildup->proof, resource) != effect ||
+            !attached_phial_buildup_valid(buildup)) continue;
+        for (unsigned axis = 0; axis < 3; ++axis)
+            point[axis] = FIELD(float, buildup->shell, 0x40 + 4 * axis);
+#ifdef RISE_CB_TRACE_FEEDBACK
+        if (!buildup->drawn) {
+            buildup->drawn = true;
+            forge_log(1, "[rise-cb] %s buildup drawn for %08x UID %u at %.1f %.1f %.1f",
+                buildup->aed ? "AED" : "Axe discharge", buildup->shell, source_body_fx[buildup->layer].uid,
+                (double)point[0], (double)point[1], (double)point[2]);
+        }
+#endif
+        return true;
+    }
+    return false;
+}
+
+static struct PhialVisual {
+    Word actor, manager;
+    unsigned area, uid;
+    enum PhialProfile profile;
+    float position[3], delay;
+} pending_phial_visuals[PIN_STACK_SLOTS + 12];
+
+static bool emit_phial_visual(Word actor, const float at[3], unsigned uid, enum PhialProfile profile)
+{
+    Word proof = emit_group2_fx(actor, wire_handle, at, uid);
+#ifdef RISE_CB_TRACE_FEEDBACK
+    if (proof) {
+        if (profile >= PHIAL_SAED_IMPACT && profile <= PHIAL_SAED_COUNTER_ELEMENT) {
+            bool electric = uid == source_body_fx[BODY_SRC_SAED_IMPACT_ELECTRIC].uid;
+            bool elemental = !electric && uid != SAED_IMPACT_UID;
+            forge_log(1, "[rise-cb] SAED FX %s element %u UID %u at %.1f %.1f %.1f",
+                elemental ? "column" : electric ? "electric" : "shock",
+                elemental ? uid - SAED_ELEMENT_UID : 0,
+                uid, (double)at[0], (double)at[1], (double)at[2]);
+        } else {
+            const char *name = "Air Dash";
+            if (profile == PHIAL_PIN_IMPACT || profile == PHIAL_PIN_ELEMENT) name = "Firing Pin";
+            if (profile == PHIAL_AED_IMPACT || profile == PHIAL_AED_ELEMENT) name = "AED";
+            if (profile == PHIAL_AXE_IMPACT || profile == PHIAL_AXE_ELEMENT) name = "Axe discharge";
+            if (profile == PHIAL_GUARD_IMPACT || profile == PHIAL_GUARD_ELEMENT) name = "Guard";
+            if (profile == PHIAL_HIGH_PRESSURE) name = "High Pressure";
+            forge_log(1, "[rise-cb] %s phial FX UID %u at %.1f %.1f %.1f",
+                name, uid, (double)at[0], (double)at[1], (double)at[2]);
+        }
+    }
+#else
+    (void)profile;
 #endif
     return proof != 0;
+}
+
+static bool schedule_phial_visual(Word actor, const float center[3], unsigned uid, unsigned delay, enum PhialProfile profile)
+{
+    if (!delay) return emit_phial_visual(actor, center, uid, profile);
+    for (unsigned i = 0; i < sizeof(pending_phial_visuals) / sizeof(*pending_phial_visuals); ++i) {
+        struct PhialVisual *visual = &pending_phial_visuals[i];
+        if (visual->actor) continue;
+        *visual = (struct PhialVisual){actor, wire_manager, FIELD(uint8_t, actor, ROLL_AREA), uid, profile,
+            {center[0], center[1], center[2]}, (float)delay};
+        return true;
+    }
+    return false;
+}
+
+static void update_phial_visuals(Word actor)
+{
+    Word manager = FIELD(Word, base, 0x18509e8);
+    for (unsigned i = 0; i < sizeof(pending_phial_visuals) / sizeof(*pending_phial_visuals); ++i) {
+        struct PhialVisual *visual = &pending_phial_visuals[i];
+        if (!visual->actor) continue;
+        if (visual->actor != actor || visual->manager != manager || wire_manager != manager ||
+                visual->area != FIELD(uint8_t, actor, ROLL_AREA)) {
+            visual->actor = 0;
+            continue;
+        }
+        visual->delay -= FIELD(float, actor, 0x1c);
+        if (visual->delay <= 0.f) {
+            emit_phial_visual(actor, visual->position, visual->uid, visual->profile);
+            visual->actor = 0;
+        }
+    }
+}
+
+static bool show_phial_visual(Word actor, const float at[3], enum PhialProfile profile)
+{
+    if (!saed_impact_resource || !wire_handle || wire_manager != FIELD(Word, base, 0x18509e8)) return false;
+    bool dash = profile == PHIAL_AIRDASH_IMPACT || profile == PHIAL_AIRDASH_ELEMENT;
+    if (dash && !source_body_resources[BODY_SRC_AIRDASH_PHIAL_FLASH]) return false;
+    bool pressure = profile == PHIAL_HIGH_PRESSURE;
+    bool small = profile == PHIAL_PIN_IMPACT || profile == PHIAL_PIN_ELEMENT ||
+        profile == PHIAL_AED_IMPACT || profile == PHIAL_AED_ELEMENT ||
+        profile == PHIAL_AXE_IMPACT || profile == PHIAL_AXE_ELEMENT ||
+        profile == PHIAL_GUARD_IMPACT || profile == PHIAL_GUARD_ELEMENT || pressure;
+    if (small && !source_body_resources[BODY_SRC_PIN_PHIAL_BURST]) return false;
+    bool elemental = profile == PHIAL_SAED_ELEMENT || profile == PHIAL_SAED_COUNTER_ELEMENT ||
+        profile == PHIAL_AIRDASH_ELEMENT || profile == PHIAL_PIN_ELEMENT || profile == PHIAL_AED_ELEMENT ||
+        profile == PHIAL_GUARD_ELEMENT || profile == PHIAL_AXE_ELEMENT;
+    if (pressure) {
+        Word equip = FIELD(Word, actor, EQUIP_RECORD);
+        if (!equip) return false;
+        elemental = FIELD(int16_t, equip, 0x356) != 0;
+    }
+    unsigned kind = 0;
+    if (elemental) {
+        Call weapon_property = (Call)(uintptr_t)FIELD(Word, FIELD(Word, actor, 0), 0x15c);
+        kind = weapon_property(actor, 17, 0, 0);
+    }
+    /* Keep the dry fire and water-refraction layers. Other phial visuals
+       use the impact main layer; native weapon contact effects are separate. */
+    bool use_element_layer = kind == 1 || kind == 2;
+    if (small && !use_element_layer) {
+        /* Source EPV 250:210, 250:220 and 250:510 all use 20_0020. */
+        const unsigned layer = BODY_SRC_PIN_PHIAL_BURST;
+        return schedule_phial_visual(actor, at, source_body_fx[layer].uid, source_body_fx[layer].delay, profile);
+    }
+    float center[3] = {at[0], at[1] + (small ? 0.f : use_element_layer ? 128.f : 35.f), at[2]};
+    if (dash) {
+        const unsigned layers[] = {BODY_SRC_AIRDASH_PHIAL_RING, BODY_SRC_AIRDASH_PHIAL_FLASH};
+        for (unsigned i = 0; i < sizeof(layers) / sizeof(*layers); ++i) {
+            unsigned layer = layers[i];
+            if (source_body_resources[layer])
+                schedule_phial_visual(actor, at, source_body_fx[layer].uid, source_body_fx[layer].delay, profile);
+        }
+    }
+    unsigned uid = use_element_layer ? SAED_ELEMENT_UID + kind : dash ? AIRDASH_IMPACT_UID : SAED_IMPACT_UID;
+    unsigned delay = use_element_layer ? source_phial_delays[kind] : 0;
+    bool emitted = schedule_phial_visual(actor, center, uid, delay, profile);
+    const unsigned electric = BODY_SRC_SAED_IMPACT_ELECTRIC;
+    if (uid == SAED_IMPACT_UID)
+        return emitted && source_body_resources[electric] &&
+            schedule_phial_visual(actor, center, source_body_fx[electric].uid, source_body_fx[electric].delay, profile);
+    return emitted;
 }

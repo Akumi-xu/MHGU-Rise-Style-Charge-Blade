@@ -61,6 +61,7 @@ static unsigned sword_slot;
 static enum SwordMove sword_move;
 static unsigned sword_buffer, sword_hits_started, sword_art_slot;
 static enum SwordMove sword_slide;
+static struct CommandChord sword_chord;
 static uint16_t sword_heading, sword_hit_id;
 static bool sword_hit_live;
 static bool sword_phial_pending, sword_rumbled;
@@ -112,24 +113,27 @@ static void close_sword_hit(Word actor)
     sword_hit_live = sword_phial_pending = false;
 }
 
-static bool bind_sword(Word actor, enum SwordMove move, float start)
+static bool bind_sword_blended(Word actor, enum SwordMove move, float start, unsigned blend)
 {
     unsigned slot = sword_motions[move].slot;
     if (!contains_motion_set(actor, &slot, 1)) return false;
-    if (slot >= 256) {
-        if (!play_private_motion(actor, slot, &sword_slot)) return false;
-    } else {
-        unsigned previous = current_blade_slot(actor), blend = 0;
+    if (!blend) {
+        unsigned previous = current_blade_slot(actor);
         if ((previous == 293 && move == SWORD_VERTICAL) ||
             ((previous == sword_motions[SWORD_UP].slot || previous == sword_motions[SWORD_DOUBLE].slot) &&
              move == SWORD_ROUND)) blend = 10;
-        else if (previous == sword_motions[SWORD_VERTICAL].slot && move == SWORD_UP) blend = 2;
-        if (!play_blade_motion_blended(actor, slot, start, 1.f, blend)) return false;
-        sword_slot = slot;
+        else if (previous == sword_motions[SWORD_VERTICAL].slot) {
+            if (move == SWORD_UP) blend = 2;
+            if (move == SWORD_CHARGE_START) blend = 8;
+        }
     }
+    unsigned bound = private_motion_slot(actor, slot);
+    if (!play_blade_motion_blended(actor, bound, slot < 256 ? start : 0.f, 1.f, blend)) return false;
+    sword_slot = bound;
     sword_actor = actor;
     sword_move = move;
     sword_buffer = 0;
+    sword_chord = (struct CommandChord){0};
     sword_hits_started = 0;
     sword_rumbled = false;
     sword_hit_live = sword_phial_pending = false;
@@ -151,18 +155,39 @@ static void finish_sword(Word actor, unsigned group, unsigned action)
     request_action(actor, group, action);
 }
 
-static void next_sword_at(Word actor, enum SwordMove move, float start)
+static void next_sword_at_blended(Word actor, enum SwordMove move, float start, unsigned blend)
 {
     unsigned action = sword_motions[move].action;
     /* Rise nodes 4052/4053 request feedback on the successful Lv2 branch.
        They name no PadType, so use the short Sunbreak tap for this cue. */
     bool charged = move == SWORD_DOUBLE && (sword_move == SWORD_CHARGE_START || sword_move == SWORD_CHARGE_HOLD);
+    /* Keep the target clocks and the shield bridge's dedicated source clip.
+       Blend the incoming pose while their first attack windows are still closed. */
+    unsigned previous = current_blade_slot(actor);
+    if (!blend) {
+        if (charged || (move == SWORD_SHORT && charge_stage(sword_move)) ||
+            (move >= SWORD_SLIDE_FORWARD && move <= SWORD_SLIDE_RIGHT) ||
+            move == SWORD_TO_CHARGE || move == SWORD_TO_ROUND) blend = 8;
+        else if (move == SWORD_TO_SHIELD && previous == sword_motions[SWORD_RUSH].slot) blend = 10;
+        else if (move == SWORD_TO_SHIELD || move == SWORD_TO_VERTICAL ||
+                 (move == SWORD_SHIELD && previous == LOAD_SHIELD_BRIDGE_SLOT) ||
+                 (move == SWORD_PRESSURE && previous == SWORD_PREP_SLOT)) blend = 6;
+        else if (move == SWORD_SHIELD && previous == sword_motions[SWORD_TO_SHIELD].slot)
+            blend = FIELD(float, actor, 0x510) > 0.f ? 6 : 4;
+        else if ((move == SWORD_CHARGE_START && previous == sword_motions[SWORD_TO_CHARGE].slot) ||
+                 (move == SWORD_ROUND && previous == sword_motions[SWORD_TO_ROUND].slot)) blend = 4;
+    }
     if (!is_action(actor, 16, action)) finish_sword(actor, 16, action);
     else close_sword_hit(actor);
     if (is_action(actor, 16, action)) {
-        if (!bind_sword(actor, move, start)) sword_actor = 0;
+        if (!bind_sword_blended(actor, move, start, blend)) sword_actor = 0;
         else if (charged) play_blade_rumble(actor, rumble_charge_confirm);
     }
+}
+
+static void next_sword_at(Word actor, enum SwordMove move, float start)
+{
+    next_sword_at_blended(actor, move, start, 0);
 }
 
 static void next_sword(Word actor, enum SwordMove move)
@@ -243,8 +268,8 @@ static void update_sword_hit(Word actor, const struct SwordMotion *motion, float
 
 static bool in_input_window(float frame, unsigned start, unsigned end, unsigned pre)
 {
-    /* Recomp can land at 66.00014 on donor frame 66. Preserve inclusive endpoints. */
-    const float tolerance = 0.001f;
+    /* Substeps can put the F66 sample near 66.010. Keep nominal endpoints inclusive. */
+    const float tolerance = 1.f / 64.f;
     return frame >= (int)start - (int)pre - tolerance && (!end || frame <= end + tolerance);
 }
 
@@ -316,7 +341,10 @@ static enum SwordMove sword_slide_move(Word actor)
 
 static void read_sword_commands(Word actor, const struct SwordMotion *motion, float frame)
 {
-    if (weapon_commands_suppressed(actor)) return;
+    if (weapon_commands_suppressed(actor)) {
+        sword_chord = (struct CommandChord){0};
+        return;
+    }
     unsigned held = FIELD(uint16_t, actor, HUNTER_HELD);
     unsigned pressed = FIELD(uint16_t, actor, HUNTER_PRESSED);
     unsigned weapon = weapon_button();
@@ -331,18 +359,34 @@ static void read_sword_commands(Word actor, const struct SwordMotion *motion, fl
         sword_buffer |= 1u << SWORD_GUARD;
     if (sheathe_requested(actor) && frame >= motion->follow_start - motion->pre)
         sword_buffer |= 1u << SWORD_SHEATHE;
-    if (!in_input_window(frame, motion->follow_start, motion->follow_end, motion->pre)) return;
+#ifdef RISE_CB_TRACE_FEEDBACK
+    if (pressed & (chord | weapon))
+        forge_log(1, "[rise-cb] sword input slot %u F%.3f held %04x pressed %04x",
+            motion->slot, (double)frame, held, pressed);
+#endif
+    if (!in_input_window(frame, motion->follow_start, motion->follow_end, motion->pre)) {
+        sword_chord = (struct CommandChord){0};
+        return;
+    }
 
-    bool morph = (held & weapon) && (pressed & BUTTON_X) && !(held & BUTTON_A);
-    bool load = (held & (weapon | BUTTON_A)) == (weapon | BUTTON_A) && (pressed & (weapon | BUTTON_A)) &&
-        !(held & BUTTON_X);
-    bool combo = (held & chord) == chord && (pressed & chord);
+    /* A held weapon modifier stays usable after its own press has aged out. */
+    unsigned recent = recent_chord_press(actor, &sword_chord, held);
+    unsigned fresh = held & pressed & (chord | weapon);
+    unsigned paired = held & (fresh | recent | weapon);
+    bool can_morph = sword_move != SWORD_SHIELD || frame >= 30.f;
+    bool combo = (paired & chord) == chord && (fresh & chord);
+    bool morph = can_morph && (paired & (weapon | BUTTON_X)) == (weapon | BUTTON_X) &&
+        (fresh & (weapon | BUTTON_X)) && !(held & BUTTON_A);
+    bool load = (paired & (weapon | BUTTON_A)) == (weapon | BUTTON_A) &&
+        (fresh & (weapon | BUTTON_A)) && !(held & BUTTON_X);
     if (morph || load || combo) {
-        if (morph && (sword_move != SWORD_SHIELD || frame >= 30.f)) sword_buffer |= 1u << SWORD_MORPH;
+        sword_chord = (struct CommandChord){0};
+        if ((morph || load) && ((recent | fresh) & weapon))
+            sword_buffer &= ~(1u << SWORD_GUARD);
+        if (morph) sword_buffer |= 1u << SWORD_MORPH;
         if (load) sword_buffer |= 1u << SWORD_LOAD;
         if (combo) sword_buffer |= 1u << SWORD_COMBO;
-    } else if ((pressed & BUTTON_X) && sword_move != SWORD_ROUND &&
-               (sword_move != SWORD_SHIELD || frame >= 30.f)) {
+    } else if ((pressed & BUTTON_X) && sword_move != SWORD_ROUND && can_morph) {
         sword_buffer |= 1u << SWORD_X;
     } else if ((pressed & BUTTON_A) || ((sword_buffer & (1u << SWORD_A)) && (held & BUTTON_A) && !(held & weapon))) {
         if (book_slide_enabled(actor) && FIELD(uint16_t, actor, STICK_MAGNITUDE) >= 50 &&
@@ -353,6 +397,7 @@ static void read_sword_commands(Word actor, const struct SwordMotion *motion, fl
             sword_buffer |= 1u << SWORD_A;
         }
     }
+    if (!morph && !load && !combo) remember_chord_press(&sword_chord, fresh);
 }
 
 static bool commit_sword_command(Word actor, const struct SwordMotion *motion, float frame)
@@ -383,6 +428,10 @@ static bool commit_sword_command(Word actor, const struct SwordMotion *motion, f
         close_sword_hit(actor);
         sword_actor = 0;
         request_rise_roll(actor, sword_heading);
+    } else if (waiting_for_chord(actor, &sword_chord) &&
+               !(buffer & ((1u << SWORD_MORPH) | (1u << SWORD_LOAD) | (1u << SWORD_COMBO))) &&
+               (buffer & ((1u << SWORD_X) | (1u << SWORD_A) | (1u << SWORD_SLIDE) | (1u << SWORD_GUARD)))) {
+        return true;
     } else if (buffer & (1u << SWORD_MORPH)) {
         if (sword_move == SWORD_PRESSURE && scroll_selects_normal_morph(actor)) {
             close_sword_hit(actor);
@@ -425,7 +474,10 @@ static bool update_sword(Word actor)
             !(FIELD(uint8_t, actor, DRAWN) & 1)) return false;
         unsigned action = FIELD(uint16_t, actor, ACTION_NO);
         for (unsigned i = 0; i < SWORD_MOVE_COUNT; ++i) {
-            if (action == sword_motions[i].action) return bind_sword(actor, (enum SwordMove)i, 0.f);
+            if (action == sword_motions[i].action) {
+                unsigned blend = i == SWORD_CHARGE_CUE || i == SWORD_RUSH ? 8 : 0;
+                return bind_sword_blended(actor, (enum SwordMove)i, 0.f, blend);
+            }
         }
         return false;
     }

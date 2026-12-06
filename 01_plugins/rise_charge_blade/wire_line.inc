@@ -1,5 +1,6 @@
 /* GU type-1 polyline. One native effect follows each active pair of endpoints. */
 #include "counter_burst_data.h"
+#include "aiki_ribbon_data.h"
 
 enum WireLineSlot {
     WIRE_LINE_TRAVEL, WIRE_LINE_TRAVEL_SECOND, WIRE_LINE_READY_FLASH = 4, WIRE_LINE_READY_SPARK0,
@@ -7,12 +8,13 @@ enum WireLineSlot {
     WIRE_LINE_READY_CONNECT_LEFT_SECOND, WIRE_LINE_READY_CONNECT_RIGHT_SECOND,
     WIRE_LINE_COUNTER0, WIRE_LINE_COUNTER_BURST0 = WIRE_LINE_COUNTER0 + 6,
     WIRE_LINE_SAW = WIRE_LINE_COUNTER_BURST0 + 2 * CPP_RING_PARTICLES,
-    WIRE_LINE_COUNT = WIRE_LINE_SAW + 2,
+    WIRE_LINE_AIKI = WIRE_LINE_SAW + 2,
+    WIRE_LINE_COUNT = WIRE_LINE_AIKI + 8,
 };
 enum WireLineVariant {
     SILK_STRAIGHT, SILK_HANG, SILK_FLIGHT, SILK_HOLD,
     SILK_RING_4, SILK_RING_3, SILK_RING_2,
-    SILK_READY_FLIGHT, SILK_READY_HOLD, SILK_COUNTER_ANCHOR, SAW_RIBBON, SILK_VARIANT_COUNT,
+    SILK_READY_FLIGHT, SILK_READY_HOLD, SILK_COUNTER_ANCHOR, SAW_RIBBON, SILK_AIKI, SILK_VARIANT_COUNT,
 };
 static const struct {
     const char *path;
@@ -29,6 +31,7 @@ static const struct {
     [SILK_READY_HOLD] = {"effect/rise_cb/ready_line_hold", 0x3e60, 5},
     [SILK_COUNTER_ANCHOR] = {"effect/rise_cb/counter_anchor", 0x3e61, 12},
     [SAW_RIBBON] = {"effect/rise_cb/saw_spark_ribbon", 0x3e81, 13},
+    [SILK_AIKI] = {"effect/rise_cb/aiki_ribbon", 0x3e62, 5},
 };
 
 struct WireLine {
@@ -74,8 +77,9 @@ static bool load_wire_lines(void)
 
     Word objects = FIELD(Word, wire_line_archive, 0x64), pel = 0;
     unsigned count = FIELD(Word, wire_line_archive, 0x68);
-    /* Each of the three atlases consists of a TEX and an EAN. The PEL is shared. */
-    if (!objects || count != SILK_VARIANT_COUNT + 7) return false;
+    /* Required emitters are checked by path below. The textures and optional
+       emitters may differ between builds. */
+    if (!objects || count < SILK_AIKI + 1) return false;
     for (unsigned i = 0; i < count; ++i) {
         Word object = FIELD(Word, objects, 4 * i);
         if (!object) return false;
@@ -92,7 +96,7 @@ static bool load_wire_lines(void)
             wire_path_matches(object, "effect/pel/pl/rise_cb_line")) pel = object;
     }
     if (!pel) return false;
-    for (unsigned variant = 0; variant < SILK_VARIANT_COUNT; ++variant)
+    for (unsigned variant = 0; variant < SILK_AIKI; ++variant)
         if (!wire_line_resources[variant]) return false;
     wire_line_handle = call(0x3268d8, manager, pel, 0, 0);
     if (!wire_line_handle || FIELD(Word, wire_line_handle, 4) >= FIELD(Word, manager, 0x5c)) {
@@ -206,6 +210,71 @@ static void set_wire_line(enum WireLineSlot slot, Word actor, const float start[
     set_wire_layer(slot, actor, start, end, long_lived ? SILK_HANG : SILK_STRAIGHT, 0.f);
 }
 
+#ifdef AIKI_RIBBON_ENABLED
+static float aiki_motion(float initial, float damping, float age)
+{
+    float distance = 0.f;
+    for (; age >= 1.f; age -= 1.f, initial *= damping) distance += initial;
+    return distance + initial * age;
+}
+
+static void update_aiki_ribbon(Word actor)
+{
+    static Word owner;
+    static unsigned area, serial;
+    static float age, origin[3], paths[8][5][3];
+    if (!actor || (actor != owner && owner) || (owner && area != FIELD(uint8_t, actor, ROLL_AREA))) {
+        for (unsigned strand = 0; strand < 8; ++strand) clear_wire_line(WIRE_LINE_AIKI + strand, actor);
+        owner = 0;
+    }
+    if (!actor || !load_wire_lines() || !wire_line_resources[SILK_AIKI]) return;
+    if (scroll_bound(actor) && scroll_pose < SCROLL_EVADE_SWORD && scroll_feedback_serial != serial &&
+            FIELD(float, actor, MAIN_FRAME) < 5.f) {
+        owner = actor;
+        area = FIELD(uint8_t, actor, ROLL_AREA);
+        serial = scroll_feedback_serial;
+        age = FIELD(float, actor, MAIN_FRAME);
+        body_centre(actor, origin);
+#ifdef RISE_CB_TRACE_FEEDBACK
+        forge_log(1, "[rise-cb] Aiki acceptance ribbon start serial %u area %u", serial, area);
+#endif
+    } else if (owner) {
+        age += FIELD(float, actor, 0x1c);
+    }
+    if (!owner) return;
+    for (unsigned strand = 0; strand < 8; ++strand) {
+        unsigned slot = WIRE_LINE_AIKI + strand;
+        float spread = (float)((strand * 5 + serial) % 8) / 7.f;
+        float end = AIKI_RIBBON_MIN + (AIKI_RIBBON_MAX - AIKI_RIBBON_MIN) * spread;
+        if (age >= end + AIKI_RIBBON_FADE) {
+            clear_wire_line(slot, actor);
+            continue;
+        }
+        float fade = age <= end ? 1.f : (end + AIKI_RIBBON_FADE - age) / AIKI_RIBBON_FADE;
+        for (unsigned vertex = 0; vertex < 5; ++vertex) {
+            float sample = age - (4 - vertex) * fade;
+            if (sample < 0.f) sample = 0.f;
+            float radius = aiki_ribbon_radius + aiki_motion(aiki_ribbon_outward + aiki_ribbon_outward_jitter * spread,
+                                                               aiki_ribbon_outward_coef, sample);
+            float rise = aiki_motion(aiki_ribbon_rise + aiki_ribbon_rise_jitter * spread, aiki_ribbon_rise_coef, sample);
+            unsigned turn = strand * 8192 + (unsigned)aiki_motion(aiki_ribbon_spin, aiki_ribbon_spin_coef, sample);
+            paths[strand][vertex][0] = origin[0] + radius * hopper_sine((uint16_t)turn);
+            paths[strand][vertex][1] = origin[1] + rise;
+            paths[strand][vertex][2] = origin[2] + radius * hopper_sine((uint16_t)(turn + 16384));
+        }
+        set_wire_layer(slot, actor, paths[strand][0], paths[strand][4], SILK_AIKI, age);
+        wire_lines[slot].path = paths[strand];
+#ifdef RISE_CB_TRACE_FEEDBACK
+        if (!strand && age < 1.f)
+            forge_log(1, "[rise-cb] Aiki acceptance ribbon proof %x", wire_lines[slot].proof);
+#endif
+    }
+    if (age >= AIKI_RIBBON_MAX + AIKI_RIBBON_FADE) owner = 0;
+}
+#else
+static void update_aiki_ribbon(Word actor) { (void)actor; }
+#endif
+
 static bool silk_resource(Word resource)
 {
     for (unsigned variant = 0; variant < SILK_VARIANT_COUNT; ++variant)
@@ -280,7 +349,7 @@ static void draw_wire_line(Word generator, Word render, Word pass, Word output)
         }
         /* GU adds each particle's translation sample before interpolation. */
         if (line->path) {
-            if (slot >= WIRE_LINE_SAW) {
+            if (slot >= WIRE_LINE_SAW && slot < WIRE_LINE_AIKI) {
                 struct SawRimPose pose;
                 if (!owned || !saw_rim_pose(line->actor, &pose)) return;
                 float sweep = (SHIELD_WINDOW(line->actor, saw_ribbon_windows) ||
@@ -308,6 +377,7 @@ static void draw_wire_line(Word generator, Word render, Word pass, Word output)
             if (slot < WIRE_LINE_SAW)
                 forge_log(1, "[rise-cb] silk line slot %u rendered (%u vertices)", slot, count);
 #ifdef RISE_CB_TRACE_FEEDBACK
+            else if (slot >= WIRE_LINE_AIKI) forge_log(1, "[rise-cb] Aiki acceptance ribbon %u rendered", slot - WIRE_LINE_AIKI);
             else forge_log(1, "[rise-cb] shield saw ribbon %u rendered at slot %u F%.1f",
                 slot - WIRE_LINE_SAW, current_blade_slot(line->actor), (double)FIELD(float, line->actor, MAIN_FRAME));
 #endif

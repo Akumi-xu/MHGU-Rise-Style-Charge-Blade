@@ -85,10 +85,33 @@ def line_effect(flash, weapon_effect, lifetime, atlas, vertices, width, intensit
     return bytes(data)
 
 
-def build_wire_line(latest):
+def write_aiki_ribbon_data(output, ribbon):
+    lines = ["/* Rise 0502 acceptance ribbon, sampled at 60 Hz in GU units. */"]
+    if ribbon:
+        lines.append("#define AIKI_RIBBON_ENABLED 1")
+        _, attrs = ribbon
+        spawn, life = attrs["Spawn"], attrs["Life"]
+        velocity, angular = attrs["Velocity3D"], attrs["AngularVelocity3D"]
+        if spawn["SpawnNum"] != [8, 8] or attrs["ParentOptions"]["ParticleUseLocal"] != 0:
+            raise ValueError("Unexpected source Aiki ribbon burst")
+        if any(life["AppearFrame"]) or life["VanishFrame"] != [8, 8] or attrs["TypeRibbonFollow"]["FollowFlags"] != 1:
+            raise ValueError("Unexpected source Aiki ribbon fade or tracking")
+        floats = dict(radius=angular["Radius"][0] * 100, outward=angular["AddRadius"][0] * 100 / 60,
+                      outward_jitter=angular["AddRadius"][1] * 100 / 60, outward_coef=angular["AddRadiusCoef"],
+                      rise=velocity["Speed"][0] * 100 / 60, rise_jitter=velocity["Speed"][1] * 100 / 60,
+                      rise_coef=velocity["SpeedCoef"][0], spin=angular["AddRotationAxisY"][0] * 65536 / (2 * np.pi),
+                      spin_coef=angular["AddRotationCoef"])
+        lines.append(f"enum {{ AIKI_RIBBON_MIN = {life['KeepFrame'][0]}, AIKI_RIBBON_MAX = {life['KeepFrame'][1]},"
+                     f" AIKI_RIBBON_FADE = {life['VanishFrame'][0]} }};")
+        lines.extend(f"static const float aiki_ribbon_{key} = {value:.7f}f;" for key, value in floats.items())
+    output.write_text("\n".join(lines) + "\n", encoding="ascii")
+
+
+def build_wire_line(latest, aiki_ribbon=None, saw_ribbon=None, local_source_feedback=False):
     latest.mkdir(parents=True, exist_ok=True)
+    write_aiki_ribbon_data(latest / "aiki_ribbon_data.h", aiki_ribbon)
     ring_opacity, ring_color = write_counter_burst_data(latest / "counter_burst_data.h")
-    saw_color = build_saw_trails(latest / "saw_run_windows.h")
+    saw_color = build_saw_trails(latest / "saw_run_windows.h", local_source_feedback)
     shell = ROOT / "04_assets/MHGU_romfs/romfs/nativeNX/arc/shell/pl"
     weapon = entries((shell / "w07.arc").read_bytes())
     common = entries((shell / "com.arc").read_bytes())
@@ -107,6 +130,15 @@ def build_wire_line(latest):
     for atlas, opacity in ((ATLAS, None), (TRAVEL_ATLAS, travel_opacity), (RING_ATLAS, ring_opacity)):
         for kind, data in zip((TEX, EAN), line_atlas(opacity)):
             output[atlas, kind] = (0x40000000 | len(data), data)
+    saw_atlas = TRAVEL_ATLAS
+    if saw_ribbon:
+        texture, attrs = saw_ribbon
+        if attrs["TypeRibbonFollow"]["Color"] != saw_color:
+            raise ValueError("The saw-ribbon atlas is bound to different source strands")
+        saw_atlas = "effect/rise_cb/saw_ribbon_atlas"
+        _, ean = line_atlas()
+        for kind, data in ((TEX, texture), (EAN, ean)):
+            output[saw_atlas, kind] = (0x40000000 | len(data), data)
     variants = (
         (LINE, 0x3E56, 240, ATLAS, 2, 3.3, 3),
         (HANG, 0x3E57, 640, ATLAS, 2, 3.3, 3),
@@ -118,8 +150,16 @@ def build_wire_line(latest):
         ("effect/rise_cb/ready_line_flight", 0x3E5F, 240, TRAVEL_ATLAS, 9, 4.2, 3.5, 0xFFFFF0C4),
         ("effect/rise_cb/ready_line_hold", 0x3E60, 240, TRAVEL_ATLAS, 5, 3.6, 3.5, 0xFFFFF0C4),
         ("effect/rise_cb/counter_anchor", 0x3E61, 240, ATLAS, 12, 6.0, 3.2, 0xFFFFF3D9),
-        ("effect/rise_cb/saw_spark_ribbon", 0x3E81, 120, TRAVEL_ATLAS, 13, 6.5, 3.0, saw_color),
+        ("effect/rise_cb/saw_spark_ribbon", 0x3E81, 120, saw_atlas, 13, 6.5, 3.0, saw_color),
     )
+    if aiki_ribbon:
+        ribbon_texture, attrs = aiki_ribbon
+        atlas = "effect/rise_cb/aiki_ribbon_atlas"
+        _, ean = line_atlas()
+        for kind, data in ((TEX, ribbon_texture), (EAN, ean)):
+            output[atlas, kind] = (0x40000000 | len(data), data)
+        color = attrs["TypeRibbonFollow"]["Color"]
+        variants += (("effect/rise_cb/aiki_ribbon", 0x3e62, 40, atlas, 5, 4., 3.6, color),)
     bank = bytearray(pel[:8] + struct.pack("<3I", 0, 0, len(variants)))
     for path, uid, *geometry in variants:
         data = line_effect(flash, template, *geometry)

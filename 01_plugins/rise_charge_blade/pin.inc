@@ -8,14 +8,18 @@ enum {
 
 struct FiringPin {
     Word target, fx_manager, fx_proof, fx_effect, fx_resource;
+    Word sound_manager;
     uint16_t joint;
     float local[3], remaining, delay;
     uint8_t charges;
     bool ignited;
     float visual_local[3];
+    float sound_position[4];
 };
 static void finish_pin_mark(struct FiringPin *pin);
 static void update_pin_mark(Word actor, struct FiringPin *pin);
+static void start_pin_mark_sound(Word actor, struct FiringPin *pin);
+static void stop_pin_mark_sound(struct FiringPin *pin);
 
 static struct FiringPin pins[PIN_STACK_SLOTS];
 static uint32_t pin_axe_hit[2];
@@ -30,12 +34,13 @@ static bool firing_pin_selected(Word actor)
 
 static void reset_pins(Word actor)
 {
-    pin_actor = actor;
-    pin_area = actor ? FIELD(uint8_t, actor, ROLL_AREA) : 0;
     for (unsigned i = 0; i < PIN_STACK_SLOTS; ++i) {
+        stop_pin_mark_sound(&pins[i]);
         finish_pin_mark(&pins[i]);
         pins[i].target = 0;
     }
+    pin_actor = actor;
+    pin_area = actor ? FIELD(uint8_t, actor, ROLL_AREA) : 0;
     pin_axe_hit[0] = pin_axe_hit[1] = 0;
 }
 
@@ -112,6 +117,7 @@ static bool resolve_sword_phial(Word actor)
     }
     pin = empty ? empty : oldest;
     if (!pin) return true;
+    stop_pin_mark_sound(pin);
     finish_pin_mark(pin);
     pin->target = target;
     pin->joint = FIELD(uint16_t, shape, 0);
@@ -149,6 +155,7 @@ static bool resolve_sword_phial(Word actor)
             (length_squared > 0.0001f ? visual_projection / length_squared : surface[i]);
     }
     forge_log(1, "[rise-cb] Firing Pin marked %08x joint %u", target, pin->joint);
+    start_pin_mark_sound(actor, pin);
     return true;
 }
 
@@ -205,9 +212,11 @@ static void update_pins(Word actor)
         struct FiringPin *pin = &pins[i];
         if (!pin->target) continue;
         if (!pin_target_alive(pin->target) || (!pin->ignited && (pin->remaining -= tick) <= 0.f)) {
+            stop_pin_mark_sound(pin);
             finish_pin_mark(pin);
             pin->target = 0;
         } else if (pin->ignited) {
+            stop_pin_mark_sound(pin);
             finish_pin_mark(pin);
             if (pin->delay > 0.f) pin->delay -= tick;
             if (pin->delay <= 0.f && spawn_pin(actor, pin)) {
@@ -215,6 +224,7 @@ static void update_pins(Word actor)
                 else pin->target = 0;
             }
         } else {
+            if (pin->sound_manager) pin_world_position(pin, pin->local, pin->sound_position);
             update_pin_mark(actor, pin);
         }
     }

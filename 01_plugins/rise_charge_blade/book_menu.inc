@@ -80,6 +80,9 @@ static void describe_book_row(Word down, unsigned row)
     set_text(down, 3, 2, detail);
 }
 
+#ifdef RISE_LS_ITEMS
+static void describe_wheel_row(Word down, unsigned row);
+#endif
 
 static Word describe(Word down, Word kind, Word row, Word page)
 {
@@ -87,6 +90,10 @@ static Word describe(Word down, Word kind, Word row, Word page)
         return native_description(down, kind, row, page);
     if (book_view != BOOK_CLOSED) {
         Word result = native_description(down, kind, 0, page);
+#ifdef RISE_LS_ITEMS
+        if (book_view >= WHEEL_GROUP) describe_wheel_row(down, row);
+        else
+#endif
         {
             unsigned count = book_view == BOOK_PICKER ? book_rows[pick_row].count : BOOK_ROW_COUNT;
             describe_book_row(down, row < count ? row : 0);
@@ -177,10 +184,18 @@ static void close_book_menu(Word box)
     set_text(menu, 5, 3, "选择风格");
     call(0x638c20, menu, FIELD(Word, menu, 100), FIELD(Word, menu, 104), 0);
     FIELD(uint8_t, box, 25) = STYLE_ROW;
+#ifdef RISE_LS_ITEMS
+    extern void ml_ls_restore_style_rows(Word);
+    ml_ls_restore_style_rows(box);
+#else
     refresh_list(box, false);
+#endif
     book_menu_prompt(box, 0);
 }
 
+#ifdef RISE_LS_ITEMS
+#include "radial_box_menu.inc"
+#endif
 
 static void update_book_menu(Word box, Word pressed)
 {
@@ -245,10 +260,27 @@ static Word tick_menu(Word box, Word b, Word c, Word d)
         Word pad = FIELD(Word, base, MENU_PAD);
         Word pressed = pad ? FIELD(Word, pad, PRESSED) : 0;
         bool selected = is_rise_tag(current_tag());
+#ifdef RISE_LS_ITEMS
+        if (book_view >= WHEEL_GROUP) {
+            update_wheel_menu(box, pressed);
+            return 1;
+        }
+#endif
         if (book_view != BOOK_CLOSED) {
             update_book_menu(box, pressed);
             return 1;
         }
+#ifdef RISE_LS_ITEMS
+        if ((pressed & PAD_Y) && row == STYLE_ROW && selected && FIELD(Word, FIELD(Word, box, 4), 104) == 0) {
+            if (book_character() < BOOK_CHARACTERS && load_radial_settings()) {
+                wheel_character = book_character();
+                wheel_group = wheel_slot = wheel_page = 0;
+                show_wheel_menu(box, WHEEL_GROUP, 0);
+                call(0x54f260, 0, 1, 0, 0);
+            } else call(0x54f260, 0, 3, 0, 0);
+            return 1;
+        }
+#endif
         if ((pressed & (ACCEPT | SETTINGS)) && row == STYLE_ROW && selected &&
             FIELD(Word, FIELD(Word, box, 4), 104) == 0) {
             show_book_menu(box, BOOK_PAGE, 0);

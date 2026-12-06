@@ -1,16 +1,39 @@
 /* One-shot player feedback uses the already loaded GU type-0 effects. */
 enum BodyFeedbackKind { BODY_SWAP_RED, BODY_SWAP_BLUE, BODY_EVADE, BODY_REDIRECTION, BODY_CPP, BODY_CPP_CAST,
-    BODY_RELEASE_STEAM, BODY_TIMEOUT_STEAM };
+    BODY_RELEASE_STEAM, BODY_TIMEOUT_STEAM, BODY_PHIAL_CASING, BODY_BLADE_SPARK, BODY_SHIELD_SPARK };
 enum BodyMaterial { BOOK_TINT, GOLD_GLOW, BLUE_CHARGE, PALE_FLASH, SILK_MOTES, SWAP_CORE, REDIRECTION_CORE,
-    SKILL_ARC, SKILL_WAKE, STEAM_PLUME, STEAM_CORE };
+    SKILL_ARC, SKILL_WAKE, STEAM_PLUME, STEAM_CORE, CPP_CHARGE_RING, BODY_SRC_FIRST };
+enum {
+#define SOURCE_BODY_LAYER(id, path, uid, delay, life) id##_DELAY = delay, id##_LIFE = life,
+#include "source_body_fx.h"
+#undef SOURCE_BODY_LAYER
+};
+#define BODY_SOURCE(mount, id) {mount, BODY_SRC_FIRST + BODY_SRC_##id, id##_DELAY, id##_LIFE}
 enum BodyMount { CHEST, ORBIT_LEFT, ORBIT_RIGHT, DEPARTURE, FOLLOW_TRAIL, BLADE_PART, SHIELD_PART, CAST_HAND,
-    STEAM_LEFT, STEAM_RIGHT };
+    STEAM_LEFT, STEAM_RIGHT, SOURCE_SHIELD, SOURCE_BLADE, STEAM_SOURCE_JET, STEAM_SOURCE_FLASH };
 struct BodyCue { uint8_t mount, material, delay, life; };
+#include "source_steam_data.h"
 
 static const struct BodyCue swap_body_cues[] = {
     {CHEST, SKILL_ARC, 0, 24}, {ORBIT_RIGHT, SILK_MOTES, 3, 23},
     {CHEST, SWAP_CORE, 17, 16}, {FOLLOW_TRAIL, SKILL_WAKE, 40, 27},
 };
+static const struct BodyCue source_swap_body_cues[] = {
+    {CHEST, SKILL_ARC, 0, 24}, {CHEST, SWAP_CORE, 17, 16}, BODY_SOURCE(CHEST, AIKI_READY),
+    BODY_SOURCE(SOURCE_SHIELD, SWITCH_SIGN), BODY_SOURCE(SOURCE_SHIELD, SWITCH_LINE), BODY_SOURCE(SOURCE_SHIELD, SWITCH_CORE),
+};
+static const struct BodyCue source_redirection_body_cues[] = {
+    BODY_SOURCE(CHEST, AIKI_LINE), BODY_SOURCE(CHEST, AIKI_CORE),
+};
+static const struct BodyCue source_casing_cues[] = {BODY_SOURCE(SOURCE_SHIELD, PHIAL_CASING_FLASH)};
+static const struct BodyCue source_blade_spark[] = {BODY_SOURCE(SOURCE_BLADE, WEAPON_SPARK_FLASH)};
+static const struct BodyCue source_shield_spark[] = {BODY_SOURCE(SOURCE_SHIELD, WEAPON_SPARK_FLASH)};
+static const struct BodyCue source_cpp_body_cues[] = {
+    {SHIELD_PART, CPP_CHARGE_RING, 0, 44},
+    BODY_SOURCE(SOURCE_SHIELD, CPP_CHARGE_HALO), BODY_SOURCE(SOURCE_SHIELD, CPP_CHARGE_FLASH),
+};
+#undef BODY_SOURCE
+
 static const struct BodyCue evade_body_cues[] = {
     {DEPARTURE, SKILL_WAKE, 0, 27}, {FOLLOW_TRAIL, SILK_MOTES, 4, 23}, {CHEST, SKILL_ARC, 6, 24},
     {BLADE_PART, GOLD_GLOW, 0, 19}, {SHIELD_PART, GOLD_GLOW, 2, 19},
@@ -20,7 +43,7 @@ static const struct BodyCue redirection_body_cues[] = {
     {FOLLOW_TRAIL, SILK_MOTES, 7, 23}, {DEPARTURE, SKILL_WAKE, 14, 27}, {FOLLOW_TRAIL, SKILL_WAKE, 27, 27},
 };
 static const struct BodyCue cpp_body_cues[] = {
-    {SHIELD_PART, BLUE_CHARGE, 0, 21}, {CHEST, PALE_FLASH, 0, 16},
+    {SHIELD_PART, CPP_CHARGE_RING, 0, 44}, {CHEST, PALE_FLASH, 0, 16},
     {ORBIT_LEFT, SILK_MOTES, 2, 23}, {ORBIT_RIGHT, BLUE_CHARGE, 5, 21},
 };
 static const struct BodyCue cast_hand_cue[] = {{CAST_HAND, PALE_FLASH, 0, 16}};
@@ -29,17 +52,36 @@ static const struct BodyCue steam_cues[] = {
     {STEAM_LEFT, STEAM_PLUME, 2, 25}, {STEAM_RIGHT, STEAM_PLUME, 2, 25},
     {STEAM_LEFT, STEAM_PLUME, 3, 25}, {STEAM_RIGHT, STEAM_PLUME, 4, 25},
 };
+static const struct BodyCue source_steam_cues[] = {
+    {STEAM_SOURCE_JET, STEAM_PLUME, 0, SOURCE_STEAM_KEEP + SOURCE_STEAM_FADE},
+    {STEAM_SOURCE_JET, STEAM_PLUME, 0, SOURCE_STEAM_KEEP + SOURCE_STEAM_FADE},
+    {STEAM_SOURCE_JET, STEAM_PLUME, 0, SOURCE_STEAM_KEEP + SOURCE_STEAM_FADE},
+    {STEAM_SOURCE_JET, STEAM_PLUME, 0, SOURCE_STEAM_KEEP + SOURCE_STEAM_FADE},
+    {STEAM_SOURCE_JET, STEAM_PLUME, 0, SOURCE_STEAM_KEEP + SOURCE_STEAM_FADE},
+    {STEAM_SOURCE_FLASH, STEAM_CORE, 0, SOURCE_STEAM_FLASH_KEEP + SOURCE_STEAM_FLASH_FADE},
+};
+_Static_assert(!SOURCE_STEAM_JETS || SOURCE_STEAM_JETS + 1 == sizeof(source_steam_cues) / sizeof(*source_steam_cues),
+               "One sprite per source steam jet, plus the flash");
 static bool counter_wire_mount(Word actor, float position[3]);
 
 struct BodyBurst {
     Word actor, manager;
     unsigned area, slot, count, issued;
+#ifdef RISE_CB_TRACE_FEEDBACK
+    unsigned drawn;
+#endif
     bool blue, weapon_glints;
     float age, departure[3];
     const struct BodyCue *cues;
-    struct { Word proof, resource; float origin[3]; } sprites[6];
+    struct { Word proof, resource; float origin[3]; } sprites[7];
 };
-static struct BodyBurst body_bursts[4];  /* swap, evade/contact, CPP, shield steam */
+static struct BodyBurst body_bursts[7]; /* swap, evade, CPP, steam, casing, blade, shield */
+
+static bool blade_floor_is_wet(Word actor)
+{
+    /* The native movement effect and wake sound check the floor's contact flags. */
+    return (FIELD(uint8_t, actor, 0x1068) & 6) != 0;
+}
 
 static void body_centre(Word actor, float point[3])
 {
@@ -64,7 +106,21 @@ static void body_point(const struct BodyBurst *burst, unsigned index, float poin
     const struct BodyCue *cue = &burst->cues[index];
     Word actor = burst->actor;
     body_centre(actor, point);
-    if (cue->mount >= STEAM_LEFT) {
+    if (cue->mount == STEAM_SOURCE_JET || cue->mount == STEAM_SOURCE_FLASH) {
+        Word shield = FIELD(Word, actor, 0x23a4);
+        if (!shield || FIELD(Word, shield, 0x30) != actor) return;
+        Word joint = shield_effect_joint(shield, 2); /* Source child 91, _j004. */
+        Word axes = joint ? joint : shield + 0xb0;
+        const float *center = cue->mount == STEAM_SOURCE_JET ? source_steam_centers[index] : 0;
+        for (unsigned i = 0; i < 3; ++i) {
+            point[i] = FIELD(float, axes, 48 + 4*i);
+            if (center)
+                for (unsigned axis = 0; axis < 3; ++axis)
+                    point[i] += center[axis] * FIELD(float, axes, 4*i + 16*axis);
+        }
+        charge_camera_offset(actor, 10.f, point);
+        return;
+    } else if (cue->mount == STEAM_LEFT || cue->mount == STEAM_RIGHT) {
         float age = burst->age - cue->delay;
         float spread = (cue->mount == STEAM_LEFT ? -1.f : 1.f) * age * 1.45f;
         uint16_t heading = FIELD(uint16_t, actor, HEADING);
@@ -78,8 +134,9 @@ static void body_point(const struct BodyBurst *burst, unsigned index, float poin
             Word wrist = pin_joint_matrix(actor, 12);
             if (wrist) for (unsigned i = 0; i < 3; ++i) point[i] = FIELD(float, wrist, 48 + 4*i);
         }
-    } else if (cue->mount == BLADE_PART || cue->mount == SHIELD_PART) {
-        bool shield = cue->mount == SHIELD_PART;
+    } else if (cue->mount == BLADE_PART || cue->mount == SHIELD_PART || cue->mount == SOURCE_SHIELD ||
+               cue->mount == SOURCE_BLADE) {
+        bool shield = cue->mount == SHIELD_PART || cue->mount == SOURCE_SHIELD;
         Word model = FIELD(Word, actor, shield ? 0x23a4 : 0x23a0);
         if (model && FIELD(Word, model, 0x30) == actor) {
             for (unsigned i = 0; i < 3; ++i)
@@ -100,7 +157,8 @@ static void body_point(const struct BodyBurst *burst, unsigned index, float poin
         point[2] -= radius * hopper_sine(heading);
         point[1] += 12.f + age * 1.6f;
     } else point[1] += 19.f;
-    if (cue->material == SWAP_CORE || cue->material == REDIRECTION_CORE || cue->material == SKILL_ARC) {
+    if (cue->material == SWAP_CORE || cue->material == REDIRECTION_CORE || cue->material == SKILL_ARC ||
+        (cue->material >= BODY_SRC_FIRST && cue->mount != SOURCE_SHIELD && cue->mount != SOURCE_BLADE)) {
         Word spine = pin_joint_matrix(actor, 2); /* GU Spine_01 */
         if (spine)
             for (unsigned i = 0; i < 3; ++i) point[i] = FIELD(float, spine, 48 + 4*i);
@@ -112,6 +170,11 @@ static void body_point(const struct BodyBurst *burst, unsigned index, float poin
 
 static Word body_material(const struct BodyBurst *burst, unsigned kind, unsigned *uid)
 {
+    if (kind >= BODY_SRC_FIRST) {
+        unsigned layer = kind - BODY_SRC_FIRST;
+        *uid = source_body_fx[layer].uid;
+        return source_body_resources[layer];
+    }
     switch (kind) {
     case GOLD_GLOW: *uid = REDIRECTION_GLOW_UID; return scroll_glow_resource[2];
     case SWAP_CORE:
@@ -129,6 +192,9 @@ static Word body_material(const struct BodyBurst *burst, unsigned kind, unsigned
     case STEAM_PLUME: *uid = STEAM_PLUME_UID; return steam_resource[0];
     case STEAM_CORE: *uid = STEAM_CORE_UID; return steam_resource[1];
     case PALE_FLASH: *uid = READY_LIGHT_UID; return ready_light_resource;
+    case CPP_CHARGE_RING:
+        *uid = cpp_charge_ring_resource ? CPP_CHARGE_RING_UID : SWAP_BLUE_UID;
+        return cpp_charge_ring_resource ? cpp_charge_ring_resource : scroll_glow_resource[1];
     case SILK_MOTES: *uid = WIRE_MOTES_UID; return wire_motes_resource;
     default: {
         bool blue = kind == BLUE_CHARGE || burst->blue;
@@ -154,24 +220,30 @@ static void steam_origin(Word actor, bool left, float point[3])
     body_sight_ray(actor, .27f, point);
 }
 
-static Word issue_body_cues(struct BodyBurst *burst)
+static Word issue_body_cues(struct BodyBurst *burst, bool original_slot)
 {
     Word accepted = 0;
     for (unsigned n = 0; n < burst->count; ++n) {
         const struct BodyCue *cue = &burst->cues[n];
         if ((burst->issued & (1u << n)) || burst->age < cue->delay) continue;
+        if (!original_slot && cue->mount != SOURCE_SHIELD) continue;
         burst->issued |= 1u << n;
         if (!burst->weapon_glints && (cue->mount == BLADE_PART || cue->mount == SHIELD_PART)) continue;
         unsigned uid;
         Word resource = body_material(burst, cue->material, &uid);
         if (!resource) continue;
-        if (cue->mount >= STEAM_LEFT)
+        if (cue->mount == STEAM_LEFT || cue->mount == STEAM_RIGHT)
             steam_origin(burst->actor, cue->mount == STEAM_LEFT, burst->sprites[n].origin);
         float at[3];
         body_point(burst, n, at);
         Word proof = emit_group2_fx(burst->actor, wire_handle, at, uid);
         burst->sprites[n].proof = proof;
         burst->sprites[n].resource = resource;
+#ifdef RISE_CB_TRACE_FEEDBACK
+        if (proof && cue->material >= BODY_SRC_FIRST)
+            forge_log(1, "[rise-cb] source %s effect UID %u at %.1f",
+                cue->material == BODY_SRC_FIRST + BODY_SRC_PHIAL_CASING_FLASH ? "casing" : "scroll", uid, (double)burst->age);
+#endif
         if (proof) accepted = proof;
     }
     return accepted;
@@ -189,11 +261,20 @@ static void clear_body_burst(struct BodyBurst *burst)
     *burst = (struct BodyBurst){0};
 }
 
+static bool source_cpp_charge_ready(void)
+{
+    return cpp_charge_ring_resource && source_body_resources[BODY_SRC_CPP_CHARGE_HALO] &&
+        source_body_resources[BODY_SRC_CPP_CHARGE_FLASH];
+}
+
 static Word emit_body_feedback_fx(Word actor, enum BodyFeedbackKind kind, bool sheathed_origin)
 {
     if (!actor || !native_wirebug_glow_draw || !load_wire_fx()) return 0;
-    struct BodyBurst *burst = &body_bursts[kind >= BODY_RELEASE_STEAM ? 3 : kind >= BODY_CPP ? 2 : kind >= BODY_EVADE ? 1 : 0];
-    if (kind == BODY_REDIRECTION && body_bursts[0].actor == actor) clear_body_burst(&body_bursts[0]);
+    struct BodyBurst *burst = &body_bursts[kind == BODY_SHIELD_SPARK ? 6 : kind == BODY_BLADE_SPARK ? 5 :
+        kind == BODY_PHIAL_CASING ? 4 :
+        kind >= BODY_RELEASE_STEAM ? 3 : kind >= BODY_CPP ? 2 : kind >= BODY_EVADE ? 1 : 0];
+    if (kind == BODY_REDIRECTION && body_bursts[0].actor == actor &&
+        body_bursts[0].cues != source_swap_body_cues) clear_body_burst(&body_bursts[0]);
     clear_body_burst(burst);
     burst->actor = actor;
     burst->area = FIELD(uint8_t, actor, ROLL_AREA);
@@ -201,22 +282,47 @@ static Word emit_body_feedback_fx(Word actor, enum BodyFeedbackKind kind, bool s
     burst->slot = current_blade_slot(actor);
     burst->blue = kind == BODY_SWAP_BLUE || (kind >= BODY_EVADE && scroll_blue);
     burst->weapon_glints = sheathed_origin || kind == BODY_CPP;
-    if (kind >= BODY_RELEASE_STEAM) {
-        burst->cues = steam_cues;
-        burst->count = sizeof(steam_cues) / sizeof(*steam_cues);
+    if (kind == BODY_BLADE_SPARK || kind == BODY_SHIELD_SPARK) {
+        burst->cues = kind == BODY_BLADE_SPARK ? source_blade_spark : source_shield_spark;
+        burst->count = 1;
+    } else if (kind == BODY_PHIAL_CASING) {
+        burst->cues = source_casing_cues;
+        burst->count = sizeof(source_casing_cues) / sizeof(*source_casing_cues);
+    } else if (kind >= BODY_RELEASE_STEAM) {
+        burst->cues = SOURCE_STEAM_JETS ? source_steam_cues : steam_cues;
+        burst->count = SOURCE_STEAM_JETS ? sizeof(source_steam_cues) / sizeof(*source_steam_cues) :
+            sizeof(steam_cues) / sizeof(*steam_cues);
     } else if (kind == BODY_CPP_CAST) {
         burst->cues = cast_hand_cue; burst->count = 1;
     } else if (kind == BODY_CPP) {
-        burst->cues = cpp_body_cues; burst->count = sizeof(cpp_body_cues) / sizeof(*cpp_body_cues);
+        if (source_cpp_charge_ready()) {
+            burst->cues = source_cpp_body_cues;
+            burst->count = sizeof(source_cpp_body_cues) / sizeof(*source_cpp_body_cues);
+        } else {
+            burst->cues = cpp_body_cues;
+            burst->count = sizeof(cpp_body_cues) / sizeof(*cpp_body_cues);
+        }
     } else if (kind == BODY_REDIRECTION) {
-        burst->cues = redirection_body_cues; burst->count = sizeof(redirection_body_cues) / sizeof(*redirection_body_cues);
+        if (source_body_resources[BODY_SRC_AIKI_LINE] && source_body_resources[BODY_SRC_AIKI_CORE]) {
+            burst->cues = source_redirection_body_cues;
+            burst->count = sizeof(source_redirection_body_cues) / sizeof(*source_redirection_body_cues);
+        } else {
+            burst->cues = redirection_body_cues;
+            burst->count = sizeof(redirection_body_cues) / sizeof(*redirection_body_cues);
+        }
     } else if (kind == BODY_EVADE) {
         burst->cues = evade_body_cues; burst->count = sizeof(evade_body_cues) / sizeof(*evade_body_cues);
     } else {
-        burst->cues = swap_body_cues; burst->count = sizeof(swap_body_cues) / sizeof(*swap_body_cues);
+        if (source_body_resources[BODY_SRC_SWITCH_SIGN]) {
+            burst->cues = source_swap_body_cues;
+            burst->count = sizeof(source_swap_body_cues) / sizeof(*source_swap_body_cues);
+        } else {
+            burst->cues = swap_body_cues;
+            burst->count = sizeof(swap_body_cues) / sizeof(*swap_body_cues);
+        }
     }
     body_centre(actor, burst->departure);
-    return issue_body_cues(burst);
+    return issue_body_cues(burst, true);
 }
 
 static void emit_blade_steam_fx(Word actor, bool counter_timeout)
@@ -243,25 +349,40 @@ static void update_body_feedback(Word actor)
             if (stop > end) end = stop;
         }
         if (burst->age >= end) clear_body_burst(burst);
-        else if (burst->slot == current_blade_slot(actor)) issue_body_cues(burst);
+        else issue_body_cues(burst, burst->slot == current_blade_slot(actor));
     }
 }
 
 static bool body_feedback_position(Word effect, Word resource, float point[3])
 {
-    if (resource != scroll_glow_resource[0] && resource != scroll_glow_resource[1] &&
+    bool source_layer = false;
+    for (unsigned layer = 0; layer < SOURCE_BODY_COUNT; ++layer)
+        if (resource == source_body_resources[layer]) source_layer = true;
+    if (!source_layer && resource != scroll_glow_resource[0] && resource != scroll_glow_resource[1] &&
         resource != scroll_glow_resource[2] && resource != scroll_flash_resource[0] &&
         resource != scroll_flash_resource[1] && resource != ready_light_resource && resource != wire_motes_resource &&
         resource != scroll_arc_resource[0] && resource != scroll_arc_resource[1] &&
-        resource != steam_resource[0] && resource != steam_resource[1])
+        resource != steam_resource[0] && resource != steam_resource[1] && resource != cpp_charge_ring_resource)
         return false;
     for (unsigned i = 0; i < sizeof(body_bursts) / sizeof(*body_bursts); ++i) {
-        const struct BodyBurst *burst = &body_bursts[i];
+        struct BodyBurst *burst = &body_bursts[i];
         if (!burst->actor || burst->manager != FIELD(Word, base, 0x18509e8)) continue;
         for (unsigned n = 0; n < burst->count; ++n) {
             if (burst->sprites[n].resource != resource || burst->age >= burst->cues[n].delay + burst->cues[n].life ||
                 wirebug_child(burst->sprites[n].proof, resource) != effect) continue;
             body_point(burst, n, point);
+#ifdef RISE_CB_TRACE_FEEDBACK
+            if (burst->cues == source_steam_cues && !(burst->drawn & (1u << n))) {
+                burst->drawn |= 1u << n;
+                forge_log(1, "[rise-cb] source steam layer %u drawn slot %u at %.1f %.1f %.1f",
+                    n, burst->slot, (double)point[0], (double)point[1], (double)point[2]);
+            }
+            if (burst->cues[n].material >= BODY_SRC_FIRST && !(burst->drawn & (1u << n))) {
+                burst->drawn |= 1u << n;
+                unsigned layer = burst->cues[n].material - BODY_SRC_FIRST;
+                forge_log(1, "[rise-cb] source effect UID %u entered native draw", source_body_fx[layer].uid);
+            }
+#endif
             return true;
         }
     }

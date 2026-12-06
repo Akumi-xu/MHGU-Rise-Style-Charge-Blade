@@ -12,7 +12,7 @@ sys.path.insert(0, str(ROOT / "06_tools/appearance_studio/vendor"))
 from build_effect_assets import entries, pack, pel_groups
 from effect_resource_graph import dependency_closure
 from texwrite import encode_tex
-from build_pin_fx import build_weapon_mark_atlases
+from build_pin_fx import SOURCE_BODY_LAYERS, build_weapon_mark_atlases
 
 EFX, PEL = 0x6D5AE854, 0x5A525C16
 EAN, TEX = 0x4E397417, 0x241F5DEB
@@ -41,6 +41,13 @@ IMPACT_ATLAS = "effect/rise_cb/phial_impact_atlas"
 ELEMENT_ATLAS = "effect/rise_cb/phial_element_atlas"
 BUG_MODEL = "effect/base/ems017_00_000"
 WIRE_PEL = "effect/pel/pl/rise_cb_wire"
+AIRDASH_IMPACT_UID = 0x3e96
+SOURCE_BODY_FIRST_UID = 0x3e8c
+
+
+def source_body_uid(index):
+    uid = SOURCE_BODY_FIRST_UID + index
+    return uid + (uid >= AIRDASH_IMPACT_UID)
 
 
 def glow_texture():
@@ -151,7 +158,8 @@ def wire_motes_texture():
     return encode_tex(pixels, fmt="RGBA8", mip_count=1)
 
 
-def glow_effect(template, keep, fade=8, color=0xFFFFFF59, scale=0.4, atlas=GLOW_ATLAS):
+def glow_effect(template, keep, fade=8, color=0xFFFFFF59, scale=0.4, atlas=GLOW_ATLAS,
+                appear=0, refraction=False):
     data = bytearray(template)
     emitter, sprite, life, _ = (48 + (word >> 8) for word in struct.unpack_from("<4I", data, 48))
     assert data[52] == 0 and data[56] == 18 and b"cm300_101" in data[sprite + 0x70:sprite + 0xB0]
@@ -161,11 +169,16 @@ def glow_effect(template, keep, fade=8, color=0xFFFFFF59, scale=0.4, atlas=GLOW_
     struct.pack_into("<6f", data, emitter + 136, 1, 0, 1, 0, 1, 0)
     # Native alpha blend preserves the tint on bright backgrounds.
     data[sprite + 3] = 1
+    if refraction:
+        # Scene-sampling route 12 is GU's distortion pass.
+        struct.pack_into("<I", data, sprite + 4, 0x10000000)
+        struct.pack_into("<I", data, sprite + 12, 0xFFFFFF6A)
+        struct.pack_into("<H", data, sprite + 22, 10)
     struct.pack_into("<6f", data, sprite + 32, 1, 0, scale, 0, 0, 0)
     struct.pack_into("<2I", data, sprite + 72, color, color)
     for at in (sprite + 0x70, sprite + 0x130):
         data[at:at + 64] = atlas.encode().ljust(64, b"\0")
-    struct.pack_into("<4I", data, life, 0, keep, fade, 0)
+    struct.pack_into("<4I", data, life, appear, keep, fade, 0)
     return bytes(data)
 
 
@@ -189,7 +202,7 @@ def wirebug_effect(template, lifetime):
     return bytes(data)
 
 
-def build_wire_fx(latest):
+def build_wire_fx(latest, local_source_feedback=False):
     native = ROOT / "04_assets/MHGU_romfs/romfs/nativeNX/arc"
     bug = entries((native / "enemy/ems017_00.arc").read_bytes())
     common = entries((native / "shell/pl/com.arc").read_bytes())
@@ -200,7 +213,7 @@ def build_wire_fx(latest):
     texture = body_flash_texture()
     bug[BODY_FLASH_ATLAS, TEX] = (0x40000000 | len(texture), texture)
     bug[BODY_FLASH_ATLAS, EAN] = common["effect/base/cm300_101", EAN]
-    for atlas, make_texture in ((SCROLL_ARC_ATLAS, scroll_arc_texture), (STEAM_ATLAS, steam_texture),
+    for atlas, make_texture in ((SCROLL_ARC_ATLAS, scroll_arc_texture),
                                 (REDIRECTION_FLASH_ATLAS, redirection_flash_texture)):
         texture = make_texture()
         bug[atlas, TEX] = (0x40000000 | len(texture), texture)
@@ -208,11 +221,22 @@ def build_wire_fx(latest):
     texture = wire_motes_texture()
     bug[WIRE_MOTES_ATLAS, TEX] = (0x40000000 | len(texture), texture)
     bug[WIRE_MOTES_ATLAS, EAN] = common["effect/base/cm300_101", EAN]
-    for atlas, column in ((IMPACT_ATLAS, False), (ELEMENT_ATLAS, True)):
-        texture = discharge_texture(column)
-        bug[atlas, TEX] = (0x40000000 | len(texture), texture)
-        bug[atlas, EAN] = common["effect/base/cm300_101", EAN]
-    pin_texture, (spark_texture, spark_color), phial_texture = build_weapon_mark_atlases(latest)
+    (pin_texture, (spark_texture, spark_color), phial_texture, counter_ring,
+     body_layers, aiki_ribbon, phial_layers, saw_ribbon, steam) = build_weapon_mark_atlases(latest, local_source_feedback)
+    texture = steam if steam is not None else steam_texture()
+    bug[STEAM_ATLAS, TEX] = (0x40000000 | len(texture), texture)
+    bug[STEAM_ATLAS, EAN] = common["effect/base/cm300_101", EAN]
+    source_columns = {row[0]: row[1:] for row in phial_layers}
+    impact = source_columns.get(0)
+    if impact:
+        texture, impact_color, _, _, keep, fade, _ = impact
+    else:
+        texture, impact_color, keep, fade = discharge_texture(False), 0xFF6AD4FF, 3, 14
+    bug[IMPACT_ATLAS, TEX] = (0x40000000 | len(texture), texture)
+    bug[IMPACT_ATLAS, EAN] = common["effect/base/cm300_101", EAN]
+    texture = discharge_texture(True)
+    bug[ELEMENT_ATLAS, TEX] = (0x40000000 | len(texture), texture)
+    bug[ELEMENT_ATLAS, EAN] = common["effect/base/cm300_101", EAN]
     bug[PIN_ATLAS, TEX] = (0x40000000 | len(pin_texture), pin_texture)
     bug[PIN_ATLAS, EAN] = common["effect/base/cm300_101", EAN]
     bug[SHIELD_SPARK_ATLAS, TEX] = (0x40000000 | len(spark_texture), spark_texture)
@@ -254,7 +278,7 @@ def build_wire_fx(latest):
         ("effect/rise_cb/red_shield", 0x3e71, glow_effect(glow, 84, 5, 0xE74531FF, 1.04)),
         ("effect/rise_cb/red_sword", 0x3e80, glow_effect(glow, 84, 5, 0xF85E62FF, 1.14)),
         ("effect/rise_cb/shield_spark", 0x3e82, glow_effect(glow, 84, 4, spark_color, 1.44, SHIELD_SPARK_ATLAS)),
-        ("effect/rise_cb/saed_impact", 0x3e72, glow_effect(glow, 3, 14, 0xFF6AD4FF, 1.70, IMPACT_ATLAS)),
+        ("effect/rise_cb/saed_impact", 0x3e72, glow_effect(glow, keep, fade, impact_color, 1.70, IMPACT_ATLAS)),
         ("effect/rise_cb/swap_red", 0x3e79, glow_effect(glow, 3, 18, 0xF45765FF, SCROLL_BODY_SCALE, GLOW_ATLAS)),
         ("effect/rise_cb/swap_blue", 0x3e7a, glow_effect(glow, 3, 18, 0xF4FDC251, SCROLL_BODY_SCALE, GLOW_ATLAS)),
         ("effect/rise_cb/redirection", 0x3e7b, glow_effect(glow, 2, 17, 0xFF9FE5FF, REDIRECTION_BODY_SCALE, GLOW_ATLAS)),
@@ -263,23 +287,86 @@ def build_wire_fx(latest):
          glow_effect(glow, 4, 14, 0xFFFFF9D4, 65.0, REDIRECTION_FLASH_ATLAS)),
         ("effect/rise_cb/swap_arc", 0x3e7e, glow_effect(glow, 4, 20, 0xFFFFC44F, 56.0, SCROLL_ARC_ATLAS)),
         ("effect/rise_cb/swap_wake", 0x3e7f, glow_effect(glow, 4, 23, 0xF0FDF98F, 60.0, SCROLL_ARC_ATLAS)),
-        ("effect/rise_cb/vent_steam", 0x3e89, glow_effect(glow, 5, 20, 0xEEFFFBF7, 26.0, STEAM_ATLAS)),
-        ("effect/rise_cb/vent_steam_core", 0x3e8a, glow_effect(glow, 4, 15, 0xF8FFFFFF, 15.0, STEAM_ATLAS)),
+        ("effect/rise_cb/vent_steam", 0x3e89, glow_effect(glow, 1, 25, 0xEEFFFBF7, 26.0, STEAM_ATLAS)
+         if steam is not None else glow_effect(glow, 5, 20, 0xEEFFFBF7, 26.0, STEAM_ATLAS)),
+        ("effect/rise_cb/vent_steam_core", 0x3e8a, glow_effect(glow, 1, 8, 0xF8FFFFFF, 15.0, STEAM_ATLAS)
+         if steam is not None else glow_effect(glow, 4, 15, 0xF8FFFFFF, 15.0, STEAM_ATLAS)),
     )
-    colors = (0xE5FFE5FF, 0xF03567FF, 0xECFFB042, 0xE861E9FF, 0xECFFD59C, 0xEEB261EA)
-    effects += tuple(
-        (f"effect/rise_cb/saed_element_{index}", 0x3e73 + index,
-         glow_effect(glow, 7, 21, color, 2.14, ELEMENT_ATLAS))
-        for index, color in enumerate(colors)
-    )
-    # EPV weapon 50:10-15, 20-25 and 30-35 set the same external Color
-    # for impact / fire / water / thunder / ice / dragon respectively.
-    rgb = ((204,112,20), (204,51,20), (6,104,153), (8,73,204), (61,153,138), (153,15,15))
-    for index, (r,g,b) in enumerate(rgb):
-        color = r | (g << 8) | (b << 16) | 0xff000000
-        effects += ((f"effect/rise_cb/shield_phial_{index}", 0x3e83 + index,
-                     glow_effect(glow, 84, 5, color, 1.85, SHIELD_PHIAL_ATLAS)),)
+    # Indexed by GU weapon property 17: neutral, fire, water, thunder, dragon, ice.
+    colors = (0xE5FFE5FF, 0xF03567FF, 0xECFFB042, 0xE861E9FF, 0xEEB261EA, 0xECFFD59C)
+    for index, color in enumerate(colors):
+        name = f"effect/rise_cb/saed_element_{index}"
+        if index and index in source_columns:
+            texture, tint, _, appear, keep, fade, refraction = source_columns[index]
+            atlas = name + "_atlas"
+            bug[atlas, TEX] = (0x40000000 | len(texture), texture)
+            bug[atlas, EAN] = common["effect/base/cm300_101", EAN]
+            effect = glow_effect(glow, keep, fade, tint, 2.14, atlas, appear, bool(refraction))
+        else:
+            effect = glow_effect(glow, 7, 21, color, 2.14, ELEMENT_ATLAS)
+        effects += ((name, 0x3e73 + index, effect),)
+    delays = [source_columns[index][2] if index in source_columns else 0 for index in range(len(colors))]
+    (latest / "source_phial_fx.h").write_text(
+        f"#define RISE_CB_SOURCE_PHIAL_AUDIO {int(local_source_feedback)}\n"
+        f"enum {{ AIRDASH_IMPACT_UID = {AIRDASH_IMPACT_UID} }};\n"
+        "static const unsigned source_phial_delays[] = {" + ", ".join(map(str, delays)) + "};\n",
+        encoding="ascii")
+    # 50:10 uses 40_0001's small discharge at _j004 with EPV scale 1.1.
+    # 50:20 selects its sword group at _j004 - .7 m Z. 50:30 uses 50_0001
+    # with EPV -.3 m Z and emitter offset (-.15, 0, .8) m.
+    rgb = ((204,112,20), (204,51,20), (6,104,153), (8,73,204), (153,15,15), (61,153,138))
+    families = (
+        ("shield_phial", 0x3e83, 1.85 * 1.1, 4, 4, 0., 0.),
+        ("sword_phial", 0x3ea0, 1.45, 2, 6, 0., -70.),
+        ("discharge_phial", 0x3ea6, 1.85, 8, 8, -15., 50.),
+    ) if local_source_feedback else (("shield_phial", 0x3e83, 1.85, 84, 5, 0., 0.),)
+    phial_specs = []
+    for label, first, size, keep, fade, x, z in families:
+        for index, (r, g, b) in enumerate(rgb):
+            color = r | (g << 8) | (b << 16) | 0xff000000
+            name, uid = f"effect/rise_cb/{label}_{index}", first + index
+            effects += ((name, uid, glow_effect(glow, keep, fade, color, size, SHIELD_PHIAL_ATLAS)),)
+            refresh = keep + fade - 2 if local_source_feedback else 78
+            phial_specs.append(f'    {{"{name}", {uid}, {refresh}, {x:.1f}f, {z:.1f}f}},')
+    (latest / "shield_phial_fx.h").write_text(
+        "static const struct ShieldPhialFx { const char *path; unsigned uid, refresh; float x, z; }\n"
+        "shield_phial_fx[] = {\n" + "\n".join(phial_specs) + "\n};\n"
+        "enum { SHIELD_PHIAL_EFFECTS = sizeof(shield_phial_fx) / sizeof(*shield_phial_fx) };\n",
+        encoding="ascii")
+    if counter_ring:
+        atlas = "effect/rise_cb/cpp_charge_ring_atlas"
+        ring_texture, ring_color = counter_ring
+        bug[atlas, TEX] = (0x40000000 | len(ring_texture), ring_texture)
+        bug[atlas, EAN] = common["effect/base/cm300_101", EAN]
+        effects += (("effect/rise_cb/cpp_charge_ring", 0x3e8b,
+                     glow_effect(glow, 0, 44, ring_color, 3.8, atlas)),)
+    if impact:
+        # 20_0040 reuses the 20_0030 core mesh with a two-frame hold.
+        effects += (("effect/rise_cb/airdash_phial_impact", AIRDASH_IMPACT_UID,
+                     glow_effect(glow, 2, 0, impact_color, 1.70, IMPACT_ATLAS)),)
+    layer_lines = ["/* SOURCE_BODY_LAYER rows for the selected Switch effect layers. */"]
+    body_atlases = set()
+    for index, (label, texture, tint, scale, delay, appear, keep, fade) in enumerate(body_layers):
+        name = "effect/rise_cb/" + label.lower()
+        uid = source_body_uid(index)
+        atlas = "effect/rise_cb/aed_phial_buildup_atlas" if label == "AED_ELEMENT_BUILDUP" else name + "_atlas"
+        if atlas not in body_atlases:
+            bug[atlas, TEX] = (0x40000000 | len(texture), texture)
+            bug[atlas, EAN] = common["effect/base/cm300_101", EAN]
+            body_atlases.add(atlas)
+        elif texture != bug[atlas, TEX][1]:
+            raise ValueError(f"Different texture for shared atlas {atlas}")
+        effect = glow_effect(glow, keep, fade, tint, scale, atlas, appear)
+        effects += ((name, uid, effect),)
+        layer_lines.append(f'SOURCE_BODY_LAYER({label}, "{name}", {uid}, {delay}, {appear + keep + fade})')
+    if not body_layers:
+        for index, (_, _, label, _) in enumerate(SOURCE_BODY_LAYERS):
+            uid = source_body_uid(index)
+            layer_lines.append(f'SOURCE_BODY_LAYER({label}, "effect/rise_cb/{label.lower()}", {uid}, 0, 0)')
+    (latest / "source_body_fx.h").write_text("\n".join(layer_lines) + "\n", encoding="ascii")
     bank = bytearray(pel[:8] + struct.pack("<3I", 0, 0, len(effects)))
+    if len({uid for _, uid, _ in effects}) != len(effects):
+        raise ValueError("Duplicate Charge Blade effect UID")
     for path, uid, effect in effects:
         bug[path, EFX] = (0x40000000 | len(effect), effect)
         struct.pack_into("<H", payload, 48, uid)
@@ -287,7 +374,7 @@ def build_wire_fx(latest):
     bank = bytes(bank)
     bug[WIRE_PEL, PEL] = (0x40000000 | len(bank), bank)
     selected, _, missing = dependency_closure(bug, [(WIRE_PEL, PEL)], pel_groups)
-    expected_count = 26 + len(effects)
+    expected_count = 26 + len(effects) + 2 * (len(body_atlases) + bool(counter_ring) + len(phial_layers) - bool(impact))
     if missing or len(selected) != expected_count:
         raise ValueError(f"Wire effect dependency graph: {len(selected)}/{expected_count} members, missing {missing}")
     members = {key: value for key, value in bug.items() if key in selected}
@@ -298,6 +385,7 @@ def build_wire_fx(latest):
     assert entries(archive) == members
     out.write_bytes(archive)
     print(f"Charge Blade wirebug ARC: {len(members)} members, {len(archive)} bytes")
+    return aiki_ribbon, saw_ribbon
 
 
 if __name__ == "__main__":

@@ -7,10 +7,20 @@ import sys
 
 from build_draw_mounts import MHR_MOTION_FORMAT_CODEC
 from shield_sound import LOOP_TRIGGER, SHIELD_EVENTS, shield_sound_keys
+from stage_cb_recorded_audio import RECORDED_CUES
 from build_motions import (EXTENDED_MOTIONS, FIELD_DIRECTIONAL_STARTS, MEDICINE_POSE_SLOT, MOTIONS,
                            Pak, RISE_PAK, ROOT, WIRE_MOTIONS, motion_sources)
-from feedback_sounds import (GROUND_IMPACT_TRIGGER, PROP_TRIGGERS, SLIDE_BRUSH, SLIDE_BRUSH_TRIGGER, STEAM_B_REQUEST, SWORD_READY_EVENT,
-                             SWORD_READY_TRIGGER, SWAP_ACCENT, SWAP_SWEEP, WEAPON_TRIGGERS, request_layout)
+from feedback_sounds import (FIELD_RIGHT_SLIDE_FIRST, FIELD_IMPACT_TRIGGERS,
+                             FIELD_SOUND_FIRST, FIELD_SOUND_TRIGGERS,
+                             GROUND_GUARD, GROUND_IMPACT_TRIGGER, GROUND_LANDING, GROUND_ROLL, GROUND_STOP, KAMURA_CHARGE_REQUEST,
+                             LIGHT_TERRAIN_EVENT, PROP_TRIGGERS, ROLL_TERRAIN_SLOTS, TERRAIN_TRACKS,
+                             ROLL_TERRAIN_TRIGGER, SCROLL_FOOTSTEP_TRIGGER, SLIDE_BRUSH, SLIDE_BRUSH_TRIGGER,
+                             SLIDE_MATERIAL_FIRST, SLIDE_MATERIAL_RIGHT_FIRST, SLIDE_MATERIAL_WEL,
+                             SLIDE_TERRAIN_EVENT, SLIDE_TERRAIN_SLOTS, SLIDE_TERRAIN_TRIGGER,
+                             STOP_TERRAIN_EVENT, STOP_TERRAIN_SLOTS, STOP_TERRAIN_TRIGGERS,
+                             STEAM_B_REQUEST, SWORD_READY_EVENT, SWORD_READY_TRIGGER, SWAP_ACCENT, SWAP_SWEEP,
+                             WALL_CLIMB_EVENT, WALL_CLIMB_TRIGGER, WALL_STEP_EVENT, WALL_STEP_SLOTS, WALL_STEP_TRIGGERS,
+                             WEAPON_TRIGGERS, WIND_SOUND_KEYS, field_sound_range, request_layout)
 
 sys.path.insert(0, str(ROOT / "01_plugins/sharpness_hud"))
 from rise_hud_inputs import read_dump
@@ -26,11 +36,13 @@ VENT_SOUND = 79  # Historical gaxe_air role used to rebuild the earlier bank.
 # The shield's Sub MOT plays this pressure sound three frames before 50:100.
 VENT_BEATS = {(87, 6, 1170376561), (245, 140, 1170376561)}
 VENT_EVENTS = (SHIELD_EVENTS[1854049278], SHIELD_EVENTS[1170376561])
-STEAM_BEATS = {(87, 9), (245, 143)}
+STEAM_BEATS = {(55, 24), (87, 9), (245, 143)}
 GP_VENT_SOUND = 76  # GU gaxe_spark on both stock guard-point morphs.
 SWORD_READY_RANGE = (25., 50.)
 SWORD_READY_NATIVE = 81  # GU gaxe_festa_tame. Hold/release uses the native sequence.
 COUNTER_WIRE_CONFIRM_EVENT = 1132506516
+# The main sword sweep stays on its own event.
+ADDITIONAL_SWORD_SWEEPS = (3899135103, 2622706602, 1186626749)
 # TriggerId: (Wwise event, GU common request). Collision, phial explosions,
 # footsteps and persistent loops are routed separately by GU.
 SOUNDS = {
@@ -89,16 +101,17 @@ VOICES = {
 }
 # EffectId selects a GU effect and its route. Slash flashes use group 2.
 # The sword charge uses GU's mounted group 1 cue and both ends of the range.
-WEAPON, BLADE, SHIELD, VOICE, CHARGE_START, CHARGE_END, GROUND, STEAM, STEAM_SOUND = range(1, 10)
+WEAPON, BLADE, SHIELD, VOICE, CHARGE_START, CHARGE_END, GROUND, STEAM, STEAM_SOUND, CASING, SPARK, FIELD_SOUND, TERRAIN_SOUND, SCROLL_FOOTSTEP, LIGHT_TERRAIN, WALL_SOUND = range(1, 17)
+RECORDED_SOUND = 17
 EFFECTS = {
-    "50-500": (650, BLADE),
-    "50-501": (650, SHIELD),
+    "50-0": (0, CASING),
     "50-502": (650, SHIELD),
     "50-503": (500, CHARGE_START),
     "50-70": (622, SHIELD),
 }
 GROUND_DUST_MOTIONS = {118, 119, 125, 127, 133}
 GROUND_STEP_EFFECTS = {"0-11", "0-20"}
+SCROLL_EVADE_MOTIONS = {615, 616, 617, 618, 625, 626, 627, 628}
 
 
 # GU uses a short attack grunt (1), lifting/launch exertion (2), and a
@@ -134,13 +147,15 @@ def feedback_timeline(rows):
     matched_voice_beats = set()
     previous_effect = {}
     for slot, frame, kind, value, motion, key, event, bank in rows:
+        if kind == WEAPON and key.isdigit() and int(key) in WIND_SOUND_KEYS:
+            continue
         if kind == VOICE:
             voice = VOICE_BEATS.get(bank, {}).get(motion)
             if voice is None or abs(voice[0] - frame) > .01:
                 continue
             matched_voice_beats.add((bank, motion))
             value = voice[1]
-        elif kind in (BLADE, SHIELD):
+        elif kind in (BLADE, SHIELD, SPARK):
             target = (slot, kind, value)
             if frame - previous_effect.get(target, -10.0) <= 1.1:
                 continue
@@ -174,10 +189,13 @@ def nodes(node):
         yield from nodes(child)
 
 
-def timeline(unmapped=None, *, banks=None, culling_props=True, include_slam=True, include_sword_ready=True):
+def timeline(unmapped=None, *, banks=None, culling_props=True, include_slam=True, include_sword_ready=True,
+             local_source_feedback=False):
     names = [WEL + name + ".wel.11" for name in ("com", "epvsp")]
     names.append("sound/asset/pl/pl_com/eventlist/pl_wire_action.wel.11")
     names.append(PROP_WEL)
+    if local_source_feedback:
+        names.append(SLIDE_MATERIAL_WEL)
     names.extend(VOICE_WEL + name + ".wel.11" for name in ("pl_vo", "pl_vo_event"))
     sources = {WEAPON: {}, VOICE: {}}
     for name, data in read_dump(RISE_PAK.parent, names).items():
@@ -255,9 +273,14 @@ def timeline(unmapped=None, *, banks=None, culling_props=True, include_slam=True
                     is_culling = node.name == "snow.wwise.SoundCullingTriggerTracks"
                     movement_frames = {key.frame for prop in node.properties if prop.name == "_Type"
                                        for key in prop.keys if key.value == "Movement"} if is_culling else set()
+                    impact_frames = {key.frame for prop in node.properties if prop.name == "_Type"
+                                     for key in prop.keys if key.value == "Impact"} if is_culling else set()
+                    footstep_frames = {key.frame for prop in node.properties if prop.name == "_Type"
+                                       for key in prop.keys if key.value == "FootStep"} if is_culling else set()
                     for prop in node.properties:
                         if (is_sound or is_dialogue or is_culling) and prop.name == "_TriggerId":
                             for key in prop.keys:
+                                slot = slots[motion.motion_id]
                                 if key.value in VOICES:
                                     event, request = VOICES[key.value]
                                     rows.add((slots[motion.motion_id], key.frame, VOICE, request, motion.motion_id, str(key.value), str(event), bank))
@@ -265,6 +288,58 @@ def timeline(unmapped=None, *, banks=None, culling_props=True, include_slam=True
                                       and key.value in SOUNDS):
                                     event, request = SOUNDS[key.value]
                                     rows.add((slots[motion.motion_id], key.frame, WEAPON, request, motion.motion_id, str(key.value), str(event), bank))
+                                elif (local_source_feedback and key.value in FIELD_SOUND_TRIGGERS and
+                                      (is_sound or key.value in FIELD_IMPACT_TRIGGERS and key.frame in impact_frames)):
+                                    event = FIELD_SOUND_TRIGGERS[key.value]
+                                    if sources[WEAPON].get(key.value) != event:
+                                        raise ValueError(f"Field sound WEL changed for {key.value}")
+                                    rows.add((slots[motion.motion_id], key.frame, FIELD_SOUND, 0, motion.motion_id,
+                                              str(key.value), str(event), bank))
+                                elif (local_source_feedback and key.value == SLIDE_TERRAIN_TRIGGER and
+                                      key.frame in impact_frames and slots[motion.motion_id] in SLIDE_TERRAIN_SLOTS):
+                                    if sources[WEAPON].get(key.value) != SLIDE_TERRAIN_EVENT:
+                                        raise ValueError(f"Terrain sound WEL changed for {key.value}")
+                                    rows.add((slots[motion.motion_id], key.frame, TERRAIN_SOUND, 0, motion.motion_id,
+                                              str(key.value), str(SLIDE_TERRAIN_EVENT), bank))
+                                elif (local_source_feedback and bank == 100 and motion.motion_id in SCROLL_EVADE_MOTIONS and
+                                      key.value == SCROLL_FOOTSTEP_TRIGGER and key.frame in footstep_frames):
+                                    if sources[WEAPON].get(key.value) != LIGHT_TERRAIN_EVENT:
+                                        raise ValueError(f"Scroll footstep WEL changed for {key.value}")
+                                    rows.add((slots[motion.motion_id], key.frame, SCROLL_FOOTSTEP, 0, motion.motion_id,
+                                              str(key.value), str(LIGHT_TERRAIN_EVENT), bank))
+                                elif (local_source_feedback and slot in TERRAIN_TRACKS and
+                                      key.value == TERRAIN_TRACKS[slot][0] and
+                                      (is_sound or key.frame in impact_frames)):
+                                    _, event, context = TERRAIN_TRACKS[slot]
+                                    if sources[WEAPON].get(key.value) != event:
+                                        raise ValueError(f"Terrain sound WEL changed for slot {slot}, key {key.value}")
+                                    kind = LIGHT_TERRAIN if event == LIGHT_TERRAIN_EVENT else TERRAIN_SOUND
+                                    rows.add((slot, key.frame, kind, context, motion.motion_id,
+                                              str(key.value), str(event), bank))
+                                elif (local_source_feedback and slot in ROLL_TERRAIN_SLOTS and
+                                      key.value == ROLL_TERRAIN_TRIGGER and key.frame in impact_frames):
+                                    if sources[WEAPON].get(key.value) != LIGHT_TERRAIN_EVENT:
+                                        raise ValueError(f"Roll terrain sound WEL changed for {key.value}")
+                                    rows.add((slot, key.frame, LIGHT_TERRAIN, GROUND_ROLL, motion.motion_id,
+                                              str(key.value), str(LIGHT_TERRAIN_EVENT), bank))
+                                elif (local_source_feedback and slot in STOP_TERRAIN_SLOTS and
+                                      key.value in STOP_TERRAIN_TRIGGERS and key.frame in footstep_frames):
+                                    if sources[WEAPON].get(key.value) != STOP_TERRAIN_EVENT:
+                                        raise ValueError(f"Stop terrain sound WEL changed for {key.value}")
+                                    rows.add((slot, key.frame, LIGHT_TERRAIN, GROUND_STOP, motion.motion_id,
+                                              str(key.value), str(STOP_TERRAIN_EVENT), bank))
+                                elif (local_source_feedback and slot in WALL_STEP_SLOTS and
+                                      key.value in WALL_STEP_TRIGGERS and (is_sound or key.frame in footstep_frames)):
+                                    if sources[WEAPON].get(key.value) != WALL_STEP_EVENT:
+                                        raise ValueError(f"Wall contact sound WEL changed for slot {slot}")
+                                    rows.add((slot, key.frame, WALL_SOUND, 0, motion.motion_id,
+                                              str(key.value), str(WALL_STEP_EVENT), bank))
+                                elif (local_source_feedback and slot == 428 and is_sound and
+                                      key.value == WALL_CLIMB_TRIGGER):
+                                    if sources[WEAPON].get(key.value) != WALL_CLIMB_EVENT:
+                                        raise ValueError("Wall crest sound WEL changed")
+                                    rows.add((slot, key.frame, WALL_SOUND, 1, motion.motion_id,
+                                              str(key.value), str(WALL_CLIMB_EVENT), bank))
                                 elif unmapped is not None:
                                     event = sources[WEAPON].get(key.value, sources[VOICE].get(key.value, "-"))
                                     unmapped.append((bank, motion.motion_id, slots[motion.motion_id], seq_index, track_index,
@@ -282,6 +357,10 @@ def timeline(unmapped=None, *, banks=None, culling_props=True, include_slam=True
                                 (bank == 100 and key.value == "0-0" and motion.motion_id in GROUND_DUST_MOTIONS)):
                                 rows.add((slots[motion.motion_id], key.frame, GROUND, 1000, motion.motion_id,
                                           key.value, "-", bank))
+                                continue
+                            if bank == 100 and key.value in ("50-500", "50-501"):
+                                rows.add((slot, key.frame, SPARK, int(key.value == "50-501"),
+                                          motion.motion_id, key.value, "-", bank))
                                 continue
                             if bank == 100 and key.value in EFFECTS:
                                 uid, mount = EFFECTS[key.value]
@@ -327,7 +406,6 @@ def legacy_feedback_timeline():
         if kind == WEAPON and key.isdigit():
             trigger = int(key)
             if (trigger in PROP_TRIGGERS or (bank == 4 and trigger not in (1054982560, 3980404286))
-                    or (trigger == SLIDE_BRUSH_TRIGGER and mot not in (112, 113, 114, 115))
                     or (bank == 100 and mot in (175, 356) and gu == 69)):
                 continue
         yield row
@@ -337,23 +415,31 @@ def runtime_cues(rows):
     cues = set()
     for slot, frame, kind, request, _, _, event, _ in rows:
         ident = int(event) if kind == WEAPON and event != "-" else None
-        first, variants = sound_range(slot, ident)
+        first, variants = field_sound_range(int(event), slot) if kind == FIELD_SOUND else sound_range(slot, ident)
         fallback, fallback_variants = RISE_SOUND_REQUESTS[ident] if (slot, ident) in cue_aliases else (0, 0)
         cues.add((slot, frame, kind, request, first, variants, fallback, fallback_variants))
     return cues
 
 
-def build_weapon_audio(output):
-    rows = tuple(feedback_timeline(timeline()))
+def build_weapon_audio(output, local_source_feedback=False, recorded_audio=False):
+    rows = tuple(feedback_timeline(timeline(local_source_feedback=local_source_feedback)))
     ready, = [row for row in rows if row[5] == str(SWORD_READY_TRIGGER) and row[4] == 104 and row[7] == 100]
     cues = runtime_cues(row for row in rows if row != ready)
     legacy = runtime_cues(legacy_feedback_timeline())
     if not legacy <= cues:
         raise ValueError("The expanded timeline dropped a legacy cue")
+    recorded_count = 0
+    for cue in RECORDED_CUES:
+        if recorded_audio:
+            cues.add((cue.slot, cue.frame, RECORDED_SOUND, 0, recorded_count, len(cue.wems), 0, 0))
+        recorded_count += len(cue.wems)
     groups, states = {}, []
     vent_requests = tuple(RISE_SOUND_REQUESTS[event][0] for event in VENT_EVENTS)
+    additional_sword_requests = {RISE_SOUND_REQUESTS[event][0] for event in ADDITIONAL_SWORD_SWEEPS}
     for cue in sorted(cues):
         slot, frame, kind, request, rise_request, variants, fallback, fallback_variants = cue
+        if local_source_feedback and kind == WEAPON and rise_request in additional_sword_requests:
+            continue
         start, count = groups.get(slot, (len(states), 0))
         groups[slot] = (start, count + 1)
         # The added layers were balanced as part of the complete 84-request
@@ -369,7 +455,14 @@ def build_weapon_audio(output):
                       f"{fallback_variants}, {kind}, {int(requires_full_bank)}}},")
     lines = ["/* Generated from the local Rise weapon timeline. */",
              "enum { CB_SOUND = 1, CB_BLADE_FX, CB_SHIELD_FX, CB_VOICE, CB_CHARGE_START, CB_CHARGE_END, "
-             "CB_GROUND_FX, CB_STEAM_FX, CB_STEAM_SOUND };",
+             "CB_GROUND_FX, CB_STEAM_FX, CB_STEAM_SOUND, CB_CASING_FX, CB_SPARK_FX, CB_FIELD_SOUND, CB_TERRAIN_SOUND, "
+             "CB_SCROLL_FOOTSTEP, CB_LIGHT_TERRAIN, CB_WALL_SOUND, CB_RECORDED_SOUND };",
+             f"enum {{ CB_RECORDED_REQUESTS = {recorded_count}, CB_HAS_RECORDED_SOUND = {int(recorded_audio)} }};",
+             f"enum {{ CB_GROUND_LANDING = {GROUND_LANDING}, CB_GROUND_ROLL = {GROUND_ROLL}, "
+             f"CB_GROUND_GUARD = {GROUND_GUARD}, CB_GROUND_STOP = {GROUND_STOP} }};",
+             f"enum {{ WIRE_FIELD_IMPACT_FIRST = {FIELD_SOUND_FIRST}, WIRE_FIELD_SLIDE_FIRST = {FIELD_RIGHT_SLIDE_FIRST} }};",
+             f"enum {{ WIRE_FIELD_MATERIAL_FIRST = {SLIDE_MATERIAL_FIRST}, "
+             f"WIRE_FIELD_RIGHT_MATERIAL_FIRST = {SLIDE_MATERIAL_RIGHT_FIRST} }};",
              f"enum {{ CB_SWAP_ACCENT_REQUEST = {extra_requests[SWAP_ACCENT][0]}, "
              f"CB_SWAP_ACCENT_VARIANTS = {extra_requests[SWAP_ACCENT][1]} }};",
              "static const struct {float frame; uint16_t gu_request; "
@@ -387,11 +480,17 @@ def build_weapon_audio(output):
     lines.extend(["};", f"enum {{ SHIELD_LOOP_PLAY = {loop_request}, SHIELD_LOOP_STOP = {loop_request + 1}, "
                   f"SHIELD_PRESSURE_REQUEST = {RISE_SOUND_REQUESTS[SHIELD_EVENTS[1170376561]][0]}, "
                   f"GU_GP_SOUND = {GP_VENT_SOUND}, STEAM_B_REQUEST = {STEAM_B_REQUEST}, "
+                  f"KAMURA_CHARGE_REQUEST = {KAMURA_CHARGE_REQUEST}, KAMURA_CHARGE_FRAME = {int(SWORD_READY_RANGE[0])}, "
+                  f"CHARGE_SOURCE_FIRST = {sound_range(0, SWORD_READY_EVENT)[0]}, "
+                  f"CHARGE_SOURCE_VARIANTS = {sound_range(0, SWORD_READY_EVENT)[1]}, "
                   f"CPP_CONFIRM_REQUEST = {RISE_SOUND_REQUESTS[COUNTER_WIRE_CONFIRM_EVENT][0]}, "
+                  f"CPP_OLD_CAST_REQUEST = {sound_range(244, 1581932623)[0]}, "
+                  f"CPP_OLD_CONTACT_REQUEST = {RISE_SOUND_REQUESTS[1689732426][0]}, "
                   f"CPP_CONFIRM_LOUD = {loop_request + 4} }};", ""])
     (output / "weapon_audio_data.h").write_text("\n".join(lines), encoding="ascii")
     voices = sum(cue[2] == VOICE for cue in cues)
-    sounds = sum(cue[2] == WEAPON for cue in cues)
+    sounds = sum(cue[2] in (WEAPON, FIELD_SOUND, TERRAIN_SOUND, SCROLL_FOOTSTEP, LIGHT_TERRAIN,
+                           WALL_SOUND, RECORDED_SOUND) for cue in cues)
     print(f"Charge Blade: {sounds + 1} sounds, {voices} voice cues, {len(cues) - sounds - voices} native effect cues")
 
 
@@ -412,7 +511,8 @@ if __name__ == "__main__":
             target = {WEAPON: "gaxe_com", BLADE: "w14_000/group2/blade", SHIELD: "w14_000/group2/shield",
                       VOICE: "hunter_voice", CHARGE_START: "w14_000/group1/charge/start",
                       CHARGE_END: "w14_000/group1/charge/end", GROUND: "cm001_000/group2/ground",
-                      STEAM: "rise_cb_wire/steam"}[kind]
+                      STEAM: "rise_cb_wire/steam", CASING: "rise_cb_wire/phial_casing_flash",
+                      SPARK: "rise_cb_wire/weapon_spark_flash"}[kind]
             pressure_cue = kind == WEAPON and value == VENT_SOUND and event in map(str, VENT_EVENTS)
             requires_full_bank = kind == WEAPON and row not in legacy and not pressure_cue
             if pressure_cue:

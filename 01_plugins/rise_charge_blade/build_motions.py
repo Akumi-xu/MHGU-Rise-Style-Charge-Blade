@@ -124,6 +124,7 @@ PHYSICS_LIFT_MOTIONS = {
     74, 75, 76, 83, 84, 85, 120, 121, 122, 123, 135, 136, 137, 138, 163, 166, 167, 168, 169,
     176, 177, 178, 179, 180, 181,
 }
+MEDICINE_POSE_SLOT = 310
 
 
 def body_bank(archive):
@@ -187,7 +188,7 @@ def root_turn_angles(source, motion, starts_reversed=False):
     return angles
 
 
-def split_root_rotation(clip, angles):
+def split_root_rotation(clip, angles, *, keep_root_track=True):
     rotations = [(0., sin(angle * .5), 0., cos(angle * .5)) for angle in angles]
     # GU removes the heading in this track when rotating the native displacement.
     # Keep the original horizontal samples and remove the same yaw from the hips.
@@ -196,7 +197,8 @@ def split_root_rotation(clip, angles):
     pelvis_position = next(t for t in clip["tracks"] if (t["bone"], t["usage"]) == (0, 1))
     pelvis_rotation["values"] = [qnorm(qmul(q, p)) for q, p in zip(inverses, pelvis_rotation["values"], strict=True)]
     pelvis_position["values"] = [(*qrotate(q, p[:3]), 1.) for q, p in zip(inverses, pelvis_position["values"], strict=True)]
-    clip["tracks"].insert(0, dict(bone=255, usage=3, values=rotations))
+    if keep_root_track:
+        clip["tracks"].insert(0, dict(bone=255, usage=3, values=rotations))
 
 
 def field_start_angles(source, blend):
@@ -225,7 +227,7 @@ def field_start_clip(source, blend):
     return clip
 
 
-def write_root_turns(output):
+def write_root_turns(output, additional_turns=()):
     pak = Pak(RISE_PAK)
     try:
         source = MotionList(pak.data(87161))
@@ -240,6 +242,7 @@ def write_root_turns(output):
                  for bank, clips in ((wire, WIRE_LAND_MOTIONS), (field, WIRE_FIELD_LAND_MOTIONS))
                  for motion, slot in clips if slot in WIRE_LAND_TURN_SLOTS)
     turns.extend((slot, field_start_angles(field, blend)) for slot, blend in FIELD_DIRECTIONAL_STARTS.items())
+    turns.extend(additional_turns)
     for slot, trajectory in turns:
         rows.append(f"    {{{slot}, {len(angles)}, {len(trajectory) - 1}}},")
         angles.extend(angle * (65536. / tau) for angle in trajectory)
@@ -263,6 +266,22 @@ def field_slope_clip(field, motion):
 def relative_root(values, keep_y=True):
     x0, y0, z0, _ = values[0]
     return [(x - x0, y - y0 if keep_y else 0., z - z0, 1.) for x, y, z, _ in values]
+
+
+def settle_sheathe_root(values, exit_frame):
+    # GU reuses the outgoing clip's last step during the idle blend. Reach the
+    # authored exit position with zero motion for the last two frames.
+    start = exit_frame - 14
+    settled = exit_frame - 2
+    length = settled - start
+    result = values[:start + 1]
+    for frame in range(start + 1, settled):
+        t = (frame - start) / length
+        sample = start + (t * t * (3. - 2. * t)) * (exit_frame - start) + t * (1. - t) ** 2 * length
+        index = int(sample)
+        fraction = sample - index
+        result.append(tuple(a + fraction * (b - a) for a, b in zip(values[index], values[index + 1], strict=True)))
+    return result + [values[exit_frame]] * (len(values) - settled)
 
 
 def write_wall_run_data(output):
@@ -380,6 +399,10 @@ def make_bank(original, source, common, wire):
             split_root_rotation(clip, root_turn_angles(source, motion))
         if motion_list is wire and slot == 425:
             split_root_rotation(clip, root_turn_angles(wire, motion, starts_reversed=True))
+        if motion_list is wire and slot == 427:
+            # The wall kick controller supplies the heading. Use the authored
+            # body pose relative to its root for both takeoff and landing.
+            split_root_rotation(clip, root_turn_angles(wire, motion, starts_reversed=True), keep_root_track=False)
         if slot in WIRE_LAND_TURN_SLOTS:
             split_root_rotation(clip, root_turn_angles(motion_list, motion, starts_reversed=None))
         if slot in FIELD_GAIT_ENDS:
@@ -402,6 +425,9 @@ def make_bank(original, source, common, wire):
         physics_lift = (motion_list is source and motion in PHYSICS_LIFT_MOTIONS) or (
             motion_list is wire and slot == 430)
         root["values"] = relative_root(root["values"], keep_y=not physics_lift)
+        if slot in (359, 361):
+            # These are the handoff frames in sheathe_motions.
+            root["values"] = settle_sheathe_root(root["values"], 110 if slot == 359 else 100)
         if motion_list is wire and slot == 430:
             # Standing high Wiredash (MOT15) blends each horizontal root step
             # from idle over ten frames. Its paired low cast uses full steps.

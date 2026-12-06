@@ -197,3 +197,4 @@ static void install_book_arts(void)
     if (morph_weapon_entry(0x2a2720, 0xe92d47f0, 0xed2d8b04))
         forge_hook_create((void *)(uintptr_t)(base + 0x2a2720), (void *)book_gain, (void **)&native_book_gain);
 }
+

@@ -24,6 +24,7 @@ static const struct AdvanceWindow advance_windows[] = {
 static Word advance_actor;
 static const struct AdvanceWindow *advance_follow;
 static unsigned advance_buffer, advance_start_slot;
+static struct CommandChord advance_chord;
 static bool advance_recovery;
 static bool advance_cancel_to_aed;
 static uint16_t advance_evade_heading, advance_discharge_heading;
@@ -77,7 +78,7 @@ static void finish_advance(Word actor, unsigned group, unsigned action)
         next_sword_at(actor, SWORD_ROUND, 30.f);
         if (is_action(actor, 16, ENERGY_BLADE_ACTION)) request_native_morph(actor, action);
     } else if (group == 16 && action == axe_motions[AXE_ELEMENT_TWO].action) {
-        next_axe_at(actor, AXE_ELEMENT_TWO, 42.f);
+        next_axe_at_blended(actor, AXE_ELEMENT_TWO, 42.f, 4);
     } else if (group == 16 && action == GROUND_RELEASE_ACTION && begin_wound_release(actor)) {
         release_advance_locked = true;
         if (advance_cancel_to_aed) release_cancel |= RELEASE_CANCEL_TO_AED;
@@ -97,10 +98,11 @@ static bool update_advance(Word actor)
         bool sword = FIELD(Word, actor, CB_FORM) != 0;
         unsigned slot = sword ? ADVANCE_SWORD_SLOT : ADVANCE_AXE_SLOT;
         face_heading(actor, input_heading(actor));
-        if (!play_blade_motion(actor, slot, 0.f, 1.3f)) return false;
+        if (!play_blade_motion_blended(actor, slot, 0.f, 1.3f, 6)) return false;
         advance_actor = actor;
         advance_follow = 0;
         advance_buffer = 0;
+        advance_chord = (struct CommandChord){0};
         advance_cancel_to_aed = false;
         advance_start_slot = slot;
         advance_recovery = false;
@@ -130,7 +132,7 @@ static bool update_advance(Word actor)
      * from sword F86 to axe F88. The axe start continues at F86. */
     if (!advance_recovery && in_input_window(frame, ADVANCE_PULL_END, 0, 0)) {
         bool sword_start = advance_start_slot == ADVANCE_SWORD_SLOT;
-        if (!sword_start || play_blade_motion(actor, ADVANCE_AXE_SLOT, 88.f, 1.f)) {
+        if (!sword_start || play_blade_motion_blended(actor, ADVANCE_AXE_SLOT, 88.f, 1.f, 4)) {
             advance_recovery = true;
             if (sword_start) frame = 88.f;
             set_main_motion_rate(actor, 1.f);
@@ -146,9 +148,25 @@ static bool update_advance(Word actor)
     if (!weapon_commands_suppressed(actor)) {
         if (pressed & BUTTON_B) inputs |= 1u << ADVANCE_EVADE;
         if (weapon_pressed(actor)) inputs |= 1u << ADVANCE_WEAPON;
-        if ((pressed & combo) && (held & combo) == combo) inputs |= 1u << ADVANCE_DISCHARGE;
-        else if (pressed & BUTTON_X) inputs |= 1u << ADVANCE_X;
-        else if (pressed & BUTTON_A) inputs |= 1u << ADVANCE_A;
+        const struct AdvanceWindow *discharge = &advance_windows[ADVANCE_DISCHARGE];
+        if (in_input_window(frame, discharge->start, discharge->end, discharge->pre)) {
+            unsigned fresh = pressed & held & combo;
+            unsigned recent = recent_chord_press(actor, &advance_chord, held);
+            if (fresh && (held & (fresh | recent)) == combo) {
+                inputs |= 1u << ADVANCE_DISCHARGE;
+                advance_chord = (struct CommandChord){0};
+            } else {
+                remember_chord_press(&advance_chord, fresh);
+            }
+        } else {
+            advance_chord = (struct CommandChord){0};
+        }
+        if (!(inputs & (1u << ADVANCE_DISCHARGE))) {
+            if (pressed & BUTTON_X) inputs |= 1u << ADVANCE_X;
+            else if (pressed & BUTTON_A) inputs |= 1u << ADVANCE_A;
+        }
+    } else {
+        advance_chord = (struct CommandChord){0};
     }
 
     for (unsigned i = 0; i < sizeof(advance_windows) / sizeof(*advance_windows); ++i) {
@@ -161,6 +179,9 @@ static bool update_advance(Word actor)
             if (i == ADVANCE_EVADE) advance_evade_heading = input_heading(actor);
         }
         if (!(advance_buffer & (1u << i)) || !in_input_window(frame, window->start, window->end, 0)) continue;
+        /* A single already accepted at the closing frame must still fire there. */
+        if ((i == ADVANCE_X || i == ADVANCE_A) && waiting_for_chord(actor, &advance_chord) &&
+            in_input_window(frame + 1.f, window->start, window->end, 0)) continue;
         if (i == ADVANCE_SWAP) {
             set_main_motion_rate(actor, 1.f);
             advance_actor = 0;
@@ -174,7 +195,7 @@ static bool update_advance(Word actor)
             set_main_motion_rate(actor, advance_recovery ? 1.f : 1.3f);
             continue;
         }
-        if (window->motion && !play_counter_motion(actor, window->motion)) break;
+        if (window->motion && !play_blade_motion_blended(actor, window->motion, 0.f, 1.f, 4)) break;
         if (window->motion) {
             advance_follow = window;
             if (i == ADVANCE_DISCHARGE)

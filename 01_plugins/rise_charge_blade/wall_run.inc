@@ -3,6 +3,9 @@
 enum WallDirection { WALL_UP, WALL_LEFT, WALL_RIGHT, WALL_UP_LEFT, WALL_UP_RIGHT };
 static Call native_wall_climb;
 static Word wall_release_actor;
+#ifndef RISE_LS_ITEMS
+static Word wall_pose_actor;
+#endif
 static struct {
     Word actor;
     unsigned area, alias, source;
@@ -14,6 +17,23 @@ static struct {
 static bool climbable_contact(Word actor)
 {
     return (FIELD(Word, actor, 0x2770) & 0x40) != 0;
+}
+
+static bool wall_run_carries_weapon(Word actor)
+{
+    if (!actor || (FIELD(uint8_t, actor, DRAWN) & 1) ||
+        FIELD(uint8_t, actor, ROLL_AREA) != wall_runner.area) return false;
+#ifndef RISE_LS_ITEMS
+    /* The native vine grab can take over the action a frame before it
+       replaces the private wall motion. Keep that motion's back mount. */
+    if (actor == wall_pose_actor && FIELD(uint16_t, actor, MAIN_MOTION) == 0x500 + wall_runner.alias &&
+        (is_action(actor, 1, 9) || is_action(actor, 1, 10) || is_action(actor, 1, 11)))
+        return true;
+#endif
+    /* The private wall clips reuse weapon-mode carrier IDs, while the
+     * source wall actions carry both parts on the hunter's back. */
+    return actor == wall_runner.actor && wall_runner.source &&
+        (is_action(actor, 1, 30) || is_action(actor, 1, 140));
 }
 
 static bool wall_loop_active(Word actor)
@@ -34,9 +54,25 @@ static enum WallDirection wall_direction(Word actor)
 
 static bool wall_motion(Word actor, unsigned source)
 {
-    if (!contains_motion_set(actor, &source, 1) || !play_private_motion(actor, source, &wall_runner.alias)) return false;
+    if (!contains_motion_set(actor, &source, 1)) return false;
+    unsigned slot = private_motion_slot(actor, source);
+    /* Blend the grip into the wall entry and the running stride into a turn. */
+    unsigned blend = source >= 416 && source <= 424 ? (source <= 417 ? 6 : 8) : 0;
+#ifndef RISE_LS_ITEMS
+    if ((wall_runner.source == 416 || wall_runner.source == 417) &&
+        source >= 408 && source <= 414 && !(source & 1))
+        blend = 6;
+    if ((wall_runner.source == 421 && source == 411) ||
+        (wall_runner.source == 422 && source == 409))
+        blend = 6;
+#endif
+    if (!play_blade_motion_blended(actor, slot, 0.f, 1.f, blend)) return false;
+    wall_runner.alias = slot;
     wall_runner.previous = 0.f;
     wall_runner.source = source;
+#ifndef RISE_LS_ITEMS
+    wall_pose_actor = actor;
+#endif
     return true;
 }
 
@@ -78,7 +114,6 @@ static bool wall_travel(Word actor, float frame)
     return true;
 }
 
-enum { WALL_KICK_UP = 425, WALL_KICK_LEFT, WALL_KICK_RIGHT, WALL_KICK_RIGHT_FALL = 429 };
 static struct {
     uint16_t outward;
     uint8_t area;
@@ -134,7 +169,7 @@ static void update_wall_kick(Word actor, float frame, float step, unsigned press
         }
         bool neutral = FIELD(uint16_t, actor, STICK_MAGNITUDE) < FIELD_STICK_MIN;
         /* 395/2278 rebind the ended MOT34 with NotResetWhenSameID; 2279 starts MOT56. */
-        if (!dash_stage(actor, DASH_WALL_KICK, neutral ? WIRE_HANG_RELEASE : WALL_KICK_RIGHT_FALL)) {
+        if (!dash_stage_blended(actor, DASH_WALL_KICK, neutral ? WIRE_HANG_RELEASE : WALL_KICK_RIGHT_FALL, 8)) {
             abort_wall_kick(actor);
             return;
         }
@@ -156,7 +191,7 @@ static void update_wall_kick(Word actor, float frame, float step, unsigned press
         if (frame >= wall_run_clips[slot - 406].end)
             next = slot == WALL_KICK_LEFT ? WIREFALL_LOOP_SLOT : WALL_KICK_RIGHT_FALL;
     } else if (slot == WIRE_HANG_RELEASE && frame >= 153.f) next = WIRE_HANG_FALL;
-    if (next && !dash_stage(actor, DASH_WALL_KICK, next)) abort_wall_kick(actor);
+    if (next && !dash_stage_blended(actor, DASH_WALL_KICK, next, 8)) abort_wall_kick(actor);
 }
 
 static void leave_wall(Word actor)
@@ -179,7 +214,11 @@ static void leave_wall(Word actor)
     wall_kick.outward = facing + 32768u;
     wall_kick.area = FIELD(uint8_t, actor, ROLL_AREA);
     wall_kick.left_surface = false;
-    if (!dash_stage(actor, DASH_WALL_KICK, slot)) {
+    unsigned blend = 8;
+#ifndef RISE_LS_ITEMS
+    if (!wall_kick.straight) blend = WIRE_AIR_TURN_BLEND;
+#endif
+    if (!dash_stage_blended(actor, DASH_WALL_KICK, slot, blend)) {
         abort_wall_kick(actor);
         return;
     }
@@ -187,8 +226,13 @@ static void leave_wall(Word actor)
         apply_root_turn(actor, find_root_turn(WALL_KICK_UP), wall_kick.outward, 0.f);
         hopper_impulse(actor, 0.f, 0.f, 0.f);
     } else {
-        face_heading(actor, facing + (left ? 24576u : 40960u));
+        uint16_t heading = facing + (left ? 24576u : 40960u);
+#ifdef RISE_LS_ITEMS
+        face_heading(actor, heading);
         hopper_impulse(actor, neutral ? 6.f : 10.f, neutral ? 2.f : 8.f, neutral ? -.4f : -.44f);
+#else
+        start_wire_air_turn(actor, heading, neutral ? 6.f : 10.f, neutral ? 2.f : 8.f, neutral ? -.4f : -.44f);
+#endif
     }
 }
 
@@ -265,6 +309,13 @@ static Word wall_climb(Word actor, Word weapon, Word moving, Word d)
 
 static void update_wall_entry(Word actor)
 {
+#ifndef RISE_LS_ITEMS
+    if (wall_pose_actor && (actor != wall_pose_actor ||
+            FIELD(uint8_t, actor, ROLL_AREA) != wall_runner.area ||
+            (wall_runner.actor != actor &&
+            FIELD(uint16_t, actor, MAIN_MOTION) != 0x500 + wall_runner.alias)))
+        wall_pose_actor = 0;
+#endif
     if (dash_bound(actor) && wiredash.phase == DASH_WALL_KICK) {
         if (!climbable_contact(actor)) wall_kick.left_surface = true;
         if (!wall_kick_commands_open(actor) || !wall_kick.left_surface) return;

@@ -21,7 +21,9 @@ static const struct AirDashMotion airdash_motions[] = {
 static Word airdash_actor, airdash_combo_actor;
 static enum AirDashPhase airdash_phase;
 static unsigned airdash_art, airdash_commands;
+static struct CommandChord airdash_chord;
 static uint16_t airdash_hit_id, airdash_entry_heading, airdash_roll_heading;
+static uint16_t airdash_rush_heading, airdash_discharge_heading, airdash_morph_heading;
 static bool airdash_entry_sword, airdash_hit_live, airdash_hit_started, airdash_lifted;
 static uint8_t airdash_ground_mode, airdash_ground_jump;
 static float airdash_ground_gravity, airdash_peak;
@@ -55,6 +57,11 @@ static bool airdash_bound(Word actor)
 {
     return actor && actor == airdash_actor && is_action(actor, 16, LIMIT_BREAK_ACTION) &&
         FIELD(uint16_t, actor, MAIN_MOTION) == 0x500 + airdash_motions[airdash_phase].slot;
+}
+
+static bool airdash_uses_landing_mount(Word actor)
+{
+    return airdash_bound(actor) && airdash_phase >= AIRDASH_LAND;
 }
 
 static bool airdash_in_flight(Word actor)
@@ -138,6 +145,9 @@ static Word airdash_damage(Word actor, Word b, Word c, Word d)
 static Word airdash_hp(Word actor, Word delta, Word c, Word d)
 {
     int32_t change = (int32_t)delta;
+#ifdef RISE_LS_ITEMS
+    remember_medicine_delta(actor, change);
+#endif
     if (actor && actor == reduced_damage_owner && change < -1)
         delta = (Word)(change / 2);
     return original_airdash_hp(actor, delta, c, d);
@@ -171,9 +181,17 @@ static Word airdash_shell(Word manager, Word setup, Word c, Word d)
     bool burst = owner && area_phial && FIELD(Word, setup, 0xc) == owner;
     Word attached_owner = attached_phial ? FIELD(Word, setup, 0xc) : 0;
     Word shell = original_airdash_shell(manager, setup, c, d);
+#if defined(RISE_CB_TRACE_FEEDBACK) && !defined(RISE_LS_ITEMS)
+    if (shell && (attached_phial || area_phial) && axe_phial_spawning_actor &&
+            FIELD(Word, setup, 0xc) == axe_phial_spawning_actor) {
+        const float *at = (const float *)(uintptr_t)(shell + 0x40);
+        forge_log(1, "[rise-cb] Axe discharge native phial %u at %.1f %.1f %.1f",
+            FIELD(Word, setup, 4), (double)at[0], (double)at[1], (double)at[2]);
+    }
+#endif
     if (attached_phial && shell) bind_aed_hit(shell, attached_owner);
     if (shell && (attached_phial || area_phial))
-        bind_phial_rumble(shell, attached_owner, burst ? positioned_phial_profile : PHIAL_NATIVE);
+        bind_phial_feedback(shell, attached_owner, burst ? positioned_phial_profile : PHIAL_NATIVE);
     struct PhialHit *area = area_phial && shell ?
         bind_area_phial(shell, burst ? positioned_phial_profile : PHIAL_NATIVE, burst && positioned_phial_red) : 0;
     if (burst && shell) {
@@ -191,9 +209,32 @@ static Word airdash_shell(Word manager, Word setup, Word c, Word d)
             FIELD(float, shell, 0x40 + i * 4) = position[i];
             FIELD(float, shell, 0x1000 + i * 4) = position[i];
         }
-        if (area && positioned_phial_profile >= PHIAL_SAED_IMPACT &&
-            positioned_phial_profile <= PHIAL_SAED_COUNTER_ELEMENT)
-            area->has_saed_light = show_saed_phial(owner, position, positioned_phial_profile);
+        if (area && positioned_phial_profile >= PHIAL_SAED_IMPACT && positioned_phial_profile <= PHIAL_AIRDASH_ELEMENT)
+            area->has_phial_visual = show_phial_visual(owner, position, positioned_phial_profile);
+        if (positioned_phial_profile == PHIAL_HIGH_PRESSURE) {
+            show_phial_visual(owner, position, positioned_phial_profile);
+#ifndef RISE_LS_ITEMS
+            struct PhialFeedback *feedback = find_phial_feedback(shell);
+            if (feedback) feedback->has_source_sound = play_source_attached_phial(owner, shell, true);
+#endif
+        }
+        if (area && (positioned_phial_profile == PHIAL_SAED_IMPACT ||
+                 positioned_phial_profile == PHIAL_SAED_ELEMENT ||
+                 positioned_phial_profile == PHIAL_SAED_COUNTER_IMPACT ||
+                 positioned_phial_profile == PHIAL_SAED_COUNTER_ELEMENT ||
+                 positioned_phial_profile == PHIAL_SAED_SLAM ||
+                 positioned_phial_profile == PHIAL_SAED_COUNTER_SLAM))
+            area->has_source_sound = play_source_impact_phial(owner, shell, position);
+        if (area && (positioned_phial_profile == PHIAL_AIRDASH_IMPACT ||
+                     positioned_phial_profile == PHIAL_AIRDASH_ELEMENT))
+            area->has_source_sound = play_source_impact_phial(owner, shell, position);
+#ifndef RISE_LS_ITEMS
+        if (area && (positioned_phial_profile == PHIAL_PIN_IMPACT ||
+                     positioned_phial_profile == PHIAL_PIN_ELEMENT ||
+                     positioned_phial_profile == PHIAL_GUARD_IMPACT ||
+                     positioned_phial_profile == PHIAL_GUARD_ELEMENT))
+            area->has_source_sound = play_source_attached_phial(owner, shell, true);
+#endif
         forge_log(1, "[rise-cb] %s phial %08x at %.1f %.1f %.1f",
             labels[positioned_phial_profile], shell,
             (double)position[0], (double)position[1], (double)position[2]);
@@ -276,6 +317,14 @@ static bool stage_airdash(Word actor, enum AirDashPhase phase)
     if (phase == AIRDASH_START || phase == AIRDASH_COMBO_START) {
         unsigned previous = current_blade_slot(actor);
         if (previous == 293 || previous == 294) blend = 10;
+    } else if (phase == AIRDASH_SWING || phase == AIRDASH_MISS || phase == AIRDASH_BURST) {
+        /* Finish the pose blend by the next attack's first possible hit. */
+        blend = 3;
+    } else if (phase >= AIRDASH_LAND && phase <= AIRDASH_LAND_RUN) {
+        /* Match Axe Hopper's floor contact blend without shifting this phase's input clock. */
+        blend = 6;
+    } else if (phase == AIRDASH_LAND_STOP) {
+        blend = 5;
     }
     if (!play_blade_motion_blended(actor, airdash_motions[phase].slot, 0.f, 1.f, blend)) return false;
     airdash_phase = phase;
@@ -306,6 +355,7 @@ static bool airdash_land(Word actor, bool burst)
     for (unsigned i = 0; i < 3; ++i) FIELD(float, actor, VELOCITY + i * 4) = 0.f;
     FIELD(float, actor, GRAVITY) = airdash_ground_gravity;
     airdash_commands = 0;
+    airdash_chord = (struct CommandChord){0};
     airdash_art = NO_ART_SLOT;
     return stage_airdash(actor, burst ? AIRDASH_LAND : !hard ? AIRDASH_LAND_SMALL :
         move ? AIRDASH_LAND_RUN : AIRDASH_LAND_BIG);
@@ -319,27 +369,48 @@ static void airdash_ground_commands(Word actor, const struct AirDashMotion *moti
     /* Node 4645 (MOT 182) allows Swap and the ZL+A group. The ordinary
      * landing states also allow the ZL+X group. */
     if (airdash_phase != AIRDASH_LAND || art != 0) airdash_art = art;
-    if (weapon_commands_suppressed(actor)) return;
+    if (weapon_commands_suppressed(actor)) {
+        airdash_chord = (struct CommandChord){0};
+        return;
+    }
     unsigned pressed = FIELD(uint16_t, actor, HUNTER_PRESSED);
     unsigned held = FIELD(uint16_t, actor, HUNTER_HELD);
     unsigned combo = BUTTON_X | BUTTON_A;
     bool direction = FIELD(uint16_t, actor, STICK_MAGNITUDE) >= 50;
-    int turn = (int16_t)(input_heading(actor) - FIELD(uint16_t, actor, HEADING));
+    uint16_t heading = input_heading(actor);
+    int turn = (int16_t)(heading - FIELD(uint16_t, actor, HEADING));
     bool forward = direction && turn > -8192 && turn < 8192;
-    if ((pressed & combo) && (held & combo) == combo) airdash_commands |= 1u << AIRDASH_RELEASE;
-    else if (pressed & BUTTON_X) airdash_commands |= 1u << (forward ? AIRDASH_RUSH : AIRDASH_UP);
-    else if (pressed & BUTTON_A) airdash_commands |= 1u << (forward ? AIRDASH_ADVANCING_ED : AIRDASH_ED);
-    if (weapon_pressed(actor)) airdash_commands |= 1u << AIRDASH_MORPH;
+    unsigned fresh = pressed & held & combo;
+    unsigned recent = recent_chord_press(actor, &airdash_chord, held);
+    if (fresh && (held & (fresh | recent)) == combo) {
+        airdash_commands |= 1u << AIRDASH_RELEASE;
+        airdash_chord = (struct CommandChord){0};
+    } else {
+        if (pressed & BUTTON_X) {
+            airdash_commands |= 1u << (forward ? AIRDASH_RUSH : AIRDASH_UP);
+            if (forward) airdash_rush_heading = heading;
+        } else if (pressed & BUTTON_A) {
+            airdash_commands |= 1u << (forward ? AIRDASH_ADVANCING_ED : AIRDASH_ED);
+            if (forward) airdash_discharge_heading = heading;
+        }
+        remember_chord_press(&airdash_chord, fresh);
+    }
+    if (weapon_pressed(actor)) {
+        airdash_commands |= 1u << AIRDASH_MORPH;
+        airdash_morph_heading = direction ? heading : FIELD(uint16_t, actor, HEADING);
+    }
     if (pressed & BUTTON_B) {
         airdash_commands |= 1u << AIRDASH_ROLL;
         airdash_roll_heading = input_heading(actor);
     }
 }
 
-static bool airdash_ground_follow(Word actor)
+static bool airdash_ground_follow(Word actor, const struct AirDashMotion *motion, float frame)
 {
     struct HunterArtAction art = {0};
     unsigned commands = airdash_commands;
+    unsigned single = (1u << AIRDASH_RUSH) | (1u << AIRDASH_ADVANCING_ED) |
+        (1u << AIRDASH_UP) | (1u << AIRDASH_ED);
     airdash_actor = 0;
     /* Ordinary landings check weapon morph before release. MOT 182 checks it after the directional attacks. */
     if (prepare_hunter_art(actor, &airdash_art, &art)) {
@@ -348,16 +419,30 @@ static bool airdash_ground_follow(Word actor)
         request_action(actor, 16, MORPH_TO_SWORD);
     } else if (commands & (1u << AIRDASH_RELEASE)) {
         if (!start_ground_release(actor, RELEASE_AXE_CUE)) request_action(actor, 16, GROUND_RELEASE_ACTION);
+    } else if ((commands & single) && waiting_for_chord(actor, &airdash_chord) &&
+               frame + FIELD(float, actor, 0x1c) < motion->length) {
+        airdash_actor = actor;
     } else if (commands & (1u << AIRDASH_RUSH)) {
-        next_axe(actor, AXE_RUSH);
+        next_axe_turning(actor, AXE_RUSH, airdash_rush_heading);
     } else if (commands & (1u << AIRDASH_ADVANCING_ED)) {
-        next_axe(actor, AXE_RUSH_CUE);
+        next_axe_turning(actor, AXE_RUSH_CUE, airdash_discharge_heading);
     } else if (commands & (1u << AIRDASH_MORPH)) {
+        unsigned slot = initial_morph_slot(actor, true);
+        uint16_t heading = FIELD(uint16_t, actor, HEADING);
+        int turn = (int16_t)(airdash_morph_heading - heading);
+        /* MOT 182's morph entry can turn up to 30 degrees. */
+        enum { MORPH_TURN_LIMIT = 65536 / 12 };
+        if (turn > MORPH_TURN_LIMIT) turn = MORPH_TURN_LIMIT;
+        if (turn < -MORPH_TURN_LIMIT) turn = -MORPH_TURN_LIMIT;
         request_action(actor, 16, MORPH_TO_SWORD);
-    } else if (commands & (1u << AIRDASH_UP)) {
-        next_axe(actor, AXE_UP);
-    } else if (commands & (1u << AIRDASH_ED)) {
-        next_axe(actor, AXE_ELEMENT_ONE);
+        if (is_action(actor, 16, MORPH_TO_SWORD) &&
+            bind_morph(actor, MORPH_TO_SWORD, slot, BLADE_ENTRY_TURN_FRAMES)) {
+            face_heading(actor, heading);
+            morph_entry_turn = (struct BladeEntryTurn){heading, (int16_t)turn};
+        }
+    } else if (commands & ((1u << AIRDASH_UP) | (1u << AIRDASH_ED))) {
+        enum AxeMove move = commands & (1u << AIRDASH_UP) ? AXE_UP : AXE_ELEMENT_ONE;
+        next_axe_at_blended(actor, move, 0.f, airdash_phase == AIRDASH_LAND ? 10 : 0);
     } else if ((commands & (1u << AIRDASH_ROLL)) && FIELD(float, actor, ROLL_STAMINA) >= 150.f) {
         request_rise_roll(actor, airdash_roll_heading);
     } else {
@@ -486,7 +571,7 @@ static bool update_airdash(Word actor)
         break;
     default:
         airdash_ground_commands(actor, motion, frame);
-        if (frame >= motion->follow && airdash_ground_follow(actor)) return true;
+        if (frame >= motion->follow && airdash_ground_follow(actor, motion, frame)) return true;
         if (frame < motion->length) return true;
         if (airdash_phase == AIRDASH_LAND_SMALL || airdash_phase == AIRDASH_LAND_BIG ||
             airdash_phase == AIRDASH_LAND_RUN) {

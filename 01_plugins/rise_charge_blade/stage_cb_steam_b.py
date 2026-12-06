@@ -44,7 +44,7 @@ def sound_voices(bank):
     return voices
 
 
-def pressure_mix(catalog, bank, table, new_wave):
+def pressure_mix(catalog, bank, table, new_wave, pressure_request=STEAM_B_REQUEST):
     """Check the two affected dry mixes across their authored sound variants."""
     rows = request_rows(table)
     voices = sound_voices(bank)
@@ -58,7 +58,7 @@ def pressure_mix(catalog, bank, table, new_wave):
         beat = slot, frame, int(key) if key.isdigit() else None
         if beat in VENT_BEATS:
             pressure_seen.add(beat)
-            first, count = STEAM_B_REQUEST, 1
+            first, count = pressure_request, 1
         else:
             first, count = sound_range(slot, int(event)) if event != "-" else (0, 0)
         if not count:
@@ -68,7 +68,7 @@ def pressure_mix(catalog, bank, table, new_wave):
             offset = rows[ident]
             path, params = voices[table[offset + 2]]
             dry, = struct.unpack_from("<f", table, offset + 36)
-            wave = new_wave if ident == STEAM_B_REQUEST else catalog[path][1]
+            wave = new_wave if ident == pressure_request else catalog[path][1]
             signals[ident] = samples(wave) * (gain * params[5] / 127 * linear(dry))
     if pressure_seen != VENT_BEATS:
         raise ValueError("Expected both scoped discharge/timeout steam cues")
@@ -76,7 +76,7 @@ def pressure_mix(catalog, bank, table, new_wave):
         maximum, _ = composite_peak(signals, {slot: cues})
         if maximum > -.5:
             raise ValueError(f"Steam B exceeds the dry mix ceiling at slot {slot}: {maximum:.2f} dBFS")
-        print(f"Steam B nominal dry overlap, slot {slot}: {maximum:.2f} dBFS peak")
+        print(f"Pressure request {pressure_request} nominal dry overlap, slot {slot}: {maximum:.2f} dBFS peak")
 
 
 def add_steam_b_request(raw):

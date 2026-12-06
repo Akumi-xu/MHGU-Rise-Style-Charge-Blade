@@ -2,8 +2,20 @@
 static Word wire_archive, wire_manager, wire_handle, wire_resource, wire_hang_resource;
 static Word wire_glow_resource, wire_hang_glow_resource;
 static Word wire_arrive_resource, wire_motes_resource;
-static Word ready_flash_resource, ready_light_resource;
+static Word ready_flash_resource, ready_light_resource, cpp_charge_ring_resource;
 static Word scroll_glow_resource[3];
+enum {
+#define SOURCE_BODY_LAYER(id, path, uid, delay, life) BODY_SRC_##id,
+#include "source_body_fx.h"
+#undef SOURCE_BODY_LAYER
+    SOURCE_BODY_COUNT
+};
+static const struct { const char *path; uint16_t uid; uint8_t delay, life; } source_body_fx[] = {
+#define SOURCE_BODY_LAYER(id, path, uid, delay, life) {path, uid, delay, life},
+#include "source_body_fx.h"
+#undef SOURCE_BODY_LAYER
+};
+static Word source_body_resources[SOURCE_BODY_COUNT];
 static Word scroll_flash_resource[2];
 static Word scroll_arc_resource[2], steam_resource[2];
 static Word pin_mark_resource[2];
@@ -13,6 +25,32 @@ enum { PIN_IMPACT_UID = 0x3e62, PIN_ELEMENT_UID = 0x3e63 };
 static bool wire_failed;
 static void (*native_wirebug_draw)(Word, Word, Word, Word);
 static void (*native_wirebug_glow_draw)(Word, Word, Word, Word);
+#ifdef RISE_CB_TRACE_FEEDBACK
+static Call native_textured_scene_sampler, native_untextured_scene_sampler;
+static bool traced_textured_water, traced_untextured_water;
+
+static Word trace_textured_scene_sampler(Word queue, Word context, Word packet, Word args)
+{
+    Word result = native_textured_scene_sampler(queue, context, packet, args);
+    if (!traced_textured_water && (FIELD(Word, packet, 4) & 0x200001u) == 0x200001u) {
+        traced_textured_water = true;
+        forge_log(1, "[rise-cb] textured distortion program %u texture slot %u",
+            FIELD(Word, context, 0x4110) & 0xfff, FIELD(uint16_t, packet, 2) & 0x3ff);
+    }
+    return result;
+}
+
+static Word trace_untextured_scene_sampler(Word queue, Word context, Word packet, Word mode)
+{
+    Word result = native_untextured_scene_sampler(queue, context, packet, mode);
+    if (!traced_untextured_water && mode == 12) {
+        traced_untextured_water = true;
+        forge_log(1, "[rise-cb] secondary distortion program %u texture slot %u",
+            FIELD(Word, context, 0x4110) & 0xfff, FIELD(uint16_t, packet, 2) & 0x3ff);
+    }
+    return result;
+}
+#endif
 
 static bool wire_path_matches(Word object, const char *path)
 {
@@ -27,17 +65,13 @@ static bool wire_path_matches(Word object, const char *path)
 
 static Word saw_rim_resource, red_shield_resource, red_sword_resource, saed_impact_resource;
 static Word shield_spark_resource;
-static Word shield_phial_resource[6];
-static const char *const shield_phial_paths[] = {
-    "effect/rise_cb/shield_phial_0", "effect/rise_cb/shield_phial_1", "effect/rise_cb/shield_phial_2",
-    "effect/rise_cb/shield_phial_3", "effect/rise_cb/shield_phial_4", "effect/rise_cb/shield_phial_5",
-};
+#include "shield_phial_fx.h"
+static Word shield_phial_resource[SHIELD_PHIAL_EFFECTS];
 enum { SAW_RIM_UID = 0x3e70, RED_SHIELD_UID, SAED_IMPACT_UID, SAED_ELEMENT_UID };
 enum { SWAP_RED_UID = 0x3e79, SWAP_BLUE_UID, REDIRECTION_GLOW_UID, SWAP_FLASH_UID, REDIRECTION_FLASH_UID };
 enum { SWAP_ARC_UID = 0x3e7e, SWAP_WAKE_UID, STEAM_PLUME_UID = 0x3e89, STEAM_CORE_UID };
-enum { RED_SWORD_UID = 0x3e80 };
+enum { RED_SWORD_UID = 0x3e80, CPP_CHARGE_RING_UID = 0x3e8b };
 enum { SHIELD_SPARK_UID = 0x3e82 };
-enum { SHIELD_PHIAL_UID = 0x3e83 };
 
 static bool load_wire_fx(void)
 {
@@ -86,6 +120,9 @@ static bool load_wire_fx(void)
         if (wire_path_matches(object, "effect/rise_cb/wirebug_motes")) wire_motes_resource = object;
         if (wire_path_matches(object, "effect/rise_cb/ready_flash")) ready_flash_resource = object;
         if (wire_path_matches(object, "effect/rise_cb/ready_light")) ready_light_resource = object;
+        if (wire_path_matches(object, "effect/rise_cb/cpp_charge_ring")) cpp_charge_ring_resource = object;
+        for (unsigned layer = 0; layer < SOURCE_BODY_COUNT; ++layer)
+            if (wire_path_matches(object, source_body_fx[layer].path)) source_body_resources[layer] = object;
         if (wire_path_matches(object, "effect/rise_cb/swap_red")) scroll_glow_resource[0] = object;
         if (wire_path_matches(object, "effect/rise_cb/swap_blue")) scroll_glow_resource[1] = object;
         if (wire_path_matches(object, "effect/rise_cb/redirection")) scroll_glow_resource[2] = object;
@@ -99,8 +136,8 @@ static bool load_wire_fx(void)
         if (wire_path_matches(object, "effect/rise_cb/red_shield")) red_shield_resource = object;
         if (wire_path_matches(object, "effect/rise_cb/red_sword")) red_sword_resource = object;
         if (wire_path_matches(object, "effect/rise_cb/shield_spark")) shield_spark_resource = object;
-        for (unsigned element = 0; element < 6; ++element)
-            if (wire_path_matches(object, shield_phial_paths[element])) shield_phial_resource[element] = object;
+        for (unsigned variant = 0; variant < SHIELD_PHIAL_EFFECTS; ++variant)
+            if (wire_path_matches(object, shield_phial_fx[variant].path)) shield_phial_resource[variant] = object;
         if (wire_path_matches(object, "effect/rise_cb/saed_impact")) saed_impact_resource = object;
         if (wire_path_matches(object, "effect/rise_cb/pin_impact")) pin_mark_resource[0] = object;
         if (wire_path_matches(object, "effect/rise_cb/pin_element")) pin_mark_resource[1] = object;
@@ -236,6 +273,10 @@ static void draw_wirebug_glow(Word generator, Word render, Word pass, Word outpu
     if (resource && (resource == pin_mark_resource[0] || resource == pin_mark_resource[1])) {
         if (!pin_mark_position(effect, resource, mark)) return;
         point = mark;
+    } else if (resource && (resource == source_body_resources[BODY_SRC_AED_PHIAL_BUILDUP] ||
+                           resource == source_body_resources[BODY_SRC_AED_ELEMENT_BUILDUP])) {
+        if (!attached_phial_buildup_position(effect, resource, mark)) return;
+        point = mark;
     } else if (resource && body_feedback_position(effect, resource, mark)) {
         point = mark;
     } else if (resource && is_equipment_light(resource)) {
@@ -328,11 +369,22 @@ static void update_wire_fx(Word actor)
     update_travel_wire(actor);
     update_wirebug_glow(actor);
     update_charge_glows(actor);
+    update_attached_phial_buildup(actor);
+    update_phial_visuals(actor);
     update_body_feedback(actor);
 }
 
 static void install_wire_fx(void)
 {
+#ifdef RISE_CB_TRACE_FEEDBACK
+    unsigned textured = 0xbb2b0c, secondary = 0xbb4dd8;
+    if (morph_weapon_entry(textured, 0xe92d4ff0u, 0xe5927004u))
+        forge_hook_create((void *)(uintptr_t)(base + textured), (void *)trace_textured_scene_sampler,
+            (void **)&native_textured_scene_sampler);
+    if (morph_weapon_entry(secondary, 0xe92d4ff0u, 0xe28db01cu))
+        forge_hook_create((void *)(uintptr_t)(base + secondary), (void *)trace_untextured_scene_sampler,
+            (void **)&native_untextured_scene_sampler);
+#endif
     unsigned address = 0xa956d8;
     if (FIELD(Word, base, address) == 0xe5d03046 && FIELD(Word, base, address + 4) == 0xe353001e)
         forge_hook_create((void *)(uintptr_t)(base + address), (void *)draw_wirebug, (void **)&native_wirebug_draw);

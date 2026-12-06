@@ -20,7 +20,7 @@ static PhialMoveParam original_phial_time;
 static Call original_attached_activate;
 static Call original_phial_activate, original_shell_effect;
 static Call original_native_guard_phial;
-struct PhialHit { Word shell, setup; unsigned row; bool red, has_saed_light; };
+struct PhialHit { Word shell, setup; unsigned row; bool red, has_phial_visual, has_source_sound; };
 static struct PhialHit aed_hits[4];
 /* Up to two consecutive eight-frame Pin pulses can overlap each other. */
 static struct PhialHit area_hits[2 * PIN_STACK_SLOTS + 10];
@@ -28,6 +28,8 @@ static Word aed_spawning_actor;
 static bool aed_counter;
 static unsigned next_aed_hit;
 static unsigned next_area_hit;
+static void start_attached_phial_buildup(Word actor, Word shell);
+static void stop_attached_phial_buildup(Word shell);
 
 #include "phial_rumble.inc"
 
@@ -57,6 +59,7 @@ static const struct PhialHit *find_aed_hit(Word shell)
 
 static void bind_aed_hit(Word shell, Word owner)
 {
+    stop_attached_phial_buildup(shell);
     for (unsigned i = 0; i < sizeof(aed_hits) / sizeof(*aed_hits); ++i) {
         if (aed_hits[i].shell == shell) aed_hits[i].shell = 0;
     }
@@ -89,9 +92,11 @@ static void bind_aed_hit(Word shell, Word owner)
     } else {
         FIELD(Word, shell, ATTACHED_SHIELD_SCALE) = 0;
     }
+    stop_attached_phial_buildup(aed_hits[next_aed_hit].shell);
     aed_hits[next_aed_hit] = (struct PhialHit){.shell = shell, .setup = setup, .row = row, .red = red};
     next_aed_hit = (next_aed_hit + 1) % (sizeof(aed_hits) / sizeof(*aed_hits));
     forge_log(1, "[rise-cb] AED phial %08x row %u", shell, row);
+    start_attached_phial_buildup(owner, shell);
 }
 
 static unsigned impact_attack_for_contact(Word shell, Word owner)
@@ -128,10 +133,26 @@ static void apply_aed_hit(Word shell, const struct PhialHit *aed)
 
 static Word attached_phial_activate(Word shell, Word b, Word c, Word d)
 {
+    stop_attached_phial_buildup(shell);
+#ifndef RISE_LS_ITEMS
+    struct PhialFeedback *feedback = find_phial_feedback(shell);
+    if (feedback && feedback->attached_audio) {
+        Word owner = call(0x4a1b6c, shell, 0, 0, 0);
+        feedback->has_source_sound = owner && combat_active(owner) &&
+            play_source_attached_phial(owner, shell, true);
+    }
+#endif
     Word result = original_attached_activate(shell, b, c, d);
-    play_phial_rumble(shell, false);
+    play_phial_feedback(shell, false);
     const struct PhialHit *aed = find_aed_hit(shell);
-    if (aed) apply_aed_hit(shell, aed);
+    if (aed) {
+        apply_aed_hit(shell, aed);
+        Word owner = call(0x4a1b6c, shell, 0, 0, 0);
+        if (owner && combat_active(owner)) {
+            const float *position = (const float *)(uintptr_t)(shell + 0x40);
+            show_phial_visual(owner, position, aed->row >= AED_ELEMENT_ROW ? PHIAL_AED_ELEMENT : PHIAL_AED_IMPACT);
+        }
+    }
     return result;
 }
 
@@ -201,13 +222,20 @@ static struct PhialHit *bind_area_phial(Word shell, enum PhialProfile profile, b
 static Word shell_effect(Word shell, Word effect, Word descriptor, Word d)
 {
     const struct PhialHit *hit = descriptor ? find_area_hit(shell) : 0;
-    if (hit && hit->has_saed_light &&
-        (hit->row == SAED_ELEMENT_ROW || hit->row == SAED_COUNTER_ELEMENT_ROW)) {
+    bool axe = descriptor && has_axe_phial_visual(shell);
+    bool area = hit && hit->has_phial_visual &&
+        (hit->row == SAED_IMPACT_ROW || hit->row == SAED_COUNTER_IMPACT_ROW ||
+         hit->row == SAED_ELEMENT_ROW || hit->row == SAED_COUNTER_ELEMENT_ROW ||
+         hit->row == AIRDASH_ELEMENT_ROW || (hit->row >= GUARD_IMPACT_ROW && hit->row <= PIN_ELEMENT_ROW));
+    if (axe || area) {
         /* The shared native blast also owns its tied sound. Keep it as a
-           smaller ground flare so it does not cover the elemental column. */
+           smaller ground flare so it does not cover the source burst. */
         for (unsigned axis = 0; axis < 3; ++axis) FIELD(float, descriptor, 64 + 4 * axis) *= .42f;
 #ifdef RISE_CB_TRACE_FEEDBACK
-        forge_log(1, "[rise-cb] SAED element base flare reduced for %08x", shell);
+        const char *profile = axe ? "Axe discharge" : hit->row == AIRDASH_ELEMENT_ROW ? "Air Dash" :
+            hit->row == PIN_IMPACT_ROW || hit->row == PIN_ELEMENT_ROW ? "Firing Pin" :
+            hit->row == GUARD_IMPACT_ROW || hit->row == GUARD_ELEMENT_ROW ? "Guard" : "SAED";
+        forge_log(1, "[rise-cb] %s base flare reduced for %08x", profile, shell);
 #endif
     }
     return original_shell_effect(shell, effect, descriptor, d);
@@ -251,7 +279,7 @@ static void apply_saed_slam(Word shell, const struct PhialHit *hit)
 
 static Word phial_activate(Word shell, Word b, Word c, Word d)
 {
-    play_phial_rumble(shell, true);
+    play_phial_feedback(shell, true);
     const struct PhialHit *hit = find_area_hit(shell);
     unsigned row = hit ? hit->row : 0;
     if (row == SAED_SLAM_ROW || row == SAED_COUNTER_SLAM_ROW) {

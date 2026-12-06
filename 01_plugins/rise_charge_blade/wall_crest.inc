@@ -8,6 +8,12 @@ static bool wall_crest_active(Word actor)
         FIELD(uint8_t, actor, ROLL_AREA) == wall_runner.area && combat_active(actor);
 }
 
+static float wall_crest_frame(Word actor, unsigned motion)
+{
+    /* Stock co_0/73 supplies F0–28 before native MOT71 continues. */
+    return FIELD(float, actor, FIELD_DRAW_FRAME) + (motion == 71 ? 29.f : 0.f);
+}
+
 static Word evaluate_wall_crest_pose(Call native, Word actor, Word b, Word c, Word d)
 {
     unsigned motion = FIELD(uint16_t, actor, MAIN_MOTION);
@@ -26,7 +32,7 @@ static Word evaluate_wall_crest_pose(Call native, Word actor, Word b, Word c, Wo
     if (!table) return native(actor, b, c, d);
     /* Stock co_0/73 ends at F28. If GU allows an early walk out of 71
      * the pose ends with the action, including when interrupted. */
-    float frame = FIELD(float, actor, FIELD_DRAW_FRAME) + (motion == 71 ? 29.f : 0.f);
+    float frame = wall_crest_frame(actor, motion);
     if (!(frame >= 0.f)) return native(actor, b, c, d);
     if (frame > 72.f) frame = 72.f;
     struct FieldSlopeRow pose[FIELD_SLOPE_TRACKS];

@@ -5,7 +5,7 @@ from build_motions import EXTENDED_MOTIONS, MOTIONS, Pak, RISE_PAK
 from rise_hud_inputs import read_dump
 
 
-def build_saw_trails(output):
+def build_saw_trails(output, local_source_feedback=False):
     source = Pak(RISE_PAK)
     try:
         document = MHR_MOTION_FORMAT_CODEC.parse(source.data(87161), label="Charge Axe")
@@ -13,7 +13,7 @@ def build_saw_trails(output):
         source.f.close()
     slots = dict(MOTIONS + EXTENDED_MOTIONS)
     gates = {}
-    ranges = {"50-510": {}, "50-502": {}}
+    ranges = {"50-510": {}, "50-502": {}, "50-503": {}}
     phial_windows = {}
     for clip in document.slots:
         if clip.motion_id not in slots or not clip.payload:
@@ -79,19 +79,21 @@ def build_saw_trails(output):
     if len(sparks) != 2 or sparks[0][1] != sparks[1][1]:
         raise ValueError("Changed saw ribbon pair")
     lines = ["/* Source motion ranges, with exclusive end frames. */",
+             f"enum {{ SOURCE_SWORD_CHARGE_SPARK = {int(local_source_feedback)} }};",
              "struct ShieldFxWindow { unsigned char first, end; };"]
     for name, windows in (("saw_run_windows", gates), ("saw_ribbon_windows", ranges["50-510"]),
-                          ("shield_spark_windows", ranges["50-502"])):
+                          ("shield_spark_windows", ranges["50-502"]),
+                          ("sword_charge_spark_windows", ranges["50-503"])):
         lines.append(f"static const struct ShieldFxWindow {name}[] = {{")
         for motion, (start, end) in sorted(windows.items(), key=lambda item: slots[item[0]]):
             lines.append(f"    [{slots[motion]}] = {{{start}, {end}}}, /* MOT {motion} */")
         lines += ["};", ""]
-    lines.append("static const struct { unsigned short slot; unsigned char first, end, needs_bottle; }"
+    lines.append("static const struct { unsigned short slot; unsigned char first, end, family, needs_bottle; }"
                  " shield_phial_windows[] = {")
     for (slot, start, end, family, bottle), elements in sorted(phial_windows.items()):
         if elements != set(range(6)):
             raise ValueError(f"Incomplete phial filter variants in slot {slot}")
-        lines.append(f"    {{{slot}, {start}, {end}, {int(bottle)}}}, /* 50:{10*family}–{10*family+5} */".replace("–", "-"))
+        lines.append(f"    {{{slot}, {start}, {end}, {family - 1}, {int(bottle)}}}, /* 50:{10*family}-{10*family+5} */")
     lines += ["};", ""]
     output.write_text("\n".join(lines), encoding="ascii")
     return sparks[0][1]

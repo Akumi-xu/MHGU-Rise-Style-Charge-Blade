@@ -82,3 +82,4 @@ static void install_style_ground(void)
     install_rise_running(native_style_ground != 0);
     if (native_style_pose && native_style_pose_secondary) install_field_slope();
 }
+

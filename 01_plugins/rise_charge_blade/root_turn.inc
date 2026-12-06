@@ -1,5 +1,9 @@
 struct RootTurnTrack { uint16_t slot, offset, last; };
+#ifdef RISE_LS_ITEMS
+#include "ls_drawn_root_turn_data.h"
+#else
 #include "root_turn_data.h"
+#endif
 
 static const struct RootTurnTrack *find_root_turn(unsigned slot)
 {

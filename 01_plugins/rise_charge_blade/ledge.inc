@@ -21,10 +21,11 @@ static Call original_ledge;
 static enum LedgePhase ledge_phase;
 static const struct LedgeMotion *ledge_motion;
 static unsigned ledge_slot, ledge_carrier, ledge_area;
-static bool ledge_sword, ledge_big;
+static bool ledge_sword, ledge_big, ledge_moving_landing;
 static float ledge_air_time;
 static enum LedgeFollowOrder ledge_order;
 
+#ifndef RISE_LS_ITEMS
 static bool keep_attack_on_small_drop(Word actor)
 {
     if (!combat_active(actor)) return false;
@@ -45,6 +46,7 @@ static bool keep_attack_on_small_drop(Word actor)
         (double)drop, FIELD(uint16_t, actor, MAIN_MOTION) - 0x500u);
     return true;
 }
+#endif
 
 static bool ledge_bound(Word actor)
 {
@@ -60,7 +62,11 @@ static bool ledge_in_flight(Word actor)
 static bool stage_ledge(Word actor, enum LedgePhase phase, enum LedgeClip clip)
 {
     const struct LedgeMotion *motion = &ledge_motions[ledge_sword][clip];
-    if (!play_private_motion(actor, motion->slot, &ledge_slot)) return false;
+    unsigned slot = private_motion_slot(actor, motion->slot);
+    /* Keep the weapon close to the outgoing walking or rolling pose. */
+    unsigned blend = phase == LEDGE_START ? 8 : 6;
+    if (!play_blade_motion_blended(actor, slot, 0.f, 1.f, blend)) return false;
+    ledge_slot = slot;
     ledge_motion = motion;
     ledge_phase = phase;
     return true;
@@ -111,6 +117,7 @@ static Word ledge_update(Word actor, Word b, Word c, Word d)
             return original_ledge(actor, b, c, d);
         ledge_actor = actor;
         air_commands = 0;
+        air_chord = (struct CommandChord){0};
         air_art = NO_ART_SLOT;
         /* PlayerFsm2AccelSet values in Rise metres, converted to GU units. */
         hopper_impulse(actor, jump ? 10.52f : -10.22f, jump ? 5.f : 4.f, jump ? -.578f : -.227f);
@@ -130,8 +137,14 @@ static Word ledge_update(Word actor, Word b, Word c, Word d)
                 stage_ledge(actor, LEDGE_LOOP, LEDGE_FALL_LOOP)) return 0;
         } else {
             ledge_big = ledge_air_time >= 59.999f;
+            ledge_moving_landing = moving;
             ledge_order = moving ? (ledge_big ? LEDGE_BIG_MOVING : LEDGE_MOVING) :
                 (ledge_big ? LEDGE_STILL : LEDGE_SMALL_STILL);
+            /* Node 559 tests X before A. Node 4106 alone gives directional X priority over X+A. */
+            if (ledge_sword && !ledge_big && !moving && carrier != LEDGE_NATIVE_DROP)
+                ledge_order = LEDGE_SWORD_SMALL_JUMP;
+            if (!ledge_sword && ledge_big && moving && carrier == LEDGE_NATIVE_DROP)
+                ledge_order = LEDGE_AXE_BIG_MOVING_DROP;
             stop_air_motion(actor);
             enum LedgeClip clip = ledge_big ? (moving ? LEDGE_BIG_RUN : LEDGE_BIG) :
                 (moving ? LEDGE_SMALL_RUN : LEDGE_SMALL);
@@ -142,11 +155,32 @@ static Word ledge_update(Word actor, Word b, Word c, Word d)
             }
         }
     } else {
+        /* The moving lands and the small axe land use the run turning speed. */
+        if (ledge_phase == LEDGE_LAND && (ledge_moving_landing || (!ledge_sword && !ledge_big)))
+            steer_silkbind_heading(actor, false);
         enum AirLanding landing = ledge_sword ? LEDGE_SWORD_LAND : LEDGE_AXE_LAND;
-        if (air_ground_follow(actor, frame, ledge_motion->follow, ledge_motion->pre, landing, ledge_order) ||
-            frame < ledge_motion->length) return 0;
-        if (ledge_phase == LEDGE_LAND && !moving &&
-            stage_ledge(actor, LEDGE_STOP, ledge_big ? LEDGE_BIG_SETTLE : LEDGE_SETTLE)) return 0;
+        if (air_ground_follow(actor, frame, ledge_motion->follow, ledge_motion->pre, landing, ledge_order,
+            ledge_motion->length) ||
+            (frame < ledge_motion->length &&
+                !(ledge_phase == LEDGE_STOP && !ledge_big && moving && frame >= 10.f))) return 0;
+        if (ledge_phase == LEDGE_LAND) {
+            if (ledge_moving_landing) {
+                ledge_actor = 0;
+                request_drawn_walk_loop(actor);
+                return 0;
+            }
+            if (stage_ledge(actor, LEDGE_STOP, ledge_big ? LEDGE_BIG_SETTLE : LEDGE_SETTLE)) {
+                if (ledge_sword) {
+                    /* The sword short-jump stop (560) gives load and rush their own windows. */
+                    ledge_order = !ledge_big && carrier != LEDGE_NATIVE_DROP ?
+                        LEDGE_SWORD_JUMP_STOP : LEDGE_MOVING;
+                } else {
+                    /* The axe stop nodes all test advancing discharge before the directional strike. */
+                    ledge_order = LEDGE_SMALL_STILL;
+                }
+                return 0;
+            }
+        }
     }
     ledge_actor = 0;
     request_action(actor, moving ? 2 : 1, 0);

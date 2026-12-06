@@ -5,6 +5,7 @@ import json
 import math
 from pathlib import Path
 import struct
+import subprocess
 import tempfile
 
 import numpy as np
@@ -12,9 +13,33 @@ import numpy as np
 from build_local_rise_audio import EVENTS, GU, RESOURCE, gu_samples, read_entries, unpack_one
 from build_weapon_audio import RISE_SOUND_REQUESTS, SOUNDS, WEAPON, legacy_feedback_timeline
 from import_rise_longsword_audio import limit_wave
-from stage_rise_audio import BANK_TYPE, REQUEST_TYPE, WAVE_TYPE
+from stage_rise_audio import AUDIO_TOOLS, BANK_TYPE, REQUEST_TYPE, WAVE_TYPE
 from stage_world_counter_loudness import RATE, dry_mix, momentary
 from stage_world_iai_streak import entries, repack
+
+
+def native_loop_wave(template, pcm, bounds):
+    start, end = bounds
+    dsp = pcm.with_suffix(".loop.dsp")
+    subprocess.run([str(AUDIO_TOOLS / "VGAudioCli-2.2.1.exe"), "-l", f"{start}-{end}", str(pcm), str(dsp)],
+                   check=True, capture_output=True)
+    encoded = dsp.read_bytes()
+    count, nibbles, rate, loop, kind = struct.unpack_from(">3I2H", encoded)
+    expected = tuple(sample + 2 * (sample // 14 + 1) for sample in bounds)
+    actual = struct.unpack_from(">2I", encoded, 0x10)
+    if (rate, loop, kind) != (48000, 1, 0) or count < end or actual != expected:
+        raise ValueError(f"DSP loop mismatch in {pcm.name}: {count=}, {rate=}, {loop=}, {kind=}, {actual=}, {expected=}")
+    size = (nibbles + 1) // 2
+    waveform = bytearray(template[:0x78])
+    struct.pack_into("<If", waveform, 8, size, count / rate)
+    struct.pack_into("<16h", waveform, 0x18, *struct.unpack_from(">16h", encoded, 0x1c))
+    # The second buffer needs the DSP predictor and sample history at its loop boundary.
+    struct.pack_into("<3h", waveform, 0x58, *struct.unpack_from(">3h", encoded, 0x44))
+    struct.pack_into("<6I", waveform, 0x60, count, rate, 1, start, end, 0)
+    body = encoded[0x60:0x60 + size]
+    if len(body) != size:
+        raise ValueError(f"Incomplete DSP loop in {pcm.name}")
+    return bytes(waveform) + body + bytes(-size % 256), count
 
 
 NATIVE_BANK = r"sound\se\pl\wp\gaxe\com\snd_wp_gaxe_com"

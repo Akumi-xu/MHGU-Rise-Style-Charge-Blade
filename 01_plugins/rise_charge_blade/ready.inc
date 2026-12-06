@@ -1,7 +1,7 @@
 /* Ready Stance uses the native action carrier and Rise shield phases. */
 enum {
-    READY_ART_ACTION = 102, READY_GUARD_SLOT = 78, READY_AXE_START_SLOT = 77,
-    READY_AXE_END_SLOT = 76, READY_SUCCESS_SLOT = 75, READY_ED2_SLOT = 74, READY_ED1_SLOT = 73,
+    READY_ART_ACTION = 102, READY_AXE_START_SLOT = 77,
+    READY_AXE_END_SLOT = 76, READY_ED2_SLOT = 74, READY_ED1_SLOT = 73,
 };
 enum ReadyPhase {
     READY_INIT, READY_AXE_START, READY_SWORD_HOLD, READY_AXE_HOLD, READY_HIT,
@@ -34,6 +34,7 @@ static Word ready_actor;
 static enum ReadyPhase ready_phase;
 static bool ready_started_sword;
 static unsigned ready_buffer;
+static struct CommandChord ready_morph_chord;
 static uint16_t ready_roll_heading, ready_element_heading, ready_rush_heading;
 
 static bool contains_ready_motions(Word actor)
@@ -71,13 +72,18 @@ static bool ready_guard_window(Word actor)
 static bool ready_stage(Word actor, enum ReadyPhase phase)
 {
     float start = phase == READY_AXE_HOLD ? 14.f : phase == READY_SUCCESS_AXE ? 88.f : 0.f;
-    unsigned blend = phase == READY_SUCCESS_AXE ? 10 : 0;
+    /* A hit can cut from the shield lift to the success pose before the arms are in place. */
+    unsigned blend = phase == READY_SUCCESS_AXE ? 10 :
+        phase == READY_AXE_START || phase == READY_SWORD_HOLD || phase == READY_SUCCESS ? 6 : 0;
+    /* Preserve the guard recoil pose when its buffered A starts the discharge bridge. */
+    if ((phase == READY_ED1 || phase == READY_ED2) && ready_phase == READY_SUCCESS) blend = 6;
     if (!play_blade_motion_blended(actor, ready_motions[phase].slot, start, 1.f, blend)) {
         ready_actor = 0;
         return false;
     }
     ready_phase = phase;
     ready_buffer = 0;
+    ready_morph_chord = (struct CommandChord){0};
     return true;
 }
 
@@ -110,7 +116,10 @@ static void buffer_ready(Word actor, const struct ReadyMotion *motion, float fra
 {
     if (ready_before(&motion->swap, frame) && scroll_chord(actor, true))
         ready_buffer |= 1u << READY_SWAP;
-    if (weapon_commands_suppressed(actor)) return;
+    if (weapon_commands_suppressed(actor)) {
+        ready_morph_chord = (struct CommandChord){0};
+        return;
+    }
     unsigned pressed = FIELD(uint16_t, actor, HUNTER_PRESSED);
     unsigned held = FIELD(uint16_t, actor, HUNTER_HELD);
     unsigned weapon = weapon_button();
@@ -131,10 +140,19 @@ static void buffer_ready(Word actor, const struct ReadyMotion *motion, float fra
     if (ready_before(&motion->morph, frame)) {
         if (ready_phase == READY_SUCCESS_SWORD) {
             unsigned chord = weapon | BUTTON_X;
-            if ((held & chord) == chord && (pressed & chord)) ready_buffer |= 1u << READY_MORPH;
+            unsigned fresh = pressed & held & chord;
+            unsigned recent = recent_chord_press(actor, &ready_morph_chord, held);
+            if (fresh && (held & (fresh | recent | weapon)) == chord) {
+                ready_buffer |= 1u << READY_MORPH;
+                ready_morph_chord = (struct CommandChord){0};
+            } else {
+                remember_chord_press(&ready_morph_chord, fresh);
+            }
         } else if (pressed & weapon) {
             ready_buffer |= 1u << READY_MORPH;
         }
+    } else {
+        ready_morph_chord = (struct CommandChord){0};
     }
     if ((held & weapon) && !(held & BUTTON_X) && ready_before(&motion->guard, frame))
         ready_buffer |= 1u << READY_GUARD;
@@ -179,6 +197,8 @@ static bool commit_ready_transition(Word actor, const struct ReadyMotion *motion
         return true;
     }
     if (frame >= motion->guard.start && (ready_buffer & (1u << READY_GUARD))) {
+        if (ready_morph_chord.first == weapon_button() && waiting_for_chord(actor, &ready_morph_chord) &&
+            frame + FIELD(float, actor, 0x1c) < motion->length) return true;
         finish_ready(actor, 32, 0);
         return true;
     }
@@ -209,6 +229,9 @@ static bool commit_ready(Word actor, const struct ReadyMotion *motion, float fra
     if (sword_recovery && commit_ready_transition(actor, motion, frame)) return true;
     unsigned slashes = (1u << READY_RUSH) | (1u << READY_X);
     if (frame >= motion->slash.start && (buffer & slashes)) {
+        if (sword_recovery && ((buffer & (1u << READY_MORPH)) ||
+            (waiting_for_chord(actor, &ready_morph_chord) && frame + FIELD(float, actor, 0x1c) < motion->length)))
+            return true;
         bool rush = (buffer & (1u << READY_RUSH)) != 0;
         if (rush) face_heading(actor, ready_rush_heading);
         set_blade_form(actor, 1);
@@ -270,6 +293,7 @@ static Word update_ready_guard(Word actor, Word b, Word c, Word d)
         /* Both 4622 and 4629 use MOT170. Its playhead continues at F125. */
         ready_phase = READY_SUCCESS_SWORD;
         ready_buffer = 0;
+        ready_morph_chord = (struct CommandChord){0};
         break;
     case READY_ED1:
     case READY_ED2:

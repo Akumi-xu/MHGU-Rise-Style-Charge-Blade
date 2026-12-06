@@ -239,9 +239,9 @@ def focus_feedback(raw, scratch, timeline_rows=None):
     return bytes(result)
 
 
-def append_requests(raw, aliases):
+def append_requests(raw, aliases, resource=RESOURCE):
     catalog = entries(raw)
-    key = RESOURCE.replace("\\", "/"), REQUEST_TYPE
+    key = resource.replace("\\", "/"), REQUEST_TYPE
     flags, table = catalog[key]
     rows = request_rows(table)
     count = len(rows)
@@ -258,7 +258,7 @@ def append_requests(raw, aliases):
         payload.extend(row)
     new_dir = len(payload)
     payload.extend(struct.pack("<I", new_dir + 4))
-    payload.extend(RESOURCE.encode("ascii") + b"\0")
+    payload.extend(resource.encode("ascii") + b"\0")
     payload.extend(bytes(-len(payload) % 16))
     struct.pack_into("<I", payload, 8, count + len(aliases))
     struct.pack_into("<5I", payload, 32, new_dir, *([len(payload)] * 4))

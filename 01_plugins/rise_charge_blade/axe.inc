@@ -31,9 +31,11 @@ static const struct AxeTransition axe_late_smash = {AXE_SMASH, 93, 46, 66};
 static const struct AxeTransition axe_release = {AXE_RELEASE, 89, 62, 0};
 static Word axe_actor;
 static enum AxeMove axe_move;
+static struct CommandChord axe_chord;
 static const struct AxeTransition *axe_transition;
 static unsigned axe_slot, axe_commands, axe_art_slot, axe_next_hit;
 static uint16_t axe_hit_id, axe_evade_heading, axe_rush_heading;
+static struct BladeEntryTurn axe_turn;
 static bool axe_hit_live, axe_loaded, axe_phial_pending, axe_jump_recovery;
 
 static bool contains_saw_motions(Word actor)
@@ -68,19 +70,21 @@ static void finish_axe(Word actor, unsigned group, unsigned action)
     request_action(actor, group, action);
 }
 
-static bool bind_axe(Word actor, enum AxeMove move, float start)
+static bool bind_axe_blended(Word actor, enum AxeMove move, float start, unsigned blend)
 {
     unsigned slot = axe_motions[move].slot;
     if (!slot || !contains_motion_set(actor, &slot, 1)) return false;
     unsigned previous = current_blade_slot(actor);
-    unsigned blend = ((previous == 294 && move == AXE_UP) ||
-        (previous == axe_motions[AXE_UP].slot && move == AXE_DOWN)) ? 10 : 0;
+    if (!blend && ((previous == 294 && move == AXE_UP) ||
+        (previous == axe_motions[AXE_UP].slot && move == AXE_DOWN))) blend = 10;
     if (!play_blade_motion_blended(actor, slot, start, 1.f, blend)) return false;
     axe_actor = actor;
+    axe_turn.delta = 0;
     axe_move = move;
     axe_slot = slot;
     axe_transition = 0;
     axe_commands = axe_next_hit = 0;
+    axe_chord = (struct CommandChord){0};
     axe_art_slot = NO_ART_SLOT;
     axe_hit_live = axe_phial_pending = false;
     axe_jump_recovery = move == AXE_SMASH && start == AXE_JUMP_RECOVERY_START;
@@ -94,22 +98,47 @@ static bool bind_axe(Word actor, enum AxeMove move, float start)
     return true;
 }
 
+static bool bind_axe(Word actor, enum AxeMove move, float start)
+{
+    return bind_axe_blended(actor, move, start, 0);
+}
+
 static void update_axe_hit(Word actor, const struct AxeMotion *motion, float frame);
 
 
-static void next_axe_at(Word actor, enum AxeMove move, float start)
+static void next_axe_at_blended(Word actor, enum AxeMove move, float start, unsigned blend)
 {
     unsigned action = axe_motions[move].action;
     if (move == AXE_RELEASE) {
         finish_axe(actor, 16, action);
         return;
     }
+    /* Both bridges rejoin the double swing at F42. Its new hit work
+       still begins there even as the presentation blends out the bridge. */
+    if (!blend && axe_move == AXE_DOWN && !axe_transition && move == AXE_ELEMENT_ONE) blend = 8;
+    if (!blend && axe_transition && (axe_slot == 97 || axe_slot == 98) && move == AXE_ELEMENT_TWO) blend = 6;
     if (!is_action(actor, 16, action)) finish_axe(actor, 16, action);
     else close_axe_hit(actor);
     if (is_action(actor, 16, action)) {
-        if (!bind_axe(actor, move, start)) axe_actor = 0;
+        if (!bind_axe_blended(actor, move, start, blend)) axe_actor = 0;
         else if (start > 0.f) update_axe_hit(actor, &axe_motions[move], start);
     }
+}
+
+static void next_axe_turning(Word actor, enum AxeMove move, uint16_t target)
+{
+    uint16_t heading = FIELD(uint16_t, actor, HEADING);
+    next_axe_at_blended(actor, move, 0.f, BLADE_ENTRY_TURN_FRAMES);
+    if (axe_active(actor) && axe_move == move) {
+        /* Turn to the reserved lever direction over the source's blend. */
+        axe_turn = (struct BladeEntryTurn){heading, (int16_t)(target - heading)};
+        face_heading(actor, heading);
+    }
+}
+
+static void next_axe_at(Word actor, enum AxeMove move, float start)
+{
+    next_axe_at_blended(actor, move, start, 0);
 }
 
 static void next_axe(Word actor, enum AxeMove move)
@@ -127,7 +156,9 @@ static void follow_axe(Word actor, const struct AxeTransition *link)
         return;
     }
     unsigned slot = link->slot;
-    if (slot && contains_motion_set(actor, &slot, 1) && play_counter_motion(actor, slot)) {
+    unsigned blend = slot == 98 ? 8 : (slot == 94 || slot == 99) ? 6 : 0;
+    if (slot && contains_motion_set(actor, &slot, 1) &&
+            play_blade_motion_blended(actor, slot, 0.f, 1.f, blend)) {
         close_axe_hit(actor);
         axe_slot = slot;
         axe_transition = link;
@@ -177,7 +208,10 @@ static void read_axe_commands(Word actor, const struct AxeMotion *motion, float 
         if (weapon_action_sample(true))
             axe_commands |= 1u << AXE_MORPH;
     }
-    if (weapon_commands_suppressed(actor)) return;
+    if (weapon_commands_suppressed(actor)) {
+        axe_chord = (struct CommandChord){0};
+        return;
+    }
     unsigned held = FIELD(uint16_t, actor, HUNTER_HELD);
     unsigned pressed = FIELD(uint16_t, actor, HUNTER_PRESSED);
     unsigned chord = BUTTON_X | BUTTON_A;
@@ -202,12 +236,21 @@ static void read_axe_commands(Word actor, const struct AxeMotion *motion, float 
         }
     } else {
         unsigned end = axe_move == AXE_UP ? 0 : motion->follow_end;
-        if ((pressed & chord) && (held & chord) == chord &&
-            in_input_window(frame, motion->follow_start, end, motion->pre))
-            axe_commands |= 1u << AXE_AED;
+        if (in_input_window(frame, motion->follow_start, end, motion->pre)) {
+            unsigned recent = recent_chord_press(actor, &axe_chord, held);
+            unsigned fresh = pressed & held & chord;
+            if (fresh && (held & (recent | fresh)) == chord) {
+                axe_commands |= 1u << AXE_AED;
+                axe_chord = (struct CommandChord){0};
+                return;
+            }
+            remember_chord_press(&axe_chord, fresh);
+        } else {
+            axe_chord = (struct CommandChord){0};
+        }
     }
     if (!in_input_window(frame, motion->follow_start, motion->follow_end, motion->pre)) return;
-    if ((held & chord) == chord) return;
+    if (axe_move == AXE_ELEMENT_TWO && (held & chord) == chord) return;
     if (pressed & BUTTON_X) {
         uint16_t heading = input_heading(actor);
         if ((axe_move == AXE_DOWN || axe_move == AXE_SMASH) && forward_attack_heading(actor, heading)) {
@@ -258,13 +301,15 @@ static bool commit_axe_command(Word actor, const struct AxeMotion *motion, float
         return false;
     } else if (commands & (1u << AXE_AED)) {
         follow_axe(actor, &axe_release);
+    } else if (waiting_for_chord(actor, &axe_chord) &&
+               (commands & ((1u << AXE_X) | (1u << AXE_RUSH_X) | (1u << AXE_A)))) {
+        return true;
     } else if ((commands & (1u << AXE_A)) && axe_move == AXE_ELEMENT_TWO && frame >= 120.f) {
         follow_axe(actor, &motion->a);
     } else if ((commands & (1u << AXE_LATE_X)) && frame >= 178.f) {
         follow_axe(actor, &axe_late_smash);
     } else if (commands & (1u << AXE_RUSH_X)) {
-        face_heading(actor, axe_rush_heading);
-        next_axe(actor, AXE_RUSH);
+        next_axe_turning(actor, AXE_RUSH, axe_rush_heading);
     } else if (commands & (1u << AXE_X)) {
         follow_axe(actor, &motion->x);
     } else if ((commands & (1u << AXE_A)) && axe_move != AXE_ELEMENT_TWO) {
@@ -292,8 +337,14 @@ static bool update_axe(Word actor)
         return false;
     }
     float frame = FIELD(float, actor, MAIN_FRAME);
+    step_blade_entry_turn(actor, &axe_turn, frame);
     if (axe_transition) {
-        if (frame >= axe_transition->length) next_axe_at(actor, axe_transition->target, axe_transition->start);
+        if (frame >= axe_transition->length) {
+            bool saw_discharge = axe_slot == 39 && axe_transition->target == AXE_ELEMENT_TWO;
+            /* The second discharge starts six frames before its first contact. */
+            next_axe_at_blended(actor, axe_transition->target, axe_transition->start,
+                axe_slot == 94 || saw_discharge ? 6 : 0);
+        }
         return true;
     }
     const struct AxeMotion *motion = &axe_motions[axe_move];

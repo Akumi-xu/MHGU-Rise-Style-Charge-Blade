@@ -1,11 +1,31 @@
 /* Ground movement keeps the native Charge Blade command table and collision. */
 enum DrawnGait {
-    DRAWN_STEP_FORWARD, DRAWN_STEP_LEFT, DRAWN_STEP_RIGHT, DRAWN_TURN_LEFT, DRAWN_TURN_RIGHT,
-    DRAWN_WALK_LOOP, DRAWN_WALK_STOP,
+    DRAWN_STEP_FORWARD, DRAWN_STEP_LEFT, DRAWN_STEP_RIGHT,
+#ifdef RISE_LS_ITEMS
+    DRAWN_EVADE_FORWARD, DRAWN_EVADE_BACK,
+#endif
+    DRAWN_TURN_LEFT, DRAWN_TURN_RIGHT,
+    DRAWN_WALK_LOOP, DRAWN_WALK_STOP, DRAWN_GAIT_COUNT,
 };
 enum { WALK_MOTION_RATE_SCALE = 0x273c, NATIVE_DRAWN_LEDGE_CLIMB = 138 };
 struct DrawnWalkMotion { uint16_t slot; uint8_t length, resume, loop_frame, loop_blend; };
-static const struct DrawnWalkMotion drawn_walk_motions[2][7] = {
+#ifdef RISE_LS_ITEMS
+#include "rise_evade_gait.h"
+enum { LS_DRAWN_RUN_FORWARD=256,LS_DRAWN_RUN_LEFT,LS_DRAWN_RUN_RIGHT,LS_DRAWN_RUN_STOP,
+       LS_DRAWN_RUN_ATTACK,LS_DRAWN_RUN_SPIRIT,LS_DRAWN_RUN_LOOP=RISE_DRAWN_RUN_LOOP_SLOT };
+static const struct DrawnWalkMotion drawn_walk_motions[2][DRAWN_GAIT_COUNT] = {
+    [1]={
+        [DRAWN_STEP_FORWARD] = {LS_DRAWN_RUN_FORWARD,60,60,26,0},
+        [DRAWN_STEP_LEFT]    = {LS_DRAWN_RUN_LEFT,   70,20,40,20},
+        [DRAWN_STEP_RIGHT]   = {LS_DRAWN_RUN_RIGHT,  70,20,18,20},
+        [DRAWN_EVADE_FORWARD] = {RISE_EVADE_WALK_FORWARD_SLOT,63,63,26,0},
+        [DRAWN_EVADE_BACK]    = {RISE_EVADE_WALK_BACK_SLOT,   57,57,26,0},
+        [DRAWN_WALK_LOOP]    = {LS_DRAWN_RUN_LOOP,   50, 0, 0,0},
+        [DRAWN_WALK_STOP]    = {LS_DRAWN_RUN_STOP,   57, 0, 0,0},
+    }
+};
+#else
+static const struct DrawnWalkMotion drawn_walk_motions[2][DRAWN_GAIT_COUNT] = {
     {
         [DRAWN_STEP_FORWARD] = {356, 28, 28,  0,  0},
         [DRAWN_STEP_LEFT]    = {354, 38, 12, 34, 10},
@@ -22,10 +42,11 @@ static const struct DrawnWalkMotion drawn_walk_motions[2][7] = {
         [DRAWN_WALK_STOP]    = {276, 49,  0,  0,  0},
     },
 };
+#endif
 
 static struct {
-    Word actor, forward_entry;
-    enum DrawnGait gait;
+    Word actor, entry_actor;
+    enum DrawnGait gait, entry_gait;
     const struct RootTurnTrack *turn;
     uint16_t origin;
     unsigned slot;
@@ -45,7 +66,14 @@ static bool has_drawn_walk(Word actor)
 static void request_drawn_walk(Word actor, bool forward)
 {
     request_action(actor, 2, 0);
-    drawn_walk.forward_entry = forward && is_action(actor, 2, 0) ? actor : 0;
+    drawn_walk.entry_actor = forward && is_action(actor, 2, 0) ? actor : 0;
+    drawn_walk.entry_gait = DRAWN_STEP_FORWARD;
+}
+
+static void request_drawn_walk_loop(Word actor)
+{
+    request_drawn_walk(actor, true);
+    drawn_walk.entry_gait = DRAWN_WALK_LOOP;
 }
 
 static bool drawn_motion_ended(Word actor)
@@ -78,6 +106,14 @@ static void set_drawn_walk_rate(Word actor)
     set_main_motion_rate(actor, 1.f);
 }
 
+#ifdef RISE_LS_ITEMS
+static uint16_t ls_drawn_start_heading(Word actor,enum DrawnGait gait)
+{
+    uint16_t aim=input_heading(actor);
+    return aim+(gait==DRAWN_STEP_LEFT?-16384:gait==DRAWN_STEP_RIGHT?16384:0);
+}
+#endif
+
 static bool capture_drawn_step(Word actor, enum DrawnGait next_gait, float start);
 
 static bool bind_drawn_walk(Word actor, enum DrawnGait gait, float start, unsigned blend, uint16_t origin)
@@ -106,17 +142,35 @@ static Word update_drawn_walk(Word actor, Word b, Word c, Word d)
 
     uint16_t heading = FIELD(uint16_t, actor, HEADING);
     if (!has_drawn_walk(actor)) {
-        bool forward = drawn_walk.forward_entry == actor;
-        drawn_walk.forward_entry = 0;
+        bool forced_entry = drawn_walk.entry_actor == actor;
+        drawn_walk.entry_actor = 0;
         drawn_walk.actor = 0;
-        bool sword = FIELD(Word, actor, CB_FORM) != 0;
-        enum DrawnGait gait = forward ? DRAWN_STEP_FORWARD :
+        bool sword =
+#ifdef RISE_LS_ITEMS
+            true;
+#else
+            FIELD(Word, actor, CB_FORM) != 0;
+#endif
+        enum DrawnGait gait = forced_entry ? drawn_walk.entry_gait :
             drawn_walk_direction(sword, heading, input_heading(actor), drawn_motion_ended(actor));
+        /* Initialize the native movement carrier before replacing its motion.
+           Otherwise it can overwrite the custom motion on the first re-push. */
         Word result = original_movement(actor, b, c, d);
+#ifdef RISE_LS_ITEMS
+        /* Native movement can bind the queued evade exit in this update.
+           Its source loop frame already won the transition. */
+        if (has_drawn_walk(actor)) return result;
+        if (!is_action(actor,2,0) || FIELD(uint16_t,actor,MAIN_MOTION)!=0x500+LS_DRAWN_RUN_LOOP)
+#else
         if (!is_action(actor, 2, 0) || FIELD(uint16_t, actor, MAIN_MOTION) != (sword ? 0x504 : 0x518))
+#endif
             return result;
         drawn_walk.sword = sword;
-        bind_drawn_walk(actor, gait, 0, forward ? 20 : 10, heading);
+#ifdef RISE_LS_ITEMS
+        bind_drawn_walk(actor,gait,0,gait==DRAWN_STEP_FORWARD?16:10,ls_drawn_start_heading(actor,gait));
+#else
+        bind_drawn_walk(actor, gait, 0, forced_entry && gait == DRAWN_STEP_FORWARD ? 20 : 10, heading);
+#endif
         return result;
     }
 
@@ -132,7 +186,11 @@ static Word update_drawn_walk(Word actor, Word b, Word c, Word d)
         if (!has_drawn_walk(actor)) return result;
     }
     set_drawn_walk_rate(actor);
-    if (drawn_walk.turn && (!drawn_walk.sword || frame <= 16.f)) {
+    if (drawn_walk.turn && (!drawn_walk.sword || frame <= 16.f
+#ifdef RISE_LS_ITEMS
+        || gait==DRAWN_STEP_LEFT || gait==DRAWN_STEP_RIGHT || gait==DRAWN_EVADE_BACK
+#endif
+        )) {
         apply_root_turn(actor, drawn_walk.turn, drawn_walk.origin, frame);
         heading = FIELD(uint16_t, actor, HEADING);
     }
@@ -140,12 +198,24 @@ static Word update_drawn_walk(Word actor, Word b, Word c, Word d)
     if (gait == DRAWN_WALK_STOP) {
         if (moving && frame >= 10.f) {
             enum DrawnGait next = drawn_walk_direction(drawn_walk.sword, heading, input_heading(actor), ended);
+#ifdef RISE_LS_ITEMS
+            bind_drawn_walk(actor,next,0,next==DRAWN_STEP_FORWARD?16:10,ls_drawn_start_heading(actor,next));
+#else
             bind_drawn_walk(actor, next, 0, 10, heading);
+#endif
         } else if (ended) {
             drawn_walk.actor = 0;
             request_action(actor, 1, 0);
         }
-    } else if (axe_pivot && ended) {
+    }
+#ifdef RISE_LS_ITEMS
+    else if(!moving&&(gait==DRAWN_WALK_LOOP||frame>=16.f)){
+        bind_drawn_walk(actor,DRAWN_WALK_STOP,0,10,heading);
+    }else if(moving&&gait!=DRAWN_WALK_LOOP&&(frame>=motion->resume||ended)){
+        bind_drawn_walk(actor,DRAWN_WALK_LOOP,motion->loop_frame,motion->loop_blend,input_heading(actor));
+    }
+#else
+    else if (axe_pivot && ended) {
         drawn_walk.actor = 0;
         request_action(actor, 1, 0);
     } else if (gait != DRAWN_WALK_LOOP && ((drawn_walk.sword && ended) ||
@@ -161,5 +231,6 @@ static Word update_drawn_walk(Word actor, Word b, Word c, Word d)
     } else if (!moving && !axe_pivot && (gait == DRAWN_WALK_LOOP || frame >= 20.f)) {
         bind_drawn_walk(actor, DRAWN_WALK_STOP, 0, 10, heading);
     }
+#endif
     return 0;
 }

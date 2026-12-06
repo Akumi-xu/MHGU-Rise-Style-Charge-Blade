@@ -72,6 +72,8 @@ static void request_rise_roll(Word actor, uint16_t desired)
     request_action(actor, 1, 6);
 }
 
+static void capture_damage_mount(Word actor, float start);
+
 static Word __attribute__((pcs("aapcs-vfp"))) rise_roll_bind(
     Word actor, Word layer, Word motion, Word flags, float blend, float start, float rate)
 {
@@ -89,6 +91,16 @@ static Word __attribute__((pcs("aapcs-vfp"))) rise_roll_bind(
         !(FIELD(uint8_t, actor, DRAWN) & 1) &&
         !FIELD(uint8_t, actor, PHYSICS_MODE) && combat_active(actor))
         flags |= 0x81u;
+    /* Blend the held pose into the first native damage motion. Keep its original clock and physics. */
+    unsigned reaction = FIELD(uint16_t, actor, ACTION_NO);
+    if (!layer && reaction >= 2 && reaction <= 5 && is_action(actor, 64, reaction) &&
+        FIELD(uint16_t, actor, PREVIOUS_ACTION_GROUP) == 16 &&
+        (FIELD(uint16_t, actor, MAIN_MOTION) >> 8) == 5 &&
+        (FIELD(uint8_t, actor, DRAWN) & 1) && combat_active(actor)) {
+        capture_damage_mount(actor, start);
+        flags |= 0x81u;
+        if (blend < 4.f) blend = 4.f;
+    }
     if (!layer) bind_field_gait(actor, &motion, &flags, &blend, &start, &rate);
     if (!layer) bind_field_dive(actor, &motion, &flags, &blend, &start, &rate);
     if (!layer && roll_attack_blend.actor && roll_attack_blend.actor == actor &&
@@ -122,6 +134,16 @@ static Word __attribute__((pcs("aapcs-vfp"))) rise_roll_bind(
                 motion = 5000 + roll_slot;
                 timer = roll_pending_timer;
                 if (roll_pending_guard) blend = 8.f; /* GU adds two frames to the source guard fade. */
+                else if (roll_slot == ROLL_COMMON_SLOT && blend < 4.f && field_clip_matches(actor))
+                    blend = 4.f; /* Carry the sheathed pose out of the walking or running clip. */
+                else if (roll_slot != ROLL_COMMON_SLOT &&
+                         FIELD(uint16_t, actor, PREVIOUS_ACTION_GROUP) == 16 && draw_mount_clip(actor)) {
+                    /* The shorter fade lets these two authored turns take over sooner. */
+                    bool short_fade = roll_slot == roll_slots[1][ROLL_BACK] ||
+                                      roll_slot == roll_slots[0][ROLL_RIGHT];
+                    float attack_fade = short_fade ? 6.f : 10.f;
+                    if (blend < attack_fade) blend = attack_fade;
+                }
                 /* Advance the donor clock through the entry blend and apply
                  * root motion on that clock instead of accumulating it at F0. */
                 if (blend > 0.f) flags |= 0x81;

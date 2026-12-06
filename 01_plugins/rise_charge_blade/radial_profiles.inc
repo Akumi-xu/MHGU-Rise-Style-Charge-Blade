@@ -65,7 +65,11 @@ _Static_assert(sizeof(struct RadialSave) == 212, "wheel save layout");
 static struct RadialSave radial_save;
 static bool radial_loaded;
 /* Alternate copies so a failed write leaves the previous presets readable. */
+#ifdef RISE_LS_ITEMS
+static const char *const radial_paths[] = {"savedata:/rise_ls_wheel_a.bin", "savedata:/rise_ls_wheel_b.bin"};
+#else
 static const char *const radial_paths[] = {"savedata:/rise_cb_wheel_a.bin", "savedata:/rise_cb_wheel_b.bin"};
+#endif
 static unsigned radial_file;
 
 static inline struct ScrollHudOptions scroll_hud_options(unsigned character)

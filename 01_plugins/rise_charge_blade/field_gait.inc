@@ -205,7 +205,12 @@ static void bind_field_gait(Word actor, Word *motion, Word *flags, float *blend,
             }
         }
     } else if (action == FIELD_STOP_ACTION && *motion == 30) {
-        if (field_dash_loop(previous)) source = frame >= 26.f ? FIELD_DASH_STOP_RIGHT : FIELD_DASH_STOP_LEFT;
+        if (field_gait.entering == actor && field_gait.entry_action == action) {
+            field_gait.entering = 0;
+            source = FIELD_RUN_STOP;
+            first = field_gait.entry_frame;
+            mix = field_gait.entry_blend;
+        } else if (field_dash_loop(previous)) source = frame >= 26.f ? FIELD_DASH_STOP_RIGHT : FIELD_DASH_STOP_LEFT;
         else if (previous == FIELD_TIRED_LOOP) source = FIELD_RUN_STOP;
         else if (previous == FIELD_WALK_LOOP || (previous_family >= 2 && previous_family < 4))
             source = frame >= 36.f ? FIELD_WALK_STOP_RIGHT : FIELD_WALK_STOP_LEFT;
