@@ -15,7 +15,7 @@ from build_charge_hud import build as build_charge_hud
 from build_book_menu import build as build_book_menu
 from build_draw_mounts import write_draw_mounts
 from build_motions import GU_ROMFS, main as build_motions
-from build_motions import write_field_slope_data, write_root_turns, write_wall_run_data
+from build_motions import write_field_slope_data, write_root_turns, write_wire_wait_data
 from build_rumble import write_rumble_data
 from build_scroll_hud import write_scroll_hud
 from build_weapon_audio import build_weapon_audio
@@ -39,7 +39,7 @@ def main(output, full=False, local_source_feedback=False, trace_feedback=False, 
     write_draw_mounts(output / "draw_mount_data.h")
     write_root_turns(output / "root_turn_data.h")
     write_field_slope_data(output / "field_slope_data.h")
-    write_wall_run_data(output / "wall_run_data.h")
+    write_wire_wait_data(output / "wire_wait_data.h")
     write_scroll_hud(output / "scroll_hud_data.h", guide_back=True, item_wheel=False)
     write_rumble_data(output / "rumble_data.h")
     build_weapon_audio(output, local_source_feedback, recorded_audio_steam is not None)
@@ -66,7 +66,6 @@ def main(output, full=False, local_source_feedback=False, trace_feedback=False, 
             from stage_cb_scroll_audio import stage_scroll_audio
             from stage_cb_wire_audio import stage_field_audio
             from stage_cb_ground_audio import stage_ground_audio
-            from stage_cb_wall_audio import stage_wall_audio
             stage_kamura_charge(audio)
             stage_scroll_audio(romfs / "nativeNX/arc/forge/rise_cb_scroll_audio.arc",
                                output / "source-mix.tsv", output / "scroll-source-mix.tsv")
@@ -79,8 +78,6 @@ def main(output, full=False, local_source_feedback=False, trace_feedback=False, 
             stage_ground_audio(romfs / "nativeNX/arc/forge/rise_cb_ground_audio.arc",
                                output / "source-mix.tsv", output / "ground_audio_data.h",
                                output / "ground-source-mix.tsv")
-            stage_wall_audio(romfs / "nativeNX/arc/forge/rise_cb_wall_audio.arc",
-                             output / "source-mix.tsv", output / "wall_audio_data.h", output / "wall-source-mix.tsv")
         audio.replace(romfs / "nativeNX/arc/forge/rise_cb_audio.arc")
 
     if recorded_audio_steam is not None:

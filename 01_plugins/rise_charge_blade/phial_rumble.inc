@@ -11,7 +11,7 @@ struct PhialFeedback {
     Word shell, setup;
     const uint32_t *wave;
     enum PhialProfile visual;
-    bool attached_audio, has_visual, has_source_sound;
+    bool attached_audio, has_visual, has_source_sound, high_pressure_visual;
 };
 static struct PhialFeedback phial_feedback[2 * PIN_STACK_SLOTS + 14];
 static unsigned next_phial_feedback;

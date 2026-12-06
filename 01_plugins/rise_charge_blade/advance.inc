@@ -75,7 +75,7 @@ static void finish_advance(Word actor, unsigned group, unsigned action)
     advance_actor = 0;
     if (group == 16 && action == MORPH_TO_SWORD) {
         set_blade_form(actor, 1);
-        next_sword_at(actor, SWORD_ROUND, 30.f);
+        next_sword_at_blended(actor, SWORD_ROUND, 30.f, 8);
         if (is_action(actor, 16, ENERGY_BLADE_ACTION)) request_native_morph(actor, action);
     } else if (group == 16 && action == axe_motions[AXE_ELEMENT_TWO].action) {
         next_axe_at_blended(actor, AXE_ELEMENT_TWO, 42.f, 4);

@@ -25,7 +25,7 @@ static const struct AirMotion air_motions[] = {
         56, 122, 108, 118, 150, 100, 24, 6},
 };
 
-static bool air_silkbind_steering, air_from_back_mount;
+static bool air_silkbind_steering, air_from_back_mount, air_from_dash_morph;
 static Word air_actor, ledge_actor;
 static const struct AirMotion *air_motion;
 static enum AirPhase air_phase;
@@ -49,6 +49,11 @@ static bool air_follow_in_flight(Word actor)
 static bool back_air_mount_active(Word actor)
 {
     return air_from_back_mount && air_follow_bound(actor);
+}
+
+static bool airdash_morph_mount_active(Word actor)
+{
+    return air_from_dash_morph && air_phase == AIR_CHANGE && air_follow_bound(actor);
 }
 
 static bool back_air_draws_axe(Word actor)
@@ -114,16 +119,19 @@ static bool start_air_follow_from(Word actor, unsigned action, bool from_axe, bo
             velocity[axis] = FIELD(float, actor, VELOCITY + 4 * axis);
         float gravity = FIELD(float, actor, GRAVITY);
         bool from_hopper = hopper_weapon_bound(actor) && hopper_phase == HOPPER_AIR;
-        bool steer_from_silkbind = from_hopper || airdash_in_flight(actor);
-        if (from_back_mount) snapshot_air_equipment(actor);
+        bool from_airdash = airdash_in_flight(actor);
+        bool dash_morph = from_airdash && i == AIR_SWORD;
+        bool steer_from_silkbind = from_hopper || from_airdash;
+        if (from_back_mount || dash_morph) snapshot_air_equipment(actor);
         if (!is_action(actor, 16, action)) request_action(actor, 16, action);
-        unsigned blend = from_hopper ? 10 : from_back_mount ? 8 : 0;
+        unsigned blend = from_hopper ? 10 : from_back_mount || dash_morph ? 8 : 0;
         if (!is_action(actor, 16, action) ||
             !stage_air(actor, change ? AIR_CHANGE : AIR_ATTACK, slots[0], 0, blend))
             return false;
         air_actor = actor;
         air_silkbind_steering = steer_from_silkbind;
         air_from_back_mount = from_back_mount;
+        air_from_dash_morph = dash_morph;
         if (from_back_mount) back_air_axe_join.actor = 0;
         air_index = i;
         air_action = action;

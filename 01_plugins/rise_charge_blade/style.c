@@ -249,6 +249,7 @@ static bool combat_active(Word actor)
 #endif
 }
 
+static void emit_blade_steam_fx(Word actor, bool counter_timeout);
 #include "counter.inc"
 #include "books.inc"
 #include "redirection.inc"
@@ -266,8 +267,10 @@ static bool combat_active(Word actor)
 #include "radial_profiles.inc"
 #include "style_ground.inc"
 #endif
+#ifdef RISE_LS_ITEMS
 #include "wall_run.inc"
 #include "wall_crest.inc"
+#endif
 #ifndef RISE_LS_ITEMS
 #include "sheathe.inc"
 #include "controls.inc"
@@ -402,8 +405,11 @@ static void draw_scroll_guide(void *draw, void *font, TextureRef texture, float 
         combined ? "攻击后 R+B" : "攻击后 ZR+B",
     };
 #else
+    const char *morph_command = "剑：武器键+X、斧：武器键";
+    if (shared_weapon_r)
+        morph_command = dash_button() == HUNTER_ZR ? "剑：ZR+X、斧：ZR" : "剑：R+X、斧：R";
     const char *const weapon_commands[] = {
-        shared_weapon_r ? "剑：R+X、斧：R" : "剑：ZR+X、斧：ZR",
+        morph_command,
         "充能中长按X后松开", "剑强化状态下攻击",
     };
 #endif
@@ -769,12 +775,15 @@ EXPORT void forge_onUpdate(float dt)
             install_style_ground();
 #endif
             if (hopper_ready) install_field_dive();
+#ifdef RISE_LS_ITEMS
             install_wall_run();
 #if RISE_CB_SOURCE_PHIAL_AUDIO
             install_wall_sound();
 #endif
+#endif
             install_wire_fx();
             install_wire_line();
+            install_saw_shield_visual();
             install_blade_feedback_gain();
             install_cb_hud();
         }
@@ -797,7 +806,9 @@ EXPORT void forge_onUpdate(float dt)
         update_medicine(0);
 #endif
         clear_rise_running();
+#ifdef RISE_LS_ITEMS
         wall_runner.actor = 0;
+#endif
 #ifdef RISE_LS_ITEMS
         update_radial(0);
 #endif
@@ -846,7 +857,9 @@ EXPORT void forge_onUpdate(float dt)
         update_medicine(0);
 #endif
         clear_rise_running();
+#ifdef RISE_LS_ITEMS
         wall_runner.actor = 0;
+#endif
 #ifdef RISE_LS_ITEMS
         update_radial(0);
 #endif
@@ -904,7 +917,9 @@ EXPORT void forge_onUpdate(float dt)
 #else
     update_sheathe_follow(actor, false);
 #endif
+#ifdef RISE_LS_ITEMS
     update_wall_entry(actor);
+#endif
     if (!scroll_menu_open() && !(dash_bound(actor) && wiredash.phase == DASH_HANG))
         tick_wirebugs(FIELD(float, actor, 0x1c));
     /* The style can become active after GU has already bound its standing loop. */

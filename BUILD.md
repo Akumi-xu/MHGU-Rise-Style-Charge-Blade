@@ -51,10 +51,16 @@ The following versions record the verified toolchain. The existing local build e
 .\build.ps1 -Python 'D:\local\python-env\Scripts\python.exe' -GURomfs 'D:\local\MHGU\romfs' -SunbreakRomfs 'D:\local\Sunbreak\romfs' -ToolRoot 'D:\local\mod-tools' -ArmCc 'D:\local\arm-toolchain\bin\arm-none-eabi-gcc.exe'
 ```
 
-默认输出为 build/MHGU-Rise-Style-Charge-Blade_v0.10-Recomp.zip，使用 Recomp 原生分离操作。构建时加 -SharedR 生成合并 R 版本，输出文件名带 -Shared-R。也可用 -Output 指定另一位置。按生成包内的说明安装。
+默认输出为 build/MHGU-Rise-Style-Charge-Blade_v0.12-Recomp.zip，使用 Recomp 原生分离操作。构建时加 -SharedR 生成合并 R 版本，输出文件名带 -Shared-R。也可用 -Output 指定另一位置。按生成包内的说明安装。
 
-The default output is build/MHGU-Rise-Style-Charge-Blade_v0.10-Recomp.zip for Recomp's split shoulder controls. Pass -SharedR for the shared-R build, which carries the -Shared-R suffix. Use -Output to choose another destination and follow the install instructions in the generated ZIP.
+The default output is build/MHGU-Rise-Style-Charge-Blade_v0.12-Recomp.zip for Recomp's split shoulder controls. Pass -SharedR for the shared-R build, which carries the -Shared-R suffix. Use -Output to choose another destination and follow the install instructions in the generated ZIP.
 
 构建工作目录内的 junction 指向本地转储和工具。清理工作目录时先移除 junction 本身，保护它们对应的原始目录。
 
 Junctions inside the build workspace point to your dumps and tools. Remove the junctions themselves before cleaning the workspace to protect their target directories.
+
+## Release 安装包 · Release installer
+
+本地命令从转储生成基础资源。Release 安装包使用本版本的 Forge 源码、合并 R 配置及本机已验收的音画资源。音画处理脚本见 `01_plugins/rise_charge_blade/`，其中 `build_edge_streams.py` 和 `build_red_exhaust.py` 依次使用各自指定的本地候选包，`package_v012.py` 使用 v0.11.9 本地候选包与 v0.12 NRO 组装已验收的版本。上述本地候选包含单独的音画处理步骤，常规构建命令生成的基础包与 Release 安装包存在资源差异。
+
+The local command generates base assets from your dumps. The Release installer uses this version’s Forge source, shared-R controls, and locally verified audio and visual assets. The source tree includes the build scripts in `01_plugins/rise_charge_blade/`. Run `build_edge_streams.py` and `build_red_exhaust.py` with their respective local candidate packages, and `package_v012.py` with the local v0.11.9 candidate and the v0.12 NRO. The local candidates received separate audio and visual processing, so the base command produces a package with different assets from the Release installer.

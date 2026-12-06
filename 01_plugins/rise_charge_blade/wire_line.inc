@@ -8,7 +8,7 @@ enum WireLineSlot {
     WIRE_LINE_READY_CONNECT_LEFT_SECOND, WIRE_LINE_READY_CONNECT_RIGHT_SECOND,
     WIRE_LINE_COUNTER0, WIRE_LINE_COUNTER_BURST0 = WIRE_LINE_COUNTER0 + 6,
     WIRE_LINE_SAW = WIRE_LINE_COUNTER_BURST0 + 2 * CPP_RING_PARTICLES,
-    WIRE_LINE_AIKI = WIRE_LINE_SAW + 2,
+    WIRE_LINE_BLADE = WIRE_LINE_SAW + 2, WIRE_LINE_AIKI = WIRE_LINE_BLADE + 2,
     WIRE_LINE_COUNT = WIRE_LINE_AIKI + 8,
 };
 enum WireLineVariant {
@@ -174,33 +174,59 @@ static void set_wire_path(enum WireLineSlot slot, Word actor, const float points
     if (wire_lines[slot].actor == actor) wire_lines[slot].path = points;
 }
 
-static float saw_paths[2][13][3];
+static float weapon_paths[4][13][3];
 
-static void compute_saw_path(const struct SawRimPose *pose, unsigned strand, float sweep)
+static bool weapon_ribbon_path(Word actor, unsigned layer)
 {
-    for (unsigned i = 0; i < 13; ++i)
-        saw_rim_point(pose, strand, sweep * (12u - i) / 12.f, saw_paths[strand][i]);
+    if (!actor || !(FIELD(uint8_t, actor, DRAWN) & 1)) return false;
+    float (*points)[3] = weapon_paths[layer];
+    if (layer < 2) {
+        bool running = SHIELD_WINDOW(actor, saw_ribbon_windows) || SHIELD_WINDOW(actor, saw_run_windows);
+        if (!running && (FIELD(Word, actor, CB_FORM) || !saw_buff_active(actor))) return false;
+        struct SawRimPose pose;
+        if (!saw_rim_pose(actor, &pose)) return false;
+        for (unsigned i = 0; i < 13; ++i)
+            saw_rim_point(&pose, 12 * layer + i, points[i]);
+        return true;
+    }
+    if (!FIELD(Word, actor, CB_FORM) || !sword_buff_active(actor)) return false;
+    Word model = FIELD(Word, actor, 0x23a0);
+    if (!model || FIELD(Word, model, 0x30) != actor) return false;
+    float extent = 1.f;
+    if (sword_active(actor) && sword_move == SWORD_PRESSURE) {
+        float frame = FIELD(float, actor, MAIN_FRAME);
+        if (frame <= SWORD_ATTACH_FIRST) return false;
+        if (frame < SWORD_ATTACH_END) extent = (frame - SWORD_ATTACH_FIRST) / (SWORD_ATTACH_END - SWORD_ATTACH_FIRST);
+    }
+    float first = 0.f, last = extent;
+    if (layer == 3) {
+        float phase = charge_glow_clock / 32.f;
+        float head = (phase - (int)phase) * 1.45f;
+        first = (head > .45f ? head - .45f : 0.f) * extent;
+        last = (head < 1.f ? head : 1.f) * extent;
+    }
+    for (unsigned i = 0; i < 13; ++i) {
+        float t = first + (last - first) * (i / 12.f);
+        for (unsigned j = 0; j < 3; ++j)
+            points[i][j] = FIELD(float, model, 0xe0 + 4*j) + (26.f + 120.f*t) * FIELD(float, model, 0xd0 + 4*j);
+        charge_camera_offset(actor, 24.f, points[i]);
+    }
+    return true;
 }
 
-static void update_saw_ribbons(Word actor)
+static void update_weapon_ribbons(Word actor)
 {
-    bool charge = actor && (FIELD(uint8_t, actor, DRAWN) & 1) && SHIELD_WINDOW(actor, saw_ribbon_windows);
-    bool active = charge || saw_buff_active(actor);
-    struct SawRimPose pose;
-    bool mounted = active && saw_rim_pose(actor, &pose);
-    /* The powered idle still turns; its two short glints open into longer
-       arcs during the authored charge and chainsaw-running windows. */
-    float sweep = (charge || (mounted && SHIELD_WINDOW(actor, saw_run_windows))) ? 4.5f : 1.5f;
-    for (unsigned strand = 0; strand < 2; ++strand) {
-        enum WireLineSlot slot = WIRE_LINE_SAW + strand;
+    for (unsigned layer = 0; layer < 4; ++layer) {
+        enum WireLineSlot slot = WIRE_LINE_SAW + layer;
         struct WireLine *line = &wire_lines[slot];
-        if (!mounted || !wire_line_owned(line, actor) || line->age >= 110.f)
+        bool active = weapon_ribbon_path(actor, layer);
+        if (!active || !wire_line_owned(line, actor) || line->age >= 110.f)
             clear_wire_line(slot, actor);
-        if (!mounted) continue;
-        compute_saw_path(&pose, strand, sweep);
+        if (!active) continue;
+        float (*points)[3] = weapon_paths[layer];
         float age = line->actor ? line->age + FIELD(float, actor, 0x1c) : 0.f;
-        set_wire_layer(slot, actor, saw_paths[strand][0], saw_paths[strand][12], SAW_RIBBON, age);
-        if (line->actor == actor) line->path = saw_paths[strand];
+        set_wire_layer(slot, actor, points[0], points[12], SAW_RIBBON, age);
+        if (line->actor == actor) line->path = points;
     }
 }
 
@@ -227,7 +253,8 @@ static void update_aiki_ribbon(Word actor)
         for (unsigned strand = 0; strand < 8; ++strand) clear_wire_line(WIRE_LINE_AIKI + strand, actor);
         owner = 0;
     }
-    if (!actor || !load_wire_lines() || !wire_line_resources[SILK_AIKI]) return;
+    if (!actor || torso_flash_resources[TORSO_SWAP] ||
+            !load_wire_lines() || !wire_line_resources[SILK_AIKI]) return;
     if (scroll_bound(actor) && scroll_pose < SCROLL_EVADE_SWORD && scroll_feedback_serial != serial &&
             FIELD(float, actor, MAIN_FRAME) < 5.f) {
         owner = actor;
@@ -350,11 +377,7 @@ static void draw_wire_line(Word generator, Word render, Word pass, Word output)
         /* GU adds each particle's translation sample before interpolation. */
         if (line->path) {
             if (slot >= WIRE_LINE_SAW && slot < WIRE_LINE_AIKI) {
-                struct SawRimPose pose;
-                if (!owned || !saw_rim_pose(line->actor, &pose)) return;
-                float sweep = (SHIELD_WINDOW(line->actor, saw_ribbon_windows) ||
-                    SHIELD_WINDOW(line->actor, saw_run_windows)) ? 4.5f : 1.5f;
-                compute_saw_path(&pose, slot - WIRE_LINE_SAW, sweep);
+                if (!owned || !weapon_ribbon_path(line->actor, slot - WIRE_LINE_SAW)) return;
             }
             if (owned && slot >= WIRE_LINE_READY_CONNECT_LEFT && slot <= WIRE_LINE_READY_CONNECT_RIGHT_SECOND)
                 refresh_ready_wire_path(line->actor, slot);
@@ -397,7 +420,7 @@ static void install_wire_line(void)
 
 static void update_travel_wire_line(Word actor)
 {
-    update_saw_ribbons(actor);
+    update_weapon_ribbons(actor);
     static enum TravelWireKind kind;
     static float previous_age;
     static unsigned phase;

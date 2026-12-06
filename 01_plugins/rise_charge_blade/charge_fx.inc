@@ -6,12 +6,38 @@ struct ChargeGlow {
     bool drawn;
 #endif
 };
-enum ChargeGlowIndex { SAW_RIM_FIRST, SAW_RIM_SECOND, SHIELD_GLOW, SWORD_GLOW_BASE, SWORD_GLOW_OUTER,
-    SHIELD_SPARK, SWORD_CHARGE_SPARK, SHIELD_PHIAL, CHARGE_GLOW_COUNT = SHIELD_PHIAL + SHIELD_PHIAL_EFFECTS };
+enum ChargeGlowIndex {
+    SHIELD_SPARK, SWORD_CHARGE_SPARK, SHIELD_PHIAL,
+    CHARGE_GLOW_COUNT = SHIELD_PHIAL + SHIELD_PHIAL_EFFECTS };
 static struct ChargeGlow charge_glows[CHARGE_GLOW_COUNT];
 static Word charge_glow_actor, charge_glow_manager;
 static unsigned charge_glow_area;
+static float charge_glow_clock;
+static void (*native_shield_visual)(Word actor);
+
+static void update_saw_shield_visual(Word actor)
+{
+    if (saw_buff_active(actor) && FIELD(Word, actor, SHIELD_CHARGE) != RED_SHIELD) {
+        /* GU's red-shield branch submits preset 4 at priority 1000.
+           Target 1 selects the shield in axe form. The native renderer
+           owns the pulse and resets the material queue each frame. */
+        typedef void (*WeaponMaterial)(Word, Word, Word, Word, Word);
+        WeaponMaterial submit = (WeaponMaterial)(uintptr_t)(base + 0x289e04);
+        submit(actor, 1, 4, 0x40000400, 1000);
+    }
+    native_shield_visual(actor);
+}
+
+static void install_saw_shield_visual(void)
+{
+    const Word entry = 0x11d3fbc;
+    if (FIELD(Word, base, entry) == 0xe92d4830 && FIELD(Word, base, entry + 4) == 0xe24dd008 &&
+        FIELD(Word, base, 0x289e04) == 0xe92d41f0)
+        forge_hook_create((void *)(uintptr_t)(base + entry), (void *)update_saw_shield_visual,
+                          (void **)&native_shield_visual);
+}
 enum { GLOW_REFRESH_FRAME = 78 };
+enum { CHARGE_GLOW_CYCLE = 96, SWORD_ATTACH_FIRST = 52, SWORD_ATTACH_END = 74 };
 #include "saw_run_windows.h"
 #include "source_phial_fx.h"
 
@@ -71,15 +97,18 @@ static bool saw_rim_pose(Word actor, struct SawRimPose *pose)
         pose->x[i] = turning ? FIELD(float, rotor, 4*i) : FIELD(float, model, 0xb0 + 4*i);
         pose->z[i] = turning ? FIELD(float, rotor, 32 + 4*i) : FIELD(float, model, 0xd0 + 4*i);
     }
-    charge_camera_offset(actor, 36.f, pose->center);
+    charge_camera_offset(actor, 24.f, pose->center);
     return true;
 }
 
-static void saw_rim_point(const struct SawRimPose *pose, unsigned strand, float lag, float at[3])
+static void saw_rim_point(const struct SawRimPose *pose, unsigned vertex, float at[3])
 {
-    uint16_t phase = (uint16_t)(int)((pose->frame - lag) * (65536.f / 12.f));
-    if (strand) phase += 0x8000u;
-    float radius = strand ? 72.f : 78.f;
+    /* Two half-strips meet at vertex 12 and wrap at 24. The short
+       trailing flank follows the rotor back from each tooth tip. */
+    vertex %= 24;
+    uint16_t phase = (uint16_t)(int)((pose->frame - .5f * vertex) * (65536.f / 12.f));
+    static const float tooth_radius[] = {72.f, 58.f, 62.f};
+    float radius = tooth_radius[vertex % 3];
     float x = radius * hopper_sine(phase + 0x4000u), z = radius * hopper_sine(phase);
     for (unsigned i = 0; i < 3; ++i)
         at[i] = pose->center[i] + x * pose->x[i] + z * pose->z[i];
@@ -89,23 +118,20 @@ static const struct {
     Word *resource;
     unsigned uid;
 } charge_glow_specs[SHIELD_PHIAL] = {
-    [SAW_RIM_FIRST] = {&saw_rim_resource, SAW_RIM_UID},
-    [SAW_RIM_SECOND] = {&saw_rim_resource, SAW_RIM_UID},
-    [SHIELD_GLOW] = {&red_shield_resource, RED_SHIELD_UID},
-    [SWORD_GLOW_BASE] = {&red_sword_resource, RED_SWORD_UID},
-    [SWORD_GLOW_OUTER] = {&red_sword_resource, RED_SWORD_UID},
     [SHIELD_SPARK] = {&shield_spark_resource, SHIELD_SPARK_UID},
-    [SWORD_CHARGE_SPARK] = {&shield_spark_resource, SHIELD_SPARK_UID},
+    [SWORD_CHARGE_SPARK] = {&sword_charge_spark_resource, SWORD_CHARGE_SPARK_UID},
 };
 
 static bool source_sword_charge_spark_ready(void)
 {
-    return SOURCE_SWORD_CHARGE_SPARK && native_wirebug_glow_draw && wire_handle && shield_spark_resource &&
+    return SOURCE_SWORD_CHARGE_SPARK && native_wirebug_glow_draw && wire_handle &&
+        (sword_charge_spark_resource || shield_spark_resource) &&
         wire_manager == FIELD(Word, base, 0x18509e8);
 }
 
 static Word charge_glow_resource(unsigned index)
 {
+    if (index == SWORD_CHARGE_SPARK && !sword_charge_spark_resource) return shield_spark_resource;
     return index < SHIELD_PHIAL ? *charge_glow_specs[index].resource : shield_phial_resource[index - SHIELD_PHIAL];
 }
 
@@ -168,18 +194,19 @@ static Word shield_effect_joint(Word model, unsigned bone)
 
 static bool charge_light_point(Word actor, unsigned index, float at[3])
 {
-    if (index < SHIELD_GLOW) {
-        struct SawRimPose pose;
-        if (!saw_rim_pose(actor, &pose)) return false;
-        saw_rim_point(&pose, index, 0.f, at);
-        return true;
-    }
-    bool sword_glow = index == SWORD_GLOW_BASE || index == SWORD_GLOW_OUTER;
-    Word model = FIELD(Word, actor, sword_glow || index == SWORD_CHARGE_SPARK ? 0x23a0 : 0x23a4);
+    Word model = FIELD(Word, actor, index == SWORD_CHARGE_SPARK ? 0x23a0 : 0x23a4);
     if (!model || FIELD(Word, model, 0x30) != actor) return false;
     if (index == SWORD_CHARGE_SPARK) {
-        /* Kamura blade _j004 is at the equipment origin in the source bind pose. */
-        for (unsigned i = 0; i < 3; ++i) at[i] = FIELD(float, model, 0xe0 + 4*i);
+        float length = 0.f;
+        if (sword_charge_spark_resource) {
+            if (!SHIELD_WINDOW(actor, sword_charge_spark_windows)) return false;
+            const struct ShieldFxWindow *window = &sword_charge_spark_windows[current_blade_slot(actor)];
+            float t = (FIELD(float, actor, MAIN_FRAME) - window->first) / (window->end - window->first);
+            length = 29.f + 157.f * t;
+        }
+        for (unsigned i = 0; i < 3; ++i)
+            at[i] = FIELD(float, model, 0xe0 + 4*i) + length * FIELD(float, model, 0xd0 + 4*i);
+        if (sword_charge_spark_resource) charge_camera_offset(actor, 46.f, at);
         return true;
     }
     if (index == SHIELD_SPARK || index >= SHIELD_PHIAL) {
@@ -196,21 +223,7 @@ static bool charge_light_point(Word actor, unsigned index, float at[3])
         charge_camera_offset(actor, 23.f, at);
         return true;
     }
-    float length = 63.f, width = 0.f, lift = 5.f;
-    if (sword_glow) {
-        /* GU blade art extends past local +Z 210. Space the two cores
-           along the middle of the blade so their soft edges can overlap. */
-        length = index == SWORD_GLOW_BASE ? 83.f : 132.f;
-        lift = 0.f;
-    }
-    for (unsigned i = 0; i < 3; ++i) {
-        at[i] = FIELD(float, model, 0xe0 + 4 * i) +
-            width * FIELD(float, model, 0xb0 + 4 * i) +
-            lift * FIELD(float, model, 0xc0 + 4 * i) +
-            length * FIELD(float, model, 0xd0 + 4 * i);
-    }
-    if (sword_glow) charge_camera_offset(actor, 31.f, at);
-    return true;
+    return false;
 }
 
 static bool charge_glow_position(Word effect, Word resource, float at[3])
@@ -221,11 +234,6 @@ static bool charge_glow_position(Word effect, Word resource, float at[3])
         if (charge_glow_resource(i) != resource || charge_glow_child(glow, resource) != effect) continue;
         bool visible = charge_light_point(charge_glow_actor, i, at);
 #ifdef RISE_CB_TRACE_FEEDBACK
-        if (visible && (i == SWORD_GLOW_BASE || i == SWORD_GLOW_OUTER) && !glow->drawn) {
-            glow->drawn = true;
-            forge_log(1, "[rise-cb] red sword glow draw %u at %.1f %.1f %.1f",
-                i, (double)at[0], (double)at[1], (double)at[2]);
-        }
         if (visible && i == SWORD_CHARGE_SPARK && !glow->drawn) {
             glow->drawn = true;
             forge_log(1, "[rise-cb] sword charge spark drawn at slot %u F%.1f",
@@ -248,13 +256,17 @@ static void update_charge_glows(Word actor)
     charge_glow_area = area;
     bool ready = actor && manager && wire_manager == manager && wire_handle && native_wirebug_glow_draw;
     bool drawn = ready && (FIELD(uint8_t, actor, DRAWN) & 1);
-    bool saw = drawn && (saw_buff_active(actor) || SHIELD_WINDOW(actor, saw_ribbon_windows));
-    bool red = drawn &&
-        FIELD(Word, actor, SHIELD_CHARGE) == RED_SHIELD && FIELD(float, actor, SHIELD_TIME) > 0.f;
-    bool sword = drawn && FIELD(Word, actor, CB_FORM) && sword_buff_active(actor);
+    if (!drawn || !same_hunter) charge_glow_clock = 0.f;
+    else {
+        charge_glow_clock += FIELD(float, actor, 0x1c);
+        if (charge_glow_clock >= CHARGE_GLOW_CYCLE) charge_glow_clock -= CHARGE_GLOW_CYCLE;
+    }
     bool spark = drawn && SHIELD_WINDOW(actor, shield_spark_windows);
     bool charge_spark = drawn && SOURCE_SWORD_CHARGE_SPARK && SHIELD_WINDOW(actor, sword_charge_spark_windows);
-    bool enabled[CHARGE_GLOW_COUNT] = {saw, saw, red, sword, sword, spark, charge_spark};
+    bool enabled[CHARGE_GLOW_COUNT] = {
+        [SHIELD_SPARK] = spark, [SWORD_CHARGE_SPARK] = charge_spark,
+    };
+    bool red = drawn && FIELD(Word, actor, SHIELD_CHARGE) == RED_SHIELD && FIELD(float, actor, SHIELD_TIME) > 0.f;
     int phial = drawn ? shield_phial_layer(actor, red) : -1;
     if (phial >= 0) enabled[phial] = true;
     for (unsigned i = 0; i < CHARGE_GLOW_COUNT; ++i) {
@@ -279,6 +291,7 @@ static void update_charge_glows(Word actor)
             float at[3];
             if (!charge_light_point(actor, i, at)) continue;
             unsigned uid = phial_fx ? phial_fx->uid : charge_glow_specs[i].uid;
+            if (i == SWORD_CHARGE_SPARK && !sword_charge_spark_resource) uid = SHIELD_SPARK_UID;
             glow->proof = emit_group2_fx(actor, wire_handle, at, uid);
 #ifdef RISE_CB_TRACE_FEEDBACK
             if (glow->proof && phial_fx)
@@ -405,8 +418,8 @@ static bool emit_phial_visual(Word actor, const float at[3], unsigned uid, enum 
 #ifdef RISE_CB_TRACE_FEEDBACK
     if (proof) {
         if (profile >= PHIAL_SAED_IMPACT && profile <= PHIAL_SAED_COUNTER_ELEMENT) {
-            bool electric = uid == source_body_fx[BODY_SRC_SAED_IMPACT_ELECTRIC].uid;
-            bool elemental = !electric && uid != SAED_IMPACT_UID;
+            bool electric = uid == SAED_GU_ELECTRIC_UID || uid == source_body_fx[BODY_SRC_SAED_IMPACT_ELECTRIC].uid;
+            bool elemental = !electric && uid != SAED_IMPACT_UID && uid != SAED_GU_CORE_UID;
             forge_log(1, "[rise-cb] SAED FX %s element %u UID %u at %.1f %.1f %.1f",
                 elemental ? "column" : electric ? "electric" : "shock",
                 elemental ? uid - SAED_ELEMENT_UID : 0,
@@ -484,15 +497,20 @@ static bool show_phial_visual(Word actor, const float at[3], enum PhialProfile p
         Call weapon_property = (Call)(uintptr_t)FIELD(Word, FIELD(Word, actor, 0), 0x15c);
         kind = weapon_property(actor, 17, 0, 0);
     }
-    /* Keep the dry fire and water-refraction layers. Other phial visuals
-       use the impact main layer; native weapon contact effects are separate. */
-    bool use_element_layer = kind == 1 || kind == 2;
+    bool elemental_saed = profile == PHIAL_SAED_ELEMENT || profile == PHIAL_SAED_COUNTER_ELEMENT;
+    bool use_element_layer = kind == 1 || kind == 2 || (elemental_saed && kind >= 3 && kind <= 5);
     if (small && !use_element_layer) {
         /* Source EPV 250:210, 250:220 and 250:510 all use 20_0020. */
         const unsigned layer = BODY_SRC_PIN_PHIAL_BURST;
         return schedule_phial_visual(actor, at, source_body_fx[layer].uid, source_body_fx[layer].delay, profile);
     }
     float center[3] = {at[0], at[1] + (small ? 0.f : use_element_layer ? 128.f : 35.f), at[2]};
+    if (profile == PHIAL_SAED_IMPACT && saed_gu_core_resource && saed_gu_electric_resource) {
+        bool core = schedule_phial_visual(actor, center, SAED_GU_CORE_UID, 0, profile);
+        center[1] += 28.f;
+        return core && schedule_phial_visual(actor, center, SAED_GU_ELECTRIC_UID,
+            source_body_fx[BODY_SRC_SAED_IMPACT_ELECTRIC].delay, profile);
+    }
     if (dash) {
         const unsigned layers[] = {BODY_SRC_AIRDASH_PHIAL_RING, BODY_SRC_AIRDASH_PHIAL_FLASH};
         for (unsigned i = 0; i < sizeof(layers) / sizeof(*layers); ++i) {

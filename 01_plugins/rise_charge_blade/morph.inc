@@ -63,7 +63,9 @@ enum WeaponAssembly { ASSEMBLY_NATIVE, ASSEMBLY_BACK, ASSEMBLY_SWORD, ASSEMBLY_A
 #include "draw_mount.inc"
 
 static bool leaving_wire_landing_for_gait(Word actor);
+#ifdef RISE_LS_ITEMS
 static bool wall_run_carries_weapon(Word actor);
+#endif
 static bool field_dive_owned(Word actor);
 static bool wire_air_carries_back_mount(Word actor);
 
@@ -110,7 +112,10 @@ static enum WeaponAssembly private_weapon_assembly(Word actor, Word object, cons
     bool wiredash_active = dash_bound(actor);
     /* GU commits the idle or gait action one update before it binds its
      * motion. The outgoing sheathed clip still needs the back mount. */
-    if (wall_run_carries_weapon(actor) || field_gait_bound(actor) || field_dive_owned(actor) ||
+#ifdef RISE_LS_ITEMS
+    if (wall_run_carries_weapon(actor)) return ASSEMBLY_BACK;
+#endif
+    if (field_gait_bound(actor) || field_dive_owned(actor) ||
             ((is_action(actor, 1, 0) || leaving_wire_landing_for_gait(actor)) &&
             !(FIELD(uint8_t, actor, DRAWN) & 1) && (FIELD(uint16_t, actor, MAIN_MOTION) >> 8) == 5))
         return ASSEMBLY_BACK;

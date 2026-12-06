@@ -3,6 +3,31 @@ struct HunterJoy { Word held, previous, pressed, released; };
 static Call native_blade_input;
 static Word input_actor, swallowed;
 
+enum {
+    CB_INPUT_MAPPER = 0x11d42b0, CB_INPUT_EDGE = 0x13f8,
+    CB_COMMAND_BITS = 0x1424, CB_COMBO_BITS = 0x1444, CB_R_COMMAND = 1u << 5,
+};
+static bool can_read_weapon_layout;
+
+static void update_weapon_layout(void)
+{
+    if (!can_read_weapon_layout) return;
+    /* Recomp resolves the R role inside GU's weapon mapper, even when the pad
+     * is idle. Map one virtual WeaponR edge in a private input buffer. The
+     * local-player flag, held buttons and combo bits stay zero. No action is
+     * submitted and Recomp keeps the real hunter's per-weapon bindings. */
+    static Word sample[CB_COMBO_BITS / sizeof(Word) + 1];
+    sample[CB_INPUT_EDGE / sizeof(Word)] = HUNTER_WEAPON_R;
+    sample[CB_COMMAND_BITS / sizeof(Word)] = 0;
+    call(CB_INPUT_MAPPER, (Word)(uintptr_t)sample, 0, 0, 0);
+    bool shared = !(sample[CB_COMMAND_BITS / sizeof(Word)] & CB_R_COMMAND);
+    if (shared != shared_weapon_r) {
+        shared_weapon_r = shared;
+        swallowed = 0;
+        forge_log(1, "[rise-cb] native weapon input: %s", shared ? "GU combined" : "Recomp split");
+    }
+}
+
 static Word blade_input(Word actor, Word b, Word c, Word d)
 {
     Word pad = FIELD(Word, base, PAD_SINGLETON);
@@ -11,6 +36,7 @@ static Word blade_input(Word actor, Word b, Word c, Word d)
         return native_blade_input(actor, b, c, d);
     }
 
+    update_weapon_layout();
     struct HunterJoy *joy = (struct HunterJoy *)(uintptr_t)(pad + HUNTER_JOY);
     const struct HunterJoy raw = *joy;
     bool drawn = FIELD(uint8_t, actor, DRAWN) & 1;
@@ -37,7 +63,9 @@ static Word blade_input(Word actor, Word b, Word c, Word d)
         (is_action(actor, 4, LEDGE_NATIVE_JUMP) || is_action(actor, 4, LEDGE_NATIVE_ROLL_JUMP) ||
          is_action(actor, 4, LEDGE_NATIVE_DROP)))
         swallowed |= raw.held & (BUTTON_X | combat_weapon);
+#ifdef RISE_LS_ITEMS
     if (actor == wall_runner.actor && is_action(actor, 1, 30)) swallowed |= raw.held & BUTTON_B;
+#endif
     if (!wire && !bar && !wheel && (raw.pressed & BUTTON_Y)) {
         bool sheathing = FIELD(uint16_t, actor, ACTION_GROUP) == 1 &&
             blade_sheathe_request(FIELD(uint16_t, actor, ACTION_NO));
@@ -58,11 +86,11 @@ static Word blade_input(Word actor, Word b, Word c, Word d)
 
 static void install_blade_input(void)
 {
-    void *shared_r = fopen("app:/nativeNX/plugins/rise_charge_blade_shared_r.flag", "rb");
-    if (shared_r) {
-        shared_weapon_r = true;
-        fclose(shared_r);
-    }
+    /* Only use the input-only MHGU 1.4.0 mapper with a known entry and the
+     * WeaponR test at +0x1dc. Another replacement may expect a live hunter. */
+    Word mapper = base + CB_INPUT_MAPPER;
+    can_read_weapon_layout = FIELD(Word, mapper, 0) == 0xe92d41f0 &&
+        FIELD(Word, mapper, 4) == 0xe1a04000 && FIELD(Word, mapper, 0x1dc) == 0xebd22d2a;
     Word address = base + 0x2a79cc;
     Word first = FIELD(Word, address, 0), second = FIELD(Word, address, 4);
     bool original = first == 0xe92d4ff0 && second == 0xe24dd014;
@@ -72,6 +100,7 @@ static void install_blade_input(void)
         forge_hook_create((void *)(uintptr_t)address, (void *)blade_input, (void **)&native_blade_input);
     forge_log(native_blade_input ? 1 : 3, "[rise-cb] Recomp input %s",
         native_blade_input ? "ready" : "hook unavailable");
-    if (native_blade_input && shared_weapon_r)
-        forge_log(1, "[rise-cb] using shared native R for dash and weapon");
+    if (native_blade_input)
+        forge_log(can_read_weapon_layout ? 1 : 3, "[rise-cb] %s", can_read_weapon_layout ?
+            "using GU combined R or Recomp's native split" : "unknown input mapper, using GU combined R");
 }

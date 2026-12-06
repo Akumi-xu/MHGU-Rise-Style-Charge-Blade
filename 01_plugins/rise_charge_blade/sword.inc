@@ -67,7 +67,10 @@ static bool sword_hit_live;
 static bool sword_phial_pending, sword_rumbled;
 static Word sword_buff_actor;
 static float sword_buff_left;
+static struct BladeEntryTurn sword_pressure_turn;
 static bool pressure_burst_pending;
+static bool charge_torso_pending;
+static bool emit_sword_charge_flash(Word actor);
 static unsigned sword_load_action(Word actor);
 static bool pressure_follow(Word actor, unsigned follow);
 
@@ -132,12 +135,14 @@ static bool bind_sword_blended(Word actor, enum SwordMove move, float start, uns
     sword_slot = bound;
     sword_actor = actor;
     sword_move = move;
+    charge_torso_pending = move == SWORD_CHARGE_START;
     sword_buffer = 0;
     sword_chord = (struct CommandChord){0};
     sword_hits_started = 0;
     sword_rumbled = false;
     sword_hit_live = sword_phial_pending = false;
     sword_art_slot = NO_ART_SLOT;
+    sword_pressure_turn = (struct BladeEntryTurn){0};
     pressure_burst_pending = move == SWORD_PRESSURE && FIELD(Word, actor, SHIELD_CHARGE) == RED_SHIELD;
     if (move == SWORD_PRESSURE && !FIELD(Word, actor, CB_FORM)) set_blade_form(actor, 1);
     if (pressure_burst_pending) {
@@ -201,6 +206,8 @@ static bool update_sword_charge(Word actor, float frame)
     if (sword_move == SWORD_CHARGE_CUE) {
         if (frame >= 26.f) next_sword_at(actor, SWORD_CHARGE_START, 28.f);
     } else if (sword_move == SWORD_CHARGE_START) {
+        if (charge_torso_pending && frame >= 37.f && emit_sword_charge_flash(actor))
+            charge_torso_pending = false;
         if (!held && frame >= 10.f)
             next_sword(actor, frame >= 37.f ? SWORD_DOUBLE : SWORD_SHORT);
         else if (frame >= 50.f)
@@ -496,6 +503,7 @@ static bool update_sword(Word actor)
     }
     if (charge_stage(sword_move)) return update_sword_charge(actor, frame);
     const struct SwordMotion *motion = &sword_motions[sword_move];
+    if (sword_move == SWORD_PRESSURE) step_blade_entry_turn(actor, &sword_pressure_turn, frame);
     if (sword_move == SWORD_PRESSURE && pressure_burst_pending && frame >= 59.f) {
         pressure_burst_pending = false;
         spawn_positioned_phial(actor, 100.f, 150.f, PHIAL_HIGH_PRESSURE);

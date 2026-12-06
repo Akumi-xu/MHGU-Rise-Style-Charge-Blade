@@ -223,16 +223,26 @@ static Word shell_effect(Word shell, Word effect, Word descriptor, Word d)
 {
     const struct PhialHit *hit = descriptor ? find_area_hit(shell) : 0;
     bool axe = descriptor && has_axe_phial_visual(shell);
+    bool pressure = false;
+#ifndef RISE_LS_ITEMS
+    const struct PhialFeedback *feedback = descriptor ? find_phial_feedback(shell) : 0;
+    pressure = feedback && feedback->high_pressure_visual;
+#endif
     bool area = hit && hit->has_phial_visual &&
         (hit->row == SAED_IMPACT_ROW || hit->row == SAED_COUNTER_IMPACT_ROW ||
          hit->row == SAED_ELEMENT_ROW || hit->row == SAED_COUNTER_ELEMENT_ROW ||
-         hit->row == AIRDASH_ELEMENT_ROW || (hit->row >= GUARD_IMPACT_ROW && hit->row <= PIN_ELEMENT_ROW));
-    if (axe || area) {
+         hit->row == AIRDASH_IMPACT_ROW || hit->row == AIRDASH_ELEMENT_ROW ||
+         (hit->row >= GUARD_IMPACT_ROW && hit->row <= PIN_ELEMENT_ROW));
+    if (axe || area || pressure) {
         /* The shared native blast also owns its tied sound. Keep it as a
            smaller ground flare so it does not cover the source burst. */
-        for (unsigned axis = 0; axis < 3; ++axis) FIELD(float, descriptor, 64 + 4 * axis) *= .42f;
+        bool compact = pressure || (area && (hit->row == SAED_IMPACT_ROW ||
+            hit->row == SAED_COUNTER_IMPACT_ROW || hit->row == AIRDASH_IMPACT_ROW));
+        float scale = compact ? .26f : .42f;
+        for (unsigned axis = 0; axis < 3; ++axis) FIELD(float, descriptor, 64 + 4 * axis) *= scale;
 #ifdef RISE_CB_TRACE_FEEDBACK
-        const char *profile = axe ? "Axe discharge" : hit->row == AIRDASH_ELEMENT_ROW ? "Air Dash" :
+        const char *profile = pressure ? "High Pressure" : axe ? "Axe discharge" :
+            hit->row == AIRDASH_IMPACT_ROW || hit->row == AIRDASH_ELEMENT_ROW ? "Air Dash" :
             hit->row == PIN_IMPACT_ROW || hit->row == PIN_ELEMENT_ROW ? "Firing Pin" :
             hit->row == GUARD_IMPACT_ROW || hit->row == GUARD_ELEMENT_ROW ? "Guard" : "SAED";
         forge_log(1, "[rise-cb] %s base flare reduced for %08x", profile, shell);

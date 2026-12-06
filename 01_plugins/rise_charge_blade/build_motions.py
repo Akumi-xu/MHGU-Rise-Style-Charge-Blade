@@ -65,6 +65,7 @@ WALL_RUN_MOTIONS = (
     (34, 425), (38, 426), (42, 427),
 )
 WALL_RUN_LIP = (420, 428)
+WALL_ONLY_SLOTS = frozenset(slot for _, slot in (*WALL_RUN_MOTIONS, WALL_RUN_LIP)) | {429}
 WALL_RUN_LOOPS = {407, 409, 411, 413, 415}
 FIELD_GAIT_LOOPS = FIELD_SLOPE_SLOTS | {366, 394, 395, 398}
 # Four CommonTree start families, each with 45/90/135/180-degree
@@ -284,6 +285,27 @@ def settle_sheathe_root(values, exit_frame):
     return result + [values[exit_frame]] * (len(values) - settled)
 
 
+def wire_wait_lines(wire):
+    standing = wire.curves(15, {"Root"}, kinds=(0,))["Root", 0]
+    heights = [100 * (standing.sample(frame)[1] - standing.sample(0)[1])
+               for frame in range(int(wire.motions[15]["frames"]) + 1)]
+    first = next(i for i, y in enumerate(heights) if abs(y) > 1e-5) - 1
+    return [
+        f"enum {{ WIRE_WAIT_LIFT_START = {first} }};",
+        "static const float wire_wait_lift[] = {" + ", ".join(f"{v:.9e}f" for v in heights[first:]) + "};",
+        "",
+    ]
+
+
+def write_wire_wait_data(output):
+    pak = Pak(RISE_PAK)
+    try:
+        wire = MotionList(pak.data(9001))
+    finally:
+        pak.f.close()
+    output.write_text("\n".join(wire_wait_lines(wire)), encoding="ascii")
+
+
 def write_wall_run_data(output):
     pak = Pak(RISE_PAK)
     try:
@@ -308,18 +330,13 @@ def write_wall_run_data(output):
     for frame in range(int(wire.motions[34]["frames"]) + 1):
         delta = [100 * (a - b) for a, b in zip(root.sample(frame), origin, strict=True)]
         kick.append("    {" + ", ".join(f"{v:.9e}f" for v in delta) + "},")
-    standing = wire.curves(15, {"Root"}, kinds=(0,))["Root", 0]
-    heights = [100 * (standing.sample(frame)[1] - standing.sample(0)[1])
-               for frame in range(int(wire.motions[15]["frames"]) + 1)]
-    first = next(i for i, y in enumerate(heights) if abs(y) > 1e-5) - 1
     output.write_text("\n".join([
         "/* Bank 4 wall-local displacements from F0, in GU units. */",
         "struct WallRunRoot { unsigned offset, end; };",
         "static const struct WallRunRoot wall_run_clips[] = {", *clips, "};",
         "static const float wall_run_root[][2] = {", *curves, "};",
         "static const float wall_kick_root[][3] = {", *kick, "};",
-        f"enum {{ WIRE_WAIT_LIFT_START = {first} }};",
-        "static const float wire_wait_lift[] = {" + ", ".join(f"{v:.9e}f" for v in heights[first:]) + "};", "",
+        *wire_wait_lines(wire),
     ]), encoding="ascii")
 
 
@@ -364,7 +381,7 @@ def encode_motion_batch(original, clips):
     return bytes(bank)
 
 
-def motion_sources(source, common, wire):
+def motion_sources(source, common, wire, include_wall=True):
     motions = [(source, motion, slot) for motion, slot in MOTIONS + EXTENDED_MOTIONS]
     motions.append((common, *COMMON_ROLL))
     motions.extend((common, motion, slot) for motion, slot in WIRE_FIELD_LAND_MOTIONS)
@@ -372,14 +389,15 @@ def motion_sources(source, common, wire):
     motions.extend((common, blend[1], slot) for slot, blend in FIELD_DIRECTIONAL_STARTS.items())
     motions.extend((wire, motion, slot) for motion, slot in WIRE_MOTIONS + WIRE_LAND_MOTIONS)
     motions.extend((common, motion, slot) for motion, slot in FIELD_ESCAPE_MOTIONS)
-    motions.extend((wire, motion, slot) for motion, slot in WALL_RUN_MOTIONS)
-    motions.append((common, *WALL_RUN_LIP))
-    return motions
+    if include_wall:
+        motions.extend((wire, motion, slot) for motion, slot in WALL_RUN_MOTIONS)
+        motions.append((common, *WALL_RUN_LIP))
+    return motions if include_wall else [entry for entry in motions if entry[2] not in WALL_ONLY_SLOTS]
 
 
 def make_bank(original, source, common, wire):
     stock = gu_lmt.anims(original)
-    motions = motion_sources(source, common, wire)
+    motions = motion_sources(source, common, wire, include_wall=False)
     slots = {slot for _, _, slot in motions}
     if (len(stock) != 256 or len(slots) != len(motions) or
             any(stock[slot] for slot in slots if slot < len(stock)) or

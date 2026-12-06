@@ -212,6 +212,7 @@ static bool airdash_bound(Word actor);
 static bool airdash_uses_landing_mount(Word actor);
 static bool scroll_evade_wrist_handoff(Word actor, const struct DrawMountClip *outgoing);
 static bool back_air_mount_active(Word actor);
+static bool airdash_morph_mount_active(Word actor);
 static bool back_air_draws_axe(Word actor);
 
 static float draw_mount_root(float value)
@@ -336,13 +337,14 @@ static void apply_draw_mount(Word object, Word actor, unsigned part, const struc
     bool shield_bridge = clip == &mount_clips[LOAD_SHIELD_BRIDGE_SLOT] ||
         clip == &mount_clips[RELEASE_SHIELD_CUE_SLOT];
     bool morph_bridge = clip == &mount_clips[MORPH_ED2_NORMAL] || clip == &mount_clips[MORPH_ED2_COUNTER] ||
-        pressure_morph || neutral_sword_morph || ready_sword_morph || neutral_morph_handoff;
+        clip == &mount_clips[ADVANCE_MORPH_SLOT] || pressure_morph || neutral_sword_morph ||
+        ready_sword_morph || neutral_morph_handoff;
     bool watch_shield_handoff = part == 1 && (counter_guard || counter_success ||
         ready_guard || shield_bridge || morph_bridge || clip == &mount_clips[sword_motions[SWORD_PRESSURE].slot]);
     bool changed_clip = !same_equipment || draw_mount_pose[part].clip != clip;
     bool from_scroll = same_equipment && changed_clip &&
         scroll_evade_wrist_handoff(actor, draw_mount_pose[part].clip);
-    bool from_back_air = same_equipment && changed_clip && back_air;
+    bool from_air_mount = same_equipment && changed_clip && (back_air || airdash_morph_mount_active(actor));
     /* Both parts arrive on the blade wrist on frame zero of the Ready morph. */
     unsigned part_bit = 1u << part;
     bool from_ready_morph = ready_axe_morph && ready_morph_mount.actor == actor &&
@@ -358,6 +360,9 @@ static void apply_draw_mount(Word object, Word actor, unsigned part, const struc
            draw_mount_pose[part].clip == &mount_clips[MORPH_SWORD_START]) && morph_slot == MORPH_NORMAL_SWORD) ||
          (draw_mount_pose[part].clip == &mount_clips[MORPH_ED2_COUNTER] && morph_slot == MORPH_SWORD_MAIN_SLOT));
     const struct DrawMountClip *outgoing_clip = draw_mount_pose[part].clip;
+    bool from_advance_morph = same_equipment && changed_clip &&
+        outgoing_clip == &mount_clips[ADVANCE_MORPH_SLOT] &&
+        sword_active(actor) && sword_move == SWORD_ROUND;
     bool from_morph_guard = part == 1 && same_equipment && changed_clip && morph_recoil_active(actor) &&
         (outgoing_clip == &mount_clips[MORPH_ED2_COUNTER] ||
          (draw_mount_pose[part].wrist_handoff &&
@@ -374,8 +379,8 @@ static void apply_draw_mount(Word object, Word actor, unsigned part, const struc
         draw_mount_pose[part].last_parent != hand && draw_mount_pose[part].last_wrist_valid;
     if (changed_clip || changed_wrist || from_ready_morph) {
         draw_mount_pose[part].blending = same_equipment || from_ready_morph;
-        bool continuing_handoff = from_scroll || from_back_air || from_shield_charge || from_axe_morph || from_morph_guard ||
-            from_ready_guard || from_ready_morph;
+        bool continuing_handoff = from_scroll || from_air_mount || from_shield_charge || from_axe_morph ||
+            from_advance_morph || from_morph_guard || from_ready_guard || from_ready_morph;
         draw_mount_pose[part].wrist_handoff = changed_wrist || continuing_handoff;
         draw_mount_pose[part].fixed_handoff_rotation = continuing_handoff ||
             (changed_wrist && (ready_guard || shield_bridge || morph_bridge));

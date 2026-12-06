@@ -94,6 +94,7 @@ static bool bind_axe_blended(Word actor, enum AxeMove move, float start, unsigne
     if (axe_move == AXE_SAW_CUT) {
         if (FIELD(Word, actor, CB_FORM)) set_blade_form(actor, 0);
         set_saw_buff(actor);
+        emit_blade_steam_fx(actor, false);
     }
     return true;
 }

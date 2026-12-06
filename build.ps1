@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$GURomfs,
     [Parameter(Mandatory)][string]$SunbreakRomfs,
@@ -23,7 +23,7 @@ if (!(Test-Path -LiteralPath (Join-Path $rise 're_chunk_000.pak.patch_001.pak') 
 $Python = (Get-Command $Python -ErrorAction Stop).Source
 if (!$Output) {
     $mode = if ($SharedR) { '-Shared-R' } else { '' }
-    $Output = Join-Path $source "build/MHGU-Rise-Style-Charge-Blade_v0.10$mode-Recomp.zip"
+    $Output = Join-Path $source "build/MHGU-Rise-Style-Charge-Blade_v0.12$mode-Recomp.zip"
 }
 $Output = [IO.Path]::GetFullPath($Output)
 if (Test-Path -LiteralPath $Output) { throw "Output already exists: $Output" }

@@ -49,7 +49,7 @@ extern void forge_patch_disable(CounterPatch *);
 extern void forge_patch_destroy(CounterPatch *);
 static CounterPatch counter_patches[7];
 #ifndef RISE_LS_ITEMS
-static bool shared_weapon_r;
+static bool shared_weapon_r = true;
 #endif
 
 static Word gameplay_pad(void)
@@ -280,6 +280,13 @@ static void face_heading(Word actor, uint16_t heading);
 
 enum { BLADE_ENTRY_TURN_FRAMES = 10 };
 struct BladeEntryTurn { uint16_t from; int16_t delta; };
+
+static int limit_blade_turn(int turn, int limit)
+{
+    if (turn > limit) return limit;
+    if (turn < -limit) return -limit;
+    return turn;
+}
 
 static void step_blade_entry_turn(Word actor, struct BladeEntryTurn *turn, float frame)
 {
@@ -818,6 +825,8 @@ static Word guard_update(Word actor, Word b, Word c, Word d)
         if (frame < 38.f) return 0;
         counter_actor = 0;
         start_pressure_slash(actor);
+        if (sword_active(actor) && sword_move == SWORD_PRESSURE && pressure_burst_pending)
+            emit_blade_steam_fx(actor, false);
         return 0;
     }
     if (counter_phase == SAW_PREP && motion == 0x500 + SAW_PREP_SLOT) {

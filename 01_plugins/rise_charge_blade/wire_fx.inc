@@ -17,7 +17,15 @@ static const struct { const char *path; uint16_t uid; uint8_t delay, life; } sou
 };
 static Word source_body_resources[SOURCE_BODY_COUNT];
 static Word scroll_flash_resource[2];
-static Word scroll_arc_resource[2], steam_resource[2];
+static Word scroll_arc_resource[2], scroll_evade_motes_resource, steam_resource[2];
+enum TorsoFlash { TORSO_CHARGE, TORSO_SWAP, TORSO_EVADE, TORSO_AIKI, TORSO_COUNTER, TORSO_COUNT };
+enum { TORSO_FLASH_UID = 0x3ec5 };
+static const char *const torso_flash_paths[TORSO_COUNT] = {
+    "effect/rise_cb/torso_charge", "effect/rise_cb/torso_swap", "effect/rise_cb/torso_evade",
+    "effect/rise_cb/torso_aiki", "effect/rise_cb/torso_counter",
+};
+static Word torso_flash_resources[TORSO_COUNT];
+static Word equipment_spark_resource;
 static Word pin_mark_resource[2];
 enum { READY_FLASH_UID = 0x3e54, READY_LIGHT_UID = 0x3e55 };
 enum { WIRE_ARRIVE_UID = 0x3e56, WIRE_MOTES_UID = 0x3e57 };
@@ -63,15 +71,19 @@ static bool wire_path_matches(Word object, const char *path)
     return false;
 }
 
-static Word saw_rim_resource, red_shield_resource, red_sword_resource, saed_impact_resource;
-static Word shield_spark_resource;
+static Word saw_rim_resource, vent_plume_resource, red_sword_resource, saed_impact_resource;
+static Word saed_gu_core_resource, saed_gu_electric_resource;
+static Word shield_spark_resource, sword_charge_spark_resource, red_sword_start_resource, vent_throat_resource;
 #include "shield_phial_fx.h"
 static Word shield_phial_resource[SHIELD_PHIAL_EFFECTS];
-enum { SAW_RIM_UID = 0x3e70, RED_SHIELD_UID, SAED_IMPACT_UID, SAED_ELEMENT_UID };
+enum { SAW_RIM_UID = 0x3e70, VENT_PLUME_UID, SAED_IMPACT_UID, SAED_ELEMENT_UID };
+enum { SAED_GU_CORE_UID = 0x3ec0, SAED_GU_ELECTRIC_UID };
 enum { SWAP_RED_UID = 0x3e79, SWAP_BLUE_UID, REDIRECTION_GLOW_UID, SWAP_FLASH_UID, REDIRECTION_FLASH_UID };
 enum { SWAP_ARC_UID = 0x3e7e, SWAP_WAKE_UID, STEAM_PLUME_UID = 0x3e89, STEAM_CORE_UID };
 enum { RED_SWORD_UID = 0x3e80, CPP_CHARGE_RING_UID = 0x3e8b };
 enum { SHIELD_SPARK_UID = 0x3e82 };
+enum { SWORD_CHARGE_SPARK_UID = 0x3ec2, RED_SWORD_START_UID, SCROLL_EVADE_MOTES_UID };
+enum { VENT_THROAT_UID = TORSO_FLASH_UID + TORSO_COUNT, EQUIPMENT_SPARK_UID };
 
 static bool load_wire_fx(void)
 {
@@ -123,6 +135,8 @@ static bool load_wire_fx(void)
         if (wire_path_matches(object, "effect/rise_cb/cpp_charge_ring")) cpp_charge_ring_resource = object;
         for (unsigned layer = 0; layer < SOURCE_BODY_COUNT; ++layer)
             if (wire_path_matches(object, source_body_fx[layer].path)) source_body_resources[layer] = object;
+        for (unsigned flash = 0; flash < TORSO_COUNT; ++flash)
+            if (wire_path_matches(object, torso_flash_paths[flash])) torso_flash_resources[flash] = object;
         if (wire_path_matches(object, "effect/rise_cb/swap_red")) scroll_glow_resource[0] = object;
         if (wire_path_matches(object, "effect/rise_cb/swap_blue")) scroll_glow_resource[1] = object;
         if (wire_path_matches(object, "effect/rise_cb/redirection")) scroll_glow_resource[2] = object;
@@ -130,15 +144,22 @@ static bool load_wire_fx(void)
         if (wire_path_matches(object, "effect/rise_cb/redirection_flash")) scroll_flash_resource[1] = object;
         if (wire_path_matches(object, "effect/rise_cb/swap_arc")) scroll_arc_resource[0] = object;
         if (wire_path_matches(object, "effect/rise_cb/swap_wake")) scroll_arc_resource[1] = object;
+        if (wire_path_matches(object, "effect/rise_cb/scroll_evade_motes")) scroll_evade_motes_resource = object;
         if (wire_path_matches(object, "effect/rise_cb/vent_steam")) steam_resource[0] = object;
         if (wire_path_matches(object, "effect/rise_cb/vent_steam_core")) steam_resource[1] = object;
         if (wire_path_matches(object, "effect/rise_cb/saw_rim")) saw_rim_resource = object;
-        if (wire_path_matches(object, "effect/rise_cb/red_shield")) red_shield_resource = object;
+        if (wire_path_matches(object, "effect/rise_cb/discharge_plume")) vent_plume_resource = object;
         if (wire_path_matches(object, "effect/rise_cb/red_sword")) red_sword_resource = object;
         if (wire_path_matches(object, "effect/rise_cb/shield_spark")) shield_spark_resource = object;
+        if (wire_path_matches(object, "effect/rise_cb/sword_charge_spark")) sword_charge_spark_resource = object;
+        if (wire_path_matches(object, "effect/rise_cb/red_sword_start")) red_sword_start_resource = object;
+        if (wire_path_matches(object, "effect/rise_cb/discharge_throat")) vent_throat_resource = object;
+        if (wire_path_matches(object, "effect/rise_cb/equipment_spark")) equipment_spark_resource = object;
         for (unsigned variant = 0; variant < SHIELD_PHIAL_EFFECTS; ++variant)
             if (wire_path_matches(object, shield_phial_fx[variant].path)) shield_phial_resource[variant] = object;
         if (wire_path_matches(object, "effect/rise_cb/saed_impact")) saed_impact_resource = object;
+        if (wire_path_matches(object, "effect/rise_cb/saed_gu_core")) saed_gu_core_resource = object;
+        if (wire_path_matches(object, "effect/rise_cb/saed_gu_electric")) saed_gu_electric_resource = object;
         if (wire_path_matches(object, "effect/rise_cb/pin_impact")) pin_mark_resource[0] = object;
         if (wire_path_matches(object, "effect/rise_cb/pin_element")) pin_mark_resource[1] = object;
         if (FIELD(Word, object, 0) == base + 0x175261c &&
@@ -294,7 +315,7 @@ static void draw_wirebug_glow(Word generator, Word render, Word pass, Word outpu
             for (unsigned sample = 0; sample < 2; ++sample)
                 for (unsigned i = 0; i < 3; ++i)
                     FIELD(float, particle, 0x20 + 16 * sample + 4 * i) = point[i];
-            float width = 1.f, height = 1.f;
+            float width = 1.f, height = 1.f, minimum_aspect = 0.f, short_axis_gain = 1.f;
             if (resource == scroll_arc_resource[0] || resource == scroll_arc_resource[1]) {
                 width = 2.8f;
                 height = 2.3f;
@@ -303,9 +324,26 @@ static void draw_wirebug_glow(Word generator, Word render, Word pass, Word outpu
             } else if (resource == scroll_flash_resource[1]) {
                 width = 2.75f;
                 height = 1.5f;
+            } else if (resource == vent_plume_resource || resource == vent_throat_resource) {
+                width = 2.3f;
+                height = 3.0f;
+                minimum_aspect = .68f;
+                short_axis_gain = 1.8f;
             } else if (resource == steam_resource[0] || resource == steam_resource[1]) {
                 width = 2.3f;
                 height = 3.0f;
+            } else if (resource == sword_charge_spark_resource) {
+                width = height = 2.45f;
+                minimum_aspect = .43f;
+                short_axis_gain = 2.08f;
+            }
+            for (unsigned flash = 0; flash < TORSO_COUNT; ++flash) {
+                if (resource != torso_flash_resources[flash]) continue;
+                width = 3.35f;
+                height = 3.15f;
+                minimum_aspect = .83f;
+                short_axis_gain = 2.86f;
+                break;
             }
             /* The GU type-0 draw reads X/Y size from the two interpolation
                samples at 0x70/0x78. Keep other generators and the sim state native. */
@@ -315,8 +353,19 @@ static void draw_wirebug_glow(Word generator, Word render, Word pass, Word outpu
                     unsigned at = 0x70 + 16 * sample;
                     original_scale[sample][0] = FIELD(float, particle, at);
                     original_scale[sample][1] = FIELD(float, particle, at + 8);
-                    FIELD(float, particle, at) = width * original_scale[sample][0];
-                    FIELD(float, particle, at + 8) = height * original_scale[sample][1];
+                    float x = original_scale[sample][0], y = original_scale[sample][1];
+                    float extent_x = (x < 0.f ? -x : x) * width;
+                    float extent_y = (y < 0.f ? -y : y) * height;
+                    /* Bound the long axis from the short axis. Some native
+                       sprites use a very long streak at the apex. */
+                    if (minimum_aspect > 0.f) {
+                        float thickness = (extent_x < extent_y ? extent_x : extent_y) * short_axis_gain;
+                        float limit = thickness / minimum_aspect;
+                        extent_x = extent_x < thickness ? thickness : extent_x > limit ? limit : extent_x;
+                        extent_y = extent_y < thickness ? thickness : extent_y > limit ? limit : extent_y;
+                    }
+                    FIELD(float, particle, at) = x < 0.f ? -extent_x : extent_x;
+                    FIELD(float, particle, at + 8) = y < 0.f ? -extent_y : extent_y;
                 }
             }
         }

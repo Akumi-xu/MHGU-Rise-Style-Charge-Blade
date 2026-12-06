@@ -66,8 +66,15 @@ static bool stage_load(Word actor, enum LoadPhase phase)
 
 static void start_pressure_slash(Word actor)
 {
+    /* Nodes 4194/4195 -> 4196 use the lever on release and a 40 degree limit. */
+    uint16_t heading = FIELD(uint16_t, actor, HEADING);
+    int turn = limit_blade_turn((int16_t)(input_heading(actor) - heading), 7282);
     load_actor = 0;
     next_sword(actor, SWORD_PRESSURE);
+    if (sword_actor == actor && sword_move == SWORD_PRESSURE) {
+        sword_pressure_turn = (struct BladeEntryTurn){heading, (int16_t)turn};
+        face_heading(actor, heading);
+    }
 }
 
 static bool load_x_follow(Word actor, bool held)

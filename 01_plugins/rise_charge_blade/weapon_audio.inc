@@ -44,6 +44,7 @@ typedef Word (*TerrainSound)(Word manager, Word actor, Word request, Word attach
                              Word position_mode, Word family, Word foot);
 static TerrainSound native_terrain_sound;
 enum { NATIVE_MATERIAL_FAMILY = 9 };
+#ifdef RISE_LS_ITEMS
 #include "wall_audio_data.h"
 static struct BladeSoundBank wall_contact_sound = {
     .archive_path = "arc/forge/rise_cb_wall_audio",
@@ -85,6 +86,7 @@ static void install_wall_sound(void)
         forge_hook_create((void *)(uintptr_t)(base + 0x1831cc), (void *)remember_wall_surface,
             (void **)&native_wall_raycast);
 }
+#endif
 
 typedef void (*PlayPositionedRequest)(Word, unsigned, Word, unsigned, Word, const float *, Word);
 static PlayPositionedRequest original_positioned_request;
@@ -1017,7 +1019,7 @@ static void update_weapon_audio(Word actor)
     static unsigned slot, cursor;
     static float last;
     if (!actor) {
-#if RISE_CB_SOURCE_PHIAL_AUDIO
+#if RISE_CB_SOURCE_PHIAL_AUDIO && defined(RISE_LS_ITEMS)
         wall_sound_surface.actor = 0;
 #endif
         update_sword_ready_sound(0, 0.f, 0);
@@ -1052,8 +1054,8 @@ static void update_weapon_audio(Word actor)
     update_scroll_feedback(actor, gu_request, rise_request, rise_count, scroll_bank);
     unsigned current = current_blade_slot(actor);
     float frame = FIELD(float, actor, MAIN_FRAME);
+#if RISE_CB_SOURCE_PHIAL_AUDIO && defined(RISE_LS_ITEMS)
     bool crest = false;
-#if RISE_CB_SOURCE_PHIAL_AUDIO
     unsigned native_motion = FIELD(uint16_t, actor, MAIN_MOTION);
     crest = (native_motion == 73 || native_motion == 71) && wall_crest_active(actor);
     if (crest) {
@@ -1095,7 +1097,11 @@ static void update_weapon_audio(Word actor)
         float step = FIELD(float, actor, 0x1c);
         bool counter_contact = current == COUNTER_SUCCESS_SLOT && actor == counter_actor &&
             counter_phase == COUNTER_SUCCESS && frame < 10.f;
-        float entry = counter_contact || frame <= step + .01f || (crest && frame <= 3.f + step) ? 0.f : frame;
+        bool starts_at_entry = counter_contact || frame <= step + .01f;
+#if RISE_CB_SOURCE_PHIAL_AUDIO && defined(RISE_LS_ITEMS)
+        starts_at_entry |= crest && frame <= 3.f + step;
+#endif
+        float entry = starts_at_entry ? 0.f : frame;
         while (cursor < end && cb_cues[cursor].frame < entry - .01f) ++cursor;
     }
     last = frame;
@@ -1158,6 +1164,9 @@ static void update_weapon_audio(Word actor)
         }
         if (kind == CB_BLADE_FX || kind == CB_SHIELD_FX || kind == CB_CHARGE_START || kind == CB_GROUND_FX) {
             if (kind == CB_CHARGE_START && source_sword_charge_spark_ready()) continue;
+            if (kind == CB_BLADE_FX && value == 650 && current == sword_motions[SWORD_DOUBLE].slot &&
+                    torso_flash_resources[TORSO_CHARGE] &&
+                    emit_body_feedback_fx(actor, BODY_BLADE_SPARK, false)) continue;
             Word effect = kind == CB_CHARGE_START ? start_weapon_charge_fx(actor) : play_weapon_fx(actor, kind, value);
 #ifdef RISE_CB_TRACE_FEEDBACK
             forge_log(1, "[rise-cb] GU effect slot %u frame %.1f UID %u result %x handle %x",
@@ -1199,6 +1208,7 @@ static void update_weapon_audio(Word actor)
                  (current == COUNTER_SUCCESS_SLOT && cb_cues[cue].rise_request == CPP_CONFIRM_REQUEST)))
             continue;
 #if RISE_CB_SOURCE_PHIAL_AUDIO
+#ifdef RISE_LS_ITEMS
         if (kind == CB_WALL_SOUND) {
             static uint8_t previous[WALL_SOUND_COUNT];
             unsigned material = wall_sound_surface.material;
@@ -1217,6 +1227,7 @@ static void update_weapon_audio(Word actor)
 #endif
             continue;
         }
+#endif
         if (kind == CB_TERRAIN_SOUND || kind == CB_SCROLL_FOOTSTEP || kind == CB_LIGHT_TERRAIN) {
             static uint8_t previous[GROUND_RIGHT_ALIAS];
             bool scroll_footstep = kind == CB_SCROLL_FOOTSTEP;

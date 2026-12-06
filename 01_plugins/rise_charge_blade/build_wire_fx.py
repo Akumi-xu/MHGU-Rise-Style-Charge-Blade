@@ -4,6 +4,7 @@ import struct
 import sys
 
 import numpy as np
+from PIL import Image, ImageChops
 
 PROJECT = Path(__file__).resolve().parent
 ROOT = PROJECT.parents[1]
@@ -11,7 +12,7 @@ sys.path.insert(0, str(ROOT / "05_reference/fx_test23/source_reference"))
 sys.path.insert(0, str(ROOT / "06_tools/appearance_studio/vendor"))
 from build_effect_assets import entries, pack, pel_groups
 from effect_resource_graph import dependency_closure
-from texwrite import encode_tex
+from texwrite import decode_tex, encode_tex, parse_tex
 from build_pin_fx import SOURCE_BODY_LAYERS, build_weapon_mark_atlases
 
 EFX, PEL = 0x6D5AE854, 0x5A525C16
@@ -43,11 +44,89 @@ BUG_MODEL = "effect/base/ems017_00_000"
 WIRE_PEL = "effect/pel/pl/rise_cb_wire"
 AIRDASH_IMPACT_UID = 0x3e96
 SOURCE_BODY_FIRST_UID = 0x3e8c
+GU_SAED_LAYERS = (
+    ("saed_gu_core", 0x3ec0, "saed_impact", 0x3e72, 0xFF56BFFF, 1.8),
+    ("saed_gu_electric", 0x3ec1, "saed_impact_electric", 0x3e9b, 0xFF55BDFF, 3.4),
+)
 
 
 def source_body_uid(index):
     uid = SOURCE_BODY_FIRST_UID + index
     return uid + (uid >= AIRDASH_IMPACT_UID)
+
+
+def gu_saed_textures(common):
+    def alpha(name):
+        path = f"effect/base/{name}_HQ_NOMIP"
+        return decode_tex(parse_tex(common[path, TEX][1])).convert("RGBA").getchannel("A")
+
+    # Fit the GU flash inside the existing sphere quad. Stack its soft halo
+    # with the denser center from the neighboring common light texture.
+    halo = alpha("cm110_001_GSM").resize((246, 246), Image.Resampling.BICUBIC)
+    hot = alpha("cm100_001_GSM").resize((150, 150), Image.Resampling.BICUBIC)
+    core = Image.new("L", (256, 256))
+    core.paste(halo.point(lambda value: value * .62), (5, 5))
+    hot_layer = Image.new("L", core.size)
+    hot_layer.paste(hot, (53, 53))
+    core = ImageChops.lighter(core, hot_layer)
+
+    # cm100_010 has four GU lightning cells along U. Place three distinct
+    # bolts around the same center, with clear space around the sphere.
+    sheet = alpha("cm100_010")
+    cell_width = sheet.width // 4
+    electric = Image.new("L", core.size)
+    for cell, size, angle, center in (
+        (0, (56, 122), 26, (77, 128)),
+        (2, (48, 108), -34, (176, 114)),
+        (3, (40, 86), 73, (143, 184)),
+    ):
+        cell_mask = sheet.crop((cell * cell_width, 0, (cell + 1) * cell_width, sheet.height))
+        bolt = cell_mask.crop(cell_mask.getbbox()).resize(size, Image.Resampling.LANCZOS)
+        bolt = bolt.rotate(angle, resample=Image.Resampling.BICUBIC, expand=True)
+        layer = Image.new("L", electric.size)
+        layer.paste(bolt, (center[0] - bolt.width // 2, center[1] - bolt.height // 2))
+        electric = ImageChops.lighter(electric, layer)
+
+    def encode(mask, highlight):
+        rgba = Image.new("RGBA", mask.size)
+        rgba.putdata([(255, min(255, 164 + value // 2), min(255, highlight + value), value)
+                      for value in mask.getdata()])
+        return encode_tex(np.asarray(rgba), fmt="RGBA8", mip_count=1)
+
+    return encode(core, 65), encode(electric, 42)
+
+
+def add_gu_saed_effects(members, common):
+    """Append ordinary SAED visuals while retaining the existing bank and timing."""
+    bank_key = (WIRE_PEL, PEL)
+    bank = bytearray(members[bank_key][1])
+    groups = pel_groups(bank)
+    if not all(("effect/rise_cb/" + layer[2], EFX) in members for layer in GU_SAED_LAYERS):
+        return 0
+    group2_count = 8 + sum(4 + sum(len(row["raw"]) for row in group) for group in groups[:2])
+    for (name, uid, template_name, template_uid, color, scale), texture in zip(
+            GU_SAED_LAYERS, gu_saed_textures(common)):
+        path = "effect/rise_cb/" + name
+        atlas = path + "_atlas"
+        if any(row["uid"] == uid for row in groups[2]) or (path, EFX) in members:
+            raise ValueError(f"Duplicate SAED effect {name}")
+        template = bytearray(members["effect/rise_cb/" + template_name, EFX][1])
+        sprite = 48 + (struct.unpack_from("<I", template, 52)[0] >> 8)
+        struct.pack_into("<f", template, sprite + 40, scale)
+        struct.pack_into("<2I", template, sprite + 72, color, color)
+        for off in (sprite + 0x70, sprite + 0x130):
+            template[off:off + 64] = atlas.encode().ljust(64, b"\0")
+        members[path, EFX] = (0x40000000 | len(template), bytes(template))
+        members[atlas, TEX] = (0x40000000 | len(texture), texture)
+        members[atlas, EAN] = common["effect/base/cm300_101", EAN]
+
+        row = next(row for row in groups[2] if row["uid"] == template_uid)
+        payload = bytearray(row["raw"][row["payload"]:])
+        struct.pack_into("<H", payload, 48, uid)
+        bank.extend(bytes([len(path)]) + path.encode() + b"\x01\0" + payload)
+    struct.pack_into("<I", bank, group2_count, len(groups[2]) + len(GU_SAED_LAYERS))
+    members[bank_key] = (0x40000000 | len(bank), bytes(bank))
+    return 3 * len(GU_SAED_LAYERS)
 
 
 def glow_texture():
@@ -373,8 +452,10 @@ def build_wire_fx(latest, local_source_feedback=False):
         bank.extend(bytes([len(path)]) + path.encode() + b"\x01\0" + payload)
     bank = bytes(bank)
     bug[WIRE_PEL, PEL] = (0x40000000 | len(bank), bank)
+    gu_saed_members = add_gu_saed_effects(bug, common)
     selected, _, missing = dependency_closure(bug, [(WIRE_PEL, PEL)], pel_groups)
-    expected_count = 26 + len(effects) + 2 * (len(body_atlases) + bool(counter_ring) + len(phial_layers) - bool(impact))
+    expected_count = (26 + len(effects) + gu_saed_members +
+                      2 * (len(body_atlases) + bool(counter_ring) + len(phial_layers) - bool(impact)))
     if missing or len(selected) != expected_count:
         raise ValueError(f"Wire effect dependency graph: {len(selected)}/{expected_count} members, missing {missing}")
     members = {key: value for key, value in bug.items() if key in selected}

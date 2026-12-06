@@ -1,9 +1,16 @@
 /* Sheathed Hunter Wire in Bank 4. Linear pulls use the same GU collision
  * controller as Axe Hopper. Distances are converted from metres to GU units. */
+#ifdef RISE_LS_ITEMS
 #include "wall_run_data.h"
+#else
+#include "wire_wait_data.h"
+#endif
 enum DashPhase {
     DASH_CAST, DASH_PULL, DASH_FALL, DASH_HANG, DASH_EVADE, DASH_DROP, DASH_LAND,
-    DASH_WIREFALL_CAST, DASH_WIREFALL_FLIGHT, DASH_WIREFALL_LOOP, DASH_WALL_KICK,
+    DASH_WIREFALL_CAST, DASH_WIREFALL_FLIGHT, DASH_WIREFALL_LOOP,
+#ifdef RISE_LS_ITEMS
+    DASH_WALL_KICK,
+#endif
 };
 enum DashKind { DASH_HIGH, DASH_LOW, DASH_AIM };
 enum { WIRE_WAIT_HIGH = 430, WIRE_WAIT_LOW };
@@ -136,7 +143,10 @@ static bool dash_bound(Word actor)
 
 static bool wire_air_carries_back_mount(Word actor)
 {
-    return dash_bound(actor) && (wiredash.phase == DASH_WALL_KICK ||
+    return dash_bound(actor) && (
+#ifdef RISE_LS_ITEMS
+        wiredash.phase == DASH_WALL_KICK ||
+#endif
         wiredash.phase == DASH_WIREFALL_FLIGHT || wiredash.phase == DASH_WIREFALL_LOOP);
 }
 
@@ -146,16 +156,21 @@ static bool dash_airborne(Word actor)
         FIELD(uint8_t, actor, PHYSICS_MODE) == 2;
 }
 
+#ifdef RISE_LS_ITEMS
 static bool wall_kick_commands_open(Word actor);
 static void update_wall_kick(Word actor, float frame, float step, unsigned pressed);
 enum { WALL_KICK_UP = 425, WALL_KICK_LEFT, WALL_KICK_RIGHT, WALL_KICK_RIGHT_FALL = 429 };
+#endif
 
 static bool wiredash_chain_window(Word actor)
 {
     return dash_airborne(actor) && (wiredash.phase == DASH_FALL || wiredash.phase == DASH_HANG ||
         wiredash.phase == DASH_EVADE || wiredash.phase == DASH_DROP || wiredash.phase == DASH_WIREFALL_FLIGHT ||
-        wiredash.phase == DASH_WIREFALL_LOOP ||
-        (wiredash.phase == DASH_WALL_KICK && wall_kick_commands_open(actor)));
+        wiredash.phase == DASH_WIREFALL_LOOP
+#ifdef RISE_LS_ITEMS
+        || (wiredash.phase == DASH_WALL_KICK && wall_kick_commands_open(actor))
+#endif
+    );
 }
 
 static bool wire_landing_active(Word actor)
@@ -601,6 +616,7 @@ static bool play_wire_landing(Word actor, enum WireLanding landing)
     }
 #ifndef RISE_LS_ITEMS
     if (wiredash.phase == DASH_EVADE) blend = 10;
+#else
     if (wiredash.phase == DASH_WALL_KICK) {
         unsigned outgoing = extended_source[wiredash.slot];
         if (outgoing == WALL_KICK_RIGHT || outgoing == WALL_KICK_RIGHT_FALL) blend = 8;
@@ -910,6 +926,7 @@ static bool update_wire_air_commands(Word actor, float frame, unsigned pressed, 
     return true;
 }
 
+#ifdef RISE_LS_ITEMS
 static bool wall_kick_air_attack(Word actor, unsigned pressed)
 {
     unsigned action = sheathed_jump_attack(pressed);
@@ -918,6 +935,7 @@ static bool wall_kick_air_attack(Word actor, unsigned pressed)
     wiredash.actor = 0;
     return true;
 }
+#endif
 
 static void update_wiredash(Word actor)
 {
@@ -953,10 +971,12 @@ static void update_wiredash(Word actor)
         update_wirefall_flight(actor, frame, pressed, held);
         return;
     }
+#ifdef RISE_LS_ITEMS
     if (wiredash.phase == DASH_WALL_KICK) {
         update_wall_kick(actor, frame, step, pressed);
         return;
     }
+#endif
     if (wiredash.phase == DASH_LAND) {
         update_wire_landing(actor, frame, pressed, pad ? FIELD(Word, pad, PAD_HELD) : 0);
         return;

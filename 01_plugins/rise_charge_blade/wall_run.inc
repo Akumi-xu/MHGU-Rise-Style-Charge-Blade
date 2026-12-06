@@ -280,6 +280,14 @@ static Word wall_climb(Word actor, Word weapon, Word moving, Word d)
         leave_wall(actor);
         return 0;
     }
+#ifndef RISE_LS_ITEMS
+    /* The native stick angle can outlive its magnitude. Stop adding wall
+       root motion at neutral, while still honoring an accepted wall kick. */
+    if (FIELD(uint16_t, actor, STICK_MAGNITUDE) < FIELD_STICK_MIN) {
+        if (!wall_runner.roll_buffer) hold_vine(actor);
+        return 0;
+    }
+#endif
     if (!wall_travel(actor, frame)) { hold_vine(actor); return 0; }
     if (loop) {
         /* GU scales the continuous debit by the simulation step in f_4a3e50. */

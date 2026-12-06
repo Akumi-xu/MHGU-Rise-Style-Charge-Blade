@@ -16,7 +16,7 @@ static const struct RollFollowWindows roll_follows[2][3] = {
 static unsigned roll_commands, roll_art;
 static struct CommandChord roll_chord;
 static enum SwordMove roll_slide;
-static bool roll_rush, roll_slide_rearmed;
+static bool roll_rush;
 static uint16_t roll_attack_heading;
 static enum RollDraw roll_draw_input;
 
@@ -64,13 +64,6 @@ static void read_roll_commands(Word actor, const struct RollFollowWindows *windo
     unsigned combo = BUTTON_X | BUTTON_A;
     bool directional = FIELD(uint16_t, actor, STICK_MAGNITUDE) >= 50;
     bool sword_side = sword && windows == &roll_follows[true][1];
-    enum SwordMove slide = SWORD_SLIDE_FORWARD;
-    if (sword_side) {
-        slide = sword_slide_move(actor);
-        enum SwordMove dodge = roll_slot == roll_slots[true][ROLL_LEFT] ? SWORD_SLIDE_LEFT : SWORD_SLIDE_RIGHT;
-        /* Holding the dodge direction through recovery still permits neutral charge. */
-        if (!directional || slide != dodge) roll_slide_rearmed = true;
-    }
     bool attack_open = roll_input_open(frame, windows->attack);
     bool combo_open = roll_input_open(frame, windows->combo);
     bool charge_open = roll_input_open(frame, windows->charge);
@@ -95,9 +88,8 @@ static void read_roll_commands(Word actor, const struct RollFollowWindows *windo
         roll_commands |= 1u << ROLL_COMBO;
         roll_chord = (struct CommandChord){0};
     } else if ((pressed & BUTTON_A) || (sword_side && (held & BUTTON_A) && !(held & BUTTON_X))) {
-        if (sword_side && directional && roll_slide_rearmed && book_slide_enabled(actor) &&
-            roll_input_open(frame, windows->attack)) {
-            roll_slide = slide;
+        if (sword_side && directional && attack_open && book_slide_enabled(actor)) {
+            roll_slide = sword_slide_move(actor);
             roll_commands |= 1u << ROLL_SLIDE;
         } else if (roll_input_open(frame, windows->charge)) {
             roll_commands |= 1u << ROLL_A;
@@ -223,7 +215,6 @@ static void update_roll_follow(Word actor)
         roll_chord = (struct CommandChord){0};
         roll_art = NO_ART_SLOT;
         roll_draw_input = ROLL_DRAW_NONE;
-        roll_slide_rearmed = false;
     }
     float frame = FIELD(float, actor, MAIN_FRAME);
     if (sheathed) {

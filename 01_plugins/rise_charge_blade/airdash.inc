@@ -212,10 +212,15 @@ static Word airdash_shell(Word manager, Word setup, Word c, Word d)
         if (area && positioned_phial_profile >= PHIAL_SAED_IMPACT && positioned_phial_profile <= PHIAL_AIRDASH_ELEMENT)
             area->has_phial_visual = show_phial_visual(owner, position, positioned_phial_profile);
         if (positioned_phial_profile == PHIAL_HIGH_PRESSURE) {
-            show_phial_visual(owner, position, positioned_phial_profile);
+            bool visual = show_phial_visual(owner, position, positioned_phial_profile);
 #ifndef RISE_LS_ITEMS
             struct PhialFeedback *feedback = find_phial_feedback(shell);
-            if (feedback) feedback->has_source_sound = play_source_attached_phial(owner, shell, true);
+            if (feedback) {
+                feedback->high_pressure_visual = visual;
+                feedback->has_source_sound = play_source_attached_phial(owner, shell, true);
+            }
+#else
+            (void)visual;
 #endif
         }
         if (area && (positioned_phial_profile == PHIAL_SAED_IMPACT ||

@@ -1,5 +1,5 @@
-崛起风格盾斧 v0.11-Recomp
-Rise-Style Charge Blade v0.11-Recomp
+崛起风格盾斧 v0.12-Recomp
+Rise-Style Charge Blade v0.12-Recomp
 
 适用版本 / Requirements
 MHGU 1.4.0，Windows Recomp 0.21.2，Forge 2.0.0。
