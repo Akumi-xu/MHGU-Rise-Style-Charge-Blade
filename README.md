@@ -6,7 +6,7 @@
 
 ## 中文
 
-**[下载安装包](https://github.com/Akumi-xu/MHGU-Rise-Style-Charge-Blade/releases/download/v0.11-Recomp/%E5%B4%9B%E8%B5%B7%E9%A3%8E%E6%A0%BC%E7%9B%BE%E6%96%A7_v0.11-Recomp.zip)** · Windows Recomp 0.21.2 / Forge 2.0.0
+**[下载安装包](https://github.com/Akumi-xu/MHGU-Rise-Style-Charge-Blade/releases/download/v0.11-Recomp/Rise-Style-Charge-Blade_v0.11-Recomp.zip)** · Windows Recomp 0.21.2 / Forge 2.0.0
 
 为 MHGU 盾斧加入可在装备箱切换的崛起风格，含红蓝书、替换技、铁虫丝技、疾翔、壁跑、翔虫受身和手柄震动。
 
@@ -19,7 +19,7 @@
 
 ## English
 
-**[Download the installer](https://github.com/Akumi-xu/MHGU-Rise-Style-Charge-Blade/releases/download/v0.11-Recomp/%E5%B4%9B%E8%B5%B7%E9%A3%8E%E6%A0%BC%E7%9B%BE%E6%96%A7_v0.11-Recomp.zip)** · Windows Recomp 0.21.2 / Forge 2.0.0
+**[Download the installer](https://github.com/Akumi-xu/MHGU-Rise-Style-Charge-Blade/releases/download/v0.11-Recomp/Rise-Style-Charge-Blade_v0.11-Recomp.zip)** · Windows Recomp 0.21.2 / Forge 2.0.0
 
 Adds a selectable Rise Style for Charge Blade in MHGU, with Swap Scrolls, Switch Skills, Silkbind attacks, Wiredash, wall running, Wirefall and controller rumble.
 
