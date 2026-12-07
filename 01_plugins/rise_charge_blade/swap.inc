@@ -154,6 +154,13 @@ static bool scroll_sheathed(Word actor)
     return scroll_bound(actor) && scroll_pose <= SCROLL_DASH;
 }
 
+static bool scroll_keeps_back_mount(Word actor)
+{
+    return actor && (scroll_sheathed(actor) ||
+        (actor == scroll_book_actor && FIELD(uint16_t, actor, ACTION_GROUP) == 2 &&
+         FIELD(uint16_t, actor, MAIN_MOTION) == 0x500 + scroll_motions[SCROLL_SHEATHED].slot));
+}
+
 static bool scroll_evade_wrist_handoff(Word actor, const struct DrawMountClip *outgoing)
 {
     if (!scroll_bound(actor) || scroll_auto_evade) return false;
@@ -273,7 +280,7 @@ static void read_scroll_commands(Word actor, const struct ScrollMotion *motion, 
     unsigned weapon = weapon_button();
     if (motion->evade && in_input_window(frame, motion->evade, 0, 20) && (fresh & PAD_B)) {
         scroll_commands |= 1u << SCROLL_B;
-        scroll_evade_heading = input_heading(actor);
+        scroll_evade_heading = action_input_heading(actor);
     }
     if (scroll_pose == SCROLL_SHEATHED) {
         /* 2933/2941: the weapon-button draw (22) precedes the sword draw (21).
@@ -303,7 +310,7 @@ static void read_scroll_commands(Word actor, const struct ScrollMotion *motion, 
     else return;
     scroll_commands |= 1u << command;
     scroll_directional = FIELD(uint16_t, actor, STICK_MAGNITUDE) >= 50;
-    scroll_attack_heading = input_heading(actor);
+    scroll_attack_heading = action_input_heading(actor);
 }
 
 static void begin_scroll_axe_transition(Word actor, const struct AxeTransition *link)
@@ -417,9 +424,8 @@ static void update_scroll(Word actor)
     }
     if (motion->walk && frame >= motion->walk && FIELD(uint16_t, actor, STICK_MAGNITUDE) >= 50 &&
         (scroll_pose != SCROLL_EVADE_SWORD || frame < scroll_length)) {
-        bool sprint = scroll_pose == SCROLL_SHEATHED && field_sprint_held();
         scroll_actor = 0;
-        if (scroll_pose == SCROLL_SHEATHED) request_action(actor, 2, sprint ? 2 : 0);
+        if (scroll_pose == SCROLL_SHEATHED) request_scroll_field_gait(actor);
         else request_drawn_walk(actor, scroll_pose >= SCROLL_EVADE_SWORD);
     } else if (frame >= scroll_length && scroll_pose == SCROLL_DASH &&
         bind_scroll(actor, SCROLL_SHEATHED, scroll_motions[SCROLL_SHEATHED].slot,

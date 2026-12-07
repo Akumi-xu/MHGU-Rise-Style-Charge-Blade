@@ -57,7 +57,7 @@ static void prepare_ordinary_guard_roll(Word actor)
 {
     /* All four guard leaves use esc_front. Only the standing leaf preserves facing. */
     uint16_t heading = ordinary_guard.phase == GUARD_HOLD ?
-        FIELD(uint16_t, actor, HEADING) : input_heading(actor);
+        FIELD(uint16_t, actor, HEADING) : action_input_heading(actor);
     prepare_rise_roll(actor, heading, false);
     roll_pending_guard = true;
 }

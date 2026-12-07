@@ -118,7 +118,7 @@ static bool stage_release(Word actor, enum ReleaseStage stage)
 static void sample_release_aim(Word actor)
 {
     if (FIELD(uint16_t, actor, STICK_MAGNITUDE) < 50 || weapon_commands_suppressed(actor)) return;
-    int turn = (int16_t)(input_heading(actor) - release_facing);
+    int turn = (int16_t)(action_input_heading_from(actor, release_facing) - release_facing);
     if (turn >= RELEASE_REAR_INPUT || turn <= -RELEASE_REAR_INPUT) return;
     release_aim = release_facing + limit_blade_turn(turn, RELEASE_TURN_LIMIT);
 }
@@ -146,7 +146,7 @@ static bool rear_release_pressed(Word actor, uint16_t facing)
 {
     if (!(FIELD(uint16_t, actor, HUNTER_PRESSED) & BUTTON_X) ||
             FIELD(uint16_t, actor, STICK_MAGNITUDE) < 50) return false;
-    int delta = (int16_t)(input_heading(actor) - facing);
+    int delta = (int16_t)(action_input_heading_from(actor, facing) - facing);
     return delta >= RELEASE_REAR_INPUT || delta <= -RELEASE_REAR_INPUT;
 }
 
@@ -304,7 +304,7 @@ static void update_release_recovery(Word actor, bool super, float frame)
     if (!weapon_commands_suppressed(actor) && (FIELD(uint16_t, actor, HUNTER_PRESSED) & BUTTON_B) &&
         in_input_window(frame, start, 0, super ? 5 : 10)) {
         release_evade = true;
-        release_evade_heading = input_heading(actor);
+        release_evade_heading = action_input_heading(actor);
     }
     if (frame >= start) {
         if (release_evade && FIELD(float, actor, ROLL_STAMINA) >= 150.f) {

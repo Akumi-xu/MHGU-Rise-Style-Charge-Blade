@@ -63,6 +63,19 @@ static uint16_t input_heading(Word actor)
     return target;
 }
 
+static uint16_t action_input_heading_from(Word actor, uint16_t facing)
+{
+    enum { DIRECTION_TYPE = 0x2540, RAW_STICK_ANGLE = 0x140c, STICK_FORWARD = 0x4000 };
+    if (FIELD(Word, actor, DIRECTION_TYPE) != 1) return input_heading(actor);
+    if (FIELD(uint16_t, actor, STICK_MAGNITUDE) < 50) return facing;
+    return (uint16_t)(facing + FIELD(uint16_t, actor, RAW_STICK_ANGLE) - STICK_FORWARD);
+}
+
+static uint16_t action_input_heading(Word actor)
+{
+    return action_input_heading_from(actor, FIELD(uint16_t, actor, HEADING));
+}
+
 static void face_heading(Word actor, uint16_t heading)
 {
     FIELD(uint16_t, actor, HEADING) = heading;
@@ -176,7 +189,7 @@ static bool update_advance(Word actor)
             if (i == ADVANCE_DISCHARGE && !(advance_buffer & (1u << i)))
                 advance_discharge_heading = input_heading(actor);
             advance_buffer |= 1u << i;
-            if (i == ADVANCE_EVADE) advance_evade_heading = input_heading(actor);
+            if (i == ADVANCE_EVADE) advance_evade_heading = action_input_heading(actor);
         }
         if (!(advance_buffer & (1u << i)) || !in_input_window(frame, window->start, window->end, 0)) continue;
         /* A single already accepted at the closing frame must still fire there. */

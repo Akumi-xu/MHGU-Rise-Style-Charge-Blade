@@ -276,6 +276,8 @@ static void set_blade_form(Word actor, Word sword)
 }
 
 static uint16_t input_heading(Word actor);
+static uint16_t action_input_heading(Word actor);
+static uint16_t action_input_heading_from(Word actor, uint16_t facing);
 static void face_heading(Word actor, uint16_t heading);
 
 enum { BLADE_ENTRY_TURN_FRAMES = 10 };
@@ -318,6 +320,8 @@ static bool load_bound(Word actor);
 static bool load_axe_clip(Word actor);
 static bool scroll_bound(Word actor);
 static bool scroll_sheathed(Word actor);
+static bool scroll_keeps_back_mount(Word actor);
+static void request_scroll_field_gait(Word actor);
 static bool scroll_chord_edge(Word actor);
 static bool scroll_chord(Word actor, bool pressed);
 enum SilkSkill { SILK_ADVANCE, SILK_DASH, SILK_COUNTER, SILK_HOPPER, SILK_READY };
@@ -556,7 +560,8 @@ static Word accept_action(Word actor, Word group, Word action, Word param)
             prepare_ordinary_guard_roll(actor);
             return original_action(actor, 1, 6, 0);
         }
-        prepare_rise_roll(actor, input_heading(actor), FIELD(uint16_t, actor, ACTION_GROUP) == 16);
+        bool attack = FIELD(uint16_t, actor, ACTION_GROUP) == 16;
+        prepare_rise_roll(actor, attack ? action_input_heading(actor) : input_heading(actor), attack);
     }
     if (counter_ready && replace_ground_draw(actor, group, action)) return 0;
     /* GU uses action 6 for simultaneous weapon + X from sword idle.
@@ -581,7 +586,10 @@ static Word select_art_action(Word actor, Word group, Word action, Word param)
 static bool native_blade_deflect(Word actor)
 {
     bool sword = sword_active(actor) && sword_hit_live && sword_move != SWORD_SHIELD && !sword_buff_active(actor);
-    bool axe = axe_active(actor) && axe_hit_live && !saw_buff_active(actor);
+    /* Sunbreak tags both element discharges like Shield Thrust and AED/SAED.
+     * Keep the native contact result, and skip the separate recoil action. */
+    bool axe = axe_active(actor) && axe_hit_live && axe_move != AXE_ELEMENT_ONE &&
+        axe_move != AXE_ELEMENT_TWO && !saw_buff_active(actor);
     if (!sword && !axe) return false;
 
     /* The imported attack bypasses the GU command table. Its recoil row

@@ -115,7 +115,7 @@ static enum WeaponAssembly private_weapon_assembly(Word actor, Word object, cons
 #ifdef RISE_LS_ITEMS
     if (wall_run_carries_weapon(actor)) return ASSEMBLY_BACK;
 #endif
-    if (field_gait_bound(actor) || field_dive_owned(actor) ||
+    if (field_gait_bound(actor) || field_dive_owned(actor) || scroll_keeps_back_mount(actor) ||
             ((is_action(actor, 1, 0) || leaving_wire_landing_for_gait(actor)) &&
             !(FIELD(uint8_t, actor, DRAWN) & 1) && (FIELD(uint16_t, actor, MAIN_MOTION) >> 8) == 5))
         return ASSEMBLY_BACK;
@@ -123,7 +123,7 @@ static enum WeaponAssembly private_weapon_assembly(Word actor, Word object, cons
             !ready && !airdash_bound(actor) && !hopper_weapon_bound(actor) && !airborne && !ledge_bound(actor) &&
             !load && !saw_prep && !saw_buff_active(actor))
         return ASSEMBLY_NATIVE;
-    if ((roll && roll_slot == ROLL_COMMON_SLOT) || scroll_sheathed(actor) || wiredash_active)
+    if ((roll && roll_slot == ROLL_COMMON_SLOT) || wiredash_active)
         return ASSEMBLY_BACK;
     bool axe = morph ? morph_axe_joined() : ready ? ready_weapon_joined(actor) :
         load ? load_axe_clip(actor) : airborne ? air_weapon_joined(actor) : !FIELD(Word, actor, CB_FORM);
@@ -216,7 +216,7 @@ static Word morph_placement(Word object, Word actor, Word c, Word d)
     }
     Word result = morph_weapon_call(original_morph_placement, object, actor, c, d, assembly, 0);
     if (assembly == ASSEMBLY_BACK && (shield || handle) &&
-            (scroll_sheathed(actor) || wire_air_carries_back_mount(actor) || back_air_mount_active(actor)))
+            (scroll_keeps_back_mount(actor) || wire_air_carries_back_mount(actor) || back_air_mount_active(actor)))
         remember_back_mount(object, actor, shield);
     return result;
 }
@@ -321,7 +321,7 @@ static void buffer_morph_recoil(Word actor, float frame, float follow)
         morph_recoil.commands |= 1u << MORPH_LOAD;
     if (frame >= follow - 10.f && (pressed & BUTTON_B)) {
         morph_recoil.commands |= 1u << MORPH_EVADE;
-        morph_recoil.heading = input_heading(actor);
+        morph_recoil.heading = action_input_heading(actor);
     }
 }
 
@@ -401,7 +401,7 @@ static void read_morph_commands(Word actor, bool sword, float frame, float start
     unsigned evade_pre = morph_standard && sword ? 5 : 10;
     if ((pressed & BUTTON_B) && frame >= start - evade_pre) {
         morph_buffer |= 1u << MORPH_EVADE;
-        morph_evade_heading = input_heading(actor);
+        morph_evade_heading = action_input_heading(actor);
     }
     if (!in_input_window(frame, start, morph_standard && sword ? 90 : 0, morph_standard && sword ? 15 : 10)) {
         morph_chord = (struct CommandChord){0};
@@ -433,7 +433,7 @@ static void read_morph_commands(Word actor, bool sword, float frame, float start
         morph_slide = sword_slide_move(actor);
         morph_buffer |= 1u << MORPH_SLIDE;
     } else if (!sword && (pressed & BUTTON_X) && FIELD(uint16_t, actor, STICK_MAGNITUDE) >= 50) {
-        morph_rush_heading = input_heading(actor);
+        morph_rush_heading = action_input_heading(actor);
         morph_buffer |= 1u << MORPH_RUSH;
     } else if ((pressed & BUTTON_A) && !(sword && (held & weapon)))
         morph_buffer |= 1u << MORPH_A;

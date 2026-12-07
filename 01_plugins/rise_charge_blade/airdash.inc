@@ -118,9 +118,12 @@ static Word airdash_damage(Word actor, Word b, Word c, Word d)
     float frame = FIELD(float, actor, MAIN_FRAME);
     bool reduced = airdash_bound(actor) && airdash_protection(frame) > 0.f;
     bool advance = advance_armored(actor);
+    /* Apply GU's light-flinch resistance during the two committed
+     * discharges. Damage, strong reactions, and recovery use normal rules. */
+    bool release = release_active(actor) && (release_stage == RELEASE_AED || release_stage == RELEASE_SAED);
     /* FSM 4054, 4068/4069 and 4074 grant light super armor. Check the
      * active move as draw transitions can reuse a native motion slot. */
-    bool light = roll_draw_armored(actor) || (sword_active(actor) &&
+    bool light = release || roll_draw_armored(actor) || (sword_active(actor) &&
         ((sword_move == SWORD_RUSH && frame < 180.f) ||
          (sword_move == SWORD_DOUBLE && frame >= 45.f && frame < 125.f)));
     if (!reduced && !advance && !light) return original_airdash_damage(actor, b, c, d);
@@ -406,7 +409,7 @@ static void airdash_ground_commands(Word actor, const struct AirDashMotion *moti
     }
     if (pressed & BUTTON_B) {
         airdash_commands |= 1u << AIRDASH_ROLL;
-        airdash_roll_heading = input_heading(actor);
+        airdash_roll_heading = action_input_heading(actor);
     }
 }
 

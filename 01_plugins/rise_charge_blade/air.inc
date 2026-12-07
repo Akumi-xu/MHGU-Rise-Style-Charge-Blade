@@ -226,7 +226,7 @@ static void read_air_commands(Word actor, float frame, unsigned start, unsigned 
     unsigned held = FIELD(uint16_t, actor, HUNTER_HELD);
     if (pressed & BUTTON_B) {
         air_commands |= 1u << AIR_EVADE;
-        air_evade_heading = input_heading(actor);
+        air_evade_heading = action_input_heading(actor);
     }
     if (landing == AIR_RELEASE_LAND) return;
     bool sword = landing == AIR_SWORD_LAND || landing == LEDGE_SWORD_LAND;
@@ -270,11 +270,8 @@ static void read_air_commands(Word actor, float frame, unsigned start, unsigned 
         } else {
             air_commands |= 1u << AIR_A;
         }
-        if (landing == AIR_SWORD_LAND && direction && book_slide_enabled(actor)) {
-            int turn = (int16_t)(input_heading(actor) - FIELD(uint16_t, actor, HEADING));
-            air_slide = turn < -24576 || turn >= 24576 ? SWORD_SLIDE_BACK :
-                turn < -8192 ? SWORD_SLIDE_LEFT : turn >= 8192 ? SWORD_SLIDE_RIGHT : SWORD_SLIDE_FORWARD;
-        } else air_slide = SWORD_CHARGE_START;
+        air_slide = landing == AIR_SWORD_LAND && direction && book_slide_enabled(actor) ?
+            sword_slide_move(actor) : SWORD_CHARGE_START;
     }
     if (morph_pair || load_pair || attack_pair)
         air_chord = (struct CommandChord){0};
@@ -334,7 +331,7 @@ static bool air_ground_follow(Word actor, float frame, unsigned start, unsigned 
     if (landing == AIR_SWORD_LAND && !weapon_commands_suppressed(actor) &&
         (FIELD(uint16_t, actor, HUNTER_PRESSED) & BUTTON_B) && frame >= 8.f) {
         air_commands |= 1u << AIR_EVADE;
-        air_evade_heading = input_heading(actor);
+        air_evade_heading = action_input_heading(actor);
     }
     if (!order && (air_commands & (1u << AIR_EVADE)) && frame >= (landing == AIR_SWORD_LAND ? 16.f : start) &&
         FIELD(float, actor, ROLL_STAMINA) >= 150.f) {

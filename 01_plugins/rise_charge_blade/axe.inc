@@ -220,7 +220,7 @@ static void read_axe_commands(Word actor, const struct AxeMotion *motion, float 
     if (in_input_window(frame, recovery_start, 0, recovery_pre)) {
         if (pressed & BUTTON_B) {
             axe_commands |= 1u << AXE_EVADE;
-            axe_evade_heading = input_heading(actor);
+            axe_evade_heading = action_input_heading(actor);
         }
         if (sheathe_requested(actor)) axe_commands |= 1u << AXE_SHEATHE;
     }
@@ -253,7 +253,7 @@ static void read_axe_commands(Word actor, const struct AxeMotion *motion, float 
     if (!in_input_window(frame, motion->follow_start, motion->follow_end, motion->pre)) return;
     if (axe_move == AXE_ELEMENT_TWO && (held & chord) == chord) return;
     if (pressed & BUTTON_X) {
-        uint16_t heading = input_heading(actor);
+        uint16_t heading = action_input_heading(actor);
         if ((axe_move == AXE_DOWN || axe_move == AXE_SMASH) && forward_attack_heading(actor, heading)) {
             axe_commands |= 1u << AXE_RUSH_X;
             axe_rush_heading = heading;

@@ -339,7 +339,7 @@ static bool commit_sword_art(Word actor)
 
 static enum SwordMove sword_slide_move(Word actor)
 {
-    int delta = (int16_t)(input_heading(actor) - FIELD(uint16_t, actor, HEADING));
+    int delta = (int16_t)(action_input_heading(actor) - FIELD(uint16_t, actor, HEADING));
     if (delta >= 24576 || delta <= -24576) return SWORD_SLIDE_BACK;
     if (delta >= 8192) return SWORD_SLIDE_LEFT;
     if (delta <= -8192) return SWORD_SLIDE_RIGHT;
@@ -359,7 +359,7 @@ static void read_sword_commands(Word actor, const struct SwordMotion *motion, fl
     if ((pressed & BUTTON_B) &&
         in_input_window(frame, motion->follow_start, 0, motion->evade_pre)) {
         sword_buffer |= 1u << SWORD_EVADE;
-        sword_heading = input_heading(actor);
+        sword_heading = action_input_heading(actor);
     }
     if ((held & weapon) && !(held & chord) &&
         in_input_window(frame, motion->guard_start, 0, motion->guard_pre))

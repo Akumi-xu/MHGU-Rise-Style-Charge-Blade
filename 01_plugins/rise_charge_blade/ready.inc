@@ -126,16 +126,16 @@ static void buffer_ready(Word actor, const struct ReadyMotion *motion, float fra
     bool directional = FIELD(uint16_t, actor, STICK_MAGNITUDE) >= 50;
     if ((pressed & BUTTON_B) && ready_before(&motion->evade, frame)) {
         ready_buffer |= 1u << READY_ROLL;
-        ready_roll_heading = input_heading(actor);
+        ready_roll_heading = action_input_heading(actor);
     }
     if ((pressed & BUTTON_A) && ready_before(&motion->element, frame)) {
         ready_buffer |= 1u << (directional ? READY_ELEMENT_ONE : READY_ELEMENT_TWO);
-        if (directional) ready_element_heading = input_heading(actor);
+        if (directional) ready_element_heading = action_input_heading(actor);
     }
     if ((pressed & BUTTON_X) && !((held & weapon) && ready_phase == READY_SUCCESS_SWORD) &&
         ready_before(&motion->slash, frame)) {
         ready_buffer |= 1u << (directional ? READY_RUSH : READY_X);
-        if (directional) ready_rush_heading = input_heading(actor);
+        if (directional) ready_rush_heading = action_input_heading(actor);
     }
     if (ready_before(&motion->morph, frame)) {
         if (ready_phase == READY_SUCCESS_SWORD) {

@@ -37,6 +37,14 @@ static bool field_walking_action(unsigned action)
     return action == FIELD_WALK_ACTION || action == FIELD_LIGHT_WALK_ACTION;
 }
 
+static void request_scroll_field_gait(Word actor)
+{
+    /* Sunbreak nodes 2933/2941 select a run or walk start directly at F70. */
+    unsigned stick = FIELD(uint16_t, actor, STICK_MAGNITUDE);
+    unsigned action = stick >= FIELD_STICK_RUN ? FIELD_RUN_ACTION : FIELD_WALK_ACTION;
+    request_action(actor, 2, action);
+}
+
 static bool field_clip_matches(Word actor)
 {
     return actor && actor == field_gait.actor &&
