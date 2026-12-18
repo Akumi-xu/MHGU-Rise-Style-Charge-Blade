@@ -71,12 +71,14 @@ static bool ready_guard_window(Word actor)
 
 static bool ready_stage(Word actor, enum ReadyPhase phase)
 {
-    float start = phase == READY_AXE_HOLD ? 14.f : phase == READY_SUCCESS_AXE ? 88.f : 0.f;
+    float start = phase == READY_AXE_HOLD ? 14.f : phase == READY_SUCCESS_AXE ? 88.f :
+        phase == READY_ED2 || phase == READY_SUCCESS ? 1.f : 0.f;
     /* A hit can cut from the shield lift to the success pose before the arms are in place. */
     unsigned blend = phase == READY_SUCCESS_AXE ? 10 :
         phase == READY_AXE_START || phase == READY_SWORD_HOLD || phase == READY_SUCCESS ? 6 : 0;
-    /* Preserve the guard recoil pose when its buffered A starts the discharge bridge. */
-    if ((phase == READY_ED1 || phase == READY_ED2) && ready_phase == READY_SUCCESS) blend = 6;
+    /* Nodes 4616/4621/4622/4628 share the same bridge blend. MOT344
+       advances for 33 ticks, then joins the first live ED II hit at F47. */
+    if (phase == READY_ED1 || phase == READY_ED2) blend = 10;
     if (!play_blade_motion_blended(actor, ready_motions[phase].slot, start, 1.f, blend)) {
         ready_actor = 0;
         return false;
@@ -275,7 +277,8 @@ static Word update_ready_guard(Word actor, Word b, Word c, Word d)
     }
     buffer_ready(actor, motion, frame);
     if (commit_ready(actor, motion, frame)) return 0;
-    if (frame < motion->length) return 0;
+    if ((ready_phase == READY_ED2 || ready_phase == READY_SUCCESS) ?
+        !blade_exit_due(actor, frame, motion->length) : frame < motion->length) return 0;
 
     switch (ready_phase) {
     case READY_SWORD_HOLD:

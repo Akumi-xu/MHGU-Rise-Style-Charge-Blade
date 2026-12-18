@@ -1,6 +1,6 @@
 /* Follow HunterWireCreate/Detach for field casts and the traveling skills. */
 enum TravelWireKind { WIRE_NONE, WIRE_HOPPER, WIRE_ADVANCE, WIRE_AIRDASH, WIRE_FIELD, WIRE_RECOVERY, WIRE_HANG };
-enum { WIRE_FLY_DURATION = 10, WIREBUG_UID = 0x3e50, WIREBUG_HANG_UID = 0x3e51 };
+enum { WIRE_FLY_DURATION = 10, WIREBUG_UID = SW_UID_WIREBUG, WIREBUG_HANG_UID = SW_UID_WIREBUG_HANG };
 struct TravelWireSpec {
     const char *name;
     unsigned cast_frame;
@@ -28,6 +28,11 @@ static struct {
     Word proof, effect;
     bool spawned, drawn;
 } travel_wire;
+
+static bool common_travel(enum TravelWireKind kind)
+{
+    return kind == WIRE_FIELD || kind == WIRE_RECOVERY || kind == WIRE_HANG;
+}
 
 static Word travel_wire_effect(void)
 {
@@ -160,9 +165,9 @@ static void update_travel_wire(Word actor)
     }
     if (!kind) return;
     bool hanging = kind == WIRE_HANG;
-    if (!travel_wire.spawned && manager && wire_manager == manager && wire_handle &&
+    if (!travel_wire.spawned && native_wirebug_draw && manager && shared_manager == manager && shared_handle &&
         (hanging ? wire_hang_resource : wire_resource)) {
-        travel_wire.proof = emit_group2_fx(actor, wire_handle, hanging ? travel_wire.end : travel_wire.start,
+        travel_wire.proof = emit_group2_fx(actor, shared_handle, hanging ? travel_wire.end : travel_wire.start,
             hanging ? WIREBUG_HANG_UID : WIREBUG_UID);
         travel_wire.spawned = travel_wire.proof != 0;
         forge_log(1, "[rise-cb] %s wirebug cast at %.1f (%u)", travel_specs[kind].name,

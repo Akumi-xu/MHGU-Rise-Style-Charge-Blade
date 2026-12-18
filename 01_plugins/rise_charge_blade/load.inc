@@ -12,14 +12,15 @@ static const struct { uint8_t slot, length; } load_motions[] = {
     [LOAD_DRY] = {56, 104}, [LOAD_DRY_END] = {57, 100},
     [PRESSURE_START] = {55, 106}, [PRESSURE_LOOP] = {50, 60},
     [LOAD_TO_UP] = {48, 14}, [LOAD_TO_AXE] = {47, 38}, [LOAD_TO_SHIELD] = {LOAD_SHIELD_BRIDGE_SLOT, 16},
-    [PRESSURE_TO_CHARGE] = {45, 48}, [PRESSURE_TO_ROUND] = {44, 33}, [PRESSURE_TO_LOAD] = {43, 30},
+    /* Node 4202 exits MOT313 at F10; the remaining 20 frames are unused. */
+    [PRESSURE_TO_CHARGE] = {45, 48}, [PRESSURE_TO_ROUND] = {44, 33}, [PRESSURE_TO_LOAD] = {43, 10},
     [LOAD_SAW_START] = {42, 60}, [LOAD_SAW_LOOP] = {41, 60},
 };
 
 static Word load_actor;
 static enum LoadPhase load_phase;
 static unsigned load_action, load_buffer, load_art_slot;
-static struct CommandChord load_chord;
+static struct InputLink load_link;
 static uint16_t load_heading;
 static bool load_committed;
 
@@ -49,17 +50,26 @@ static bool load_axe_clip(Word actor)
 
 static bool stage_load(Word actor, enum LoadPhase phase)
 {
-    unsigned blend = phase == LOAD_NORMAL || phase == LOAD_DRY_START ? 8 : 0;
-    if (phase == LOAD_TO_SHIELD || phase == LOAD_TO_AXE || phase == PRESSURE_START)
-        blend = 6;
-    if (!play_blade_motion_blended(actor, load_motions[phase].slot, phase == LOAD_DRY_END ? 76.f : 0.f, 1.f, blend)) {
+    unsigned blend = 10;
+    if (phase == LOAD_NORMAL || phase == LOAD_DRY_START) blend = 8;
+    if (phase == LOAD_DRY || phase == LOAD_DRY_END || phase == PRESSURE_LOOP) blend = 0;
+    if (phase == LOAD_TO_UP) blend = 4;
+    if (phase == LOAD_TO_SHIELD && load_action != 3) blend = 4;
+    if (phase == LOAD_TO_AXE && load_phase != LOAD_DRY) blend = 8;
+    /* The loaded transitions first present F1. Dry reload and the two
+       sustained loops have a distinct F0 sample in the training log. */
+    float start = phase == LOAD_DRY_END ? 76.f :
+        phase == LOAD_DRY || phase == PRESSURE_LOOP || phase == LOAD_SAW_LOOP ? 0.f : 1.f;
+    if (!play_blade_motion_blended(actor, load_motions[phase].slot, start, 1.f, blend)) {
         load_actor = 0;
         return false;
     }
+    if (phase == LOAD_TO_AXE || phase == LOAD_SAW_START || phase == LOAD_SAW_LOOP)
+        cb_transform(actor, false);
     load_actor = actor;
     load_phase = phase;
     load_buffer = 0;
-    load_chord = (struct CommandChord){0};
+    load_link = (struct InputLink){0};
     load_art_slot = NO_ART_SLOT;
     return true;
 }
@@ -69,8 +79,11 @@ static void start_pressure_slash(Word actor)
     /* Nodes 4194/4195 -> 4196 use the lever on release and a 40 degree limit. */
     uint16_t heading = FIELD(uint16_t, actor, HEADING);
     int turn = limit_blade_turn((int16_t)(input_heading(actor) - heading), 7282);
+    /* 4318 -> 4205 joins the high-pressure slash at F4 with no fade.
+       The ordinary 4194/4195 release has its own ten-frame transition. */
+    bool counter = current_blade_slot(actor) == SWORD_PREP_SLOT;
     load_actor = 0;
-    next_sword(actor, SWORD_PRESSURE);
+    next_sword_at_blended(actor, SWORD_PRESSURE, counter ? 4.f : 1.f, counter ? 0 : 10);
     if (sword_actor == actor && sword_move == SWORD_PRESSURE) {
         sword_pressure_turn = (struct BladeEntryTurn){heading, (int16_t)turn};
         face_heading(actor, heading);
@@ -117,7 +130,7 @@ static bool update_loading_commands(Word actor, float frame)
     if (!weapon_commands_suppressed(actor)) {
         if ((press & BUTTON_B) && in_input_window(frame, start, 0, failed ? 20 : 10)) {
             load_buffer |= 1u << SWORD_EVADE;
-            load_heading = input_heading(actor);
+            load_heading = action_input_heading(actor);
         }
         if (sheathe_requested(actor) && in_input_window(frame, start, 0, failed ? 20 : 10))
             load_buffer |= 1u << SWORD_SHEATHE;
@@ -126,21 +139,25 @@ static bool update_loading_commands(Word actor, float frame)
             load_buffer |= 1u << SWORD_GUARD;
         bool combo_open = !tail && in_input_window(frame, start, end, failed ? 43 : small ? 28 : 30);
         bool x_open = !tail && in_input_window(frame, start, failed ? 100 : end, failed ? 53 : small ? 38 : 40);
-        unsigned fresh = held & press & chord;
-        unsigned recent = recent_chord_press(actor, &load_chord, held);
-        bool paired = fresh && (held & (failed ? chord : (fresh | recent))) == chord;
-        if (!failed && x_open && !paired) remember_chord_press(&load_chord, fresh);
+        unsigned before = load_buffer;
+        unsigned fresh = press & chord;
+        /* Empty reload uses the authored held-X path. Normal reload
+         * accepts a short X before its combo window opens. */
+        bool paired = failed ? fresh && (held & chord) == chord :
+            link_keys(actor, &load_link, fresh, 0) == chord;
         if (combo_open && paired) {
+            consume_link(&load_link, &load_buffer);
             load_buffer |= 1u << SWORD_COMBO;
-            load_chord = (struct CommandChord){0};
         } else if (x_open && ((failed ? held : press) & BUTTON_X)) {
             load_buffer |= 1u << SWORD_X;
         } else if (!tail && (press & BUTTON_A) && !(held & weapon_button()) &&
             in_input_window(frame, start, end, failed ? 33 : small ? 18 : 20)) {
             load_buffer |= 1u << SWORD_A;
         }
+        if (!failed && x_open && !paired)
+            link_single(&load_link, fresh, load_buffer & ~before);
     } else {
-        load_chord = (struct CommandChord){0};
+        consume_link(&load_link, &load_buffer);
     }
     if (frame < start) return false;
     if ((load_buffer & (1u << SWORD_EVADE)) && FIELD(float, actor, ROLL_STAMINA) >= 150.f) {
@@ -156,7 +173,7 @@ static bool update_loading_commands(Word actor, float frame)
         } else if (load_buffer & (1u << SWORD_COMBO)) {
             return stage_load(actor, LOAD_TO_SHIELD);
         } else if (!failed && (load_buffer & ((1u << SWORD_X) | (1u << SWORD_A))) &&
-                   waiting_for_chord(actor, &load_chord) &&
+                   link_waiting(actor, &load_link, load_buffer) &&
                    in_input_window(frame + FIELD(float, actor, 0x1c), start, end, 0)) {
             return true;
         } else if (load_buffer & (1u << SWORD_X)) {
@@ -191,7 +208,7 @@ static bool update_load(Word actor)
 
     float frame = FIELD(float, actor, MAIN_FRAME);
     bool x_held = FIELD(uint16_t, actor, HUNTER_HELD) & BUTTON_X;
-    if (load_phase == LOAD_NORMAL && !load_committed && frame >= 40.f) {
+    if (load_phase == LOAD_NORMAL && !load_committed && blade_exit_due(actor, frame, 40)) {
         unsigned count = load_action == 35 ? FIELD(uint8_t, actor, PHIAL_CAPACITY) : 3;
         call(0x2ad4f4, actor, count, 0, 0);
         FIELD(Word, actor, SWORD_GAUGE) = 0;
@@ -208,7 +225,8 @@ static bool update_load(Word actor)
         return true;
     }
     if (load_phase == PRESSURE_LOOP && !x_held) {
-        if (frame <= 49.f) start_pressure_slash(actor);
+        /* The failure edge 7077 is tested before success edge 7078 at F49. */
+        if (frame < 49.f) start_pressure_slash(actor);
         else return stage_load(actor, LOAD_TO_UP);
         return true;
     }
@@ -218,17 +236,17 @@ static bool update_load(Word actor)
             return stage_load(actor, LOAD_TO_UP);
         }
         load_actor = 0;
-        next_axe(actor, AXE_SAW_CUT);
+        next_axe_at_blended(actor, AXE_SAW_CUT, 1.f, 6);
         return true;
     }
     if (load_phase == LOAD_SAW_LOOP && (!x_held && frame <= 49.f)) {
         load_actor = 0;
-        next_axe(actor, AXE_SAW_CUT);
+        next_axe_at_blended(actor, AXE_SAW_CUT, 1.f, 10);
         return true;
     }
     if ((load_phase == LOAD_NORMAL || load_phase == LOAD_DRY || load_phase == LOAD_DRY_END) &&
         update_loading_commands(actor, frame)) return true;
-    if (frame < load_motions[load_phase].length) return true;
+    if (!blade_exit_due(actor, frame, load_motions[load_phase].length)) return true;
 
     switch (load_phase) {
     case LOAD_DRY_START: return stage_load(actor, LOAD_DRY);
@@ -241,12 +259,12 @@ static bool update_load(Word actor)
     load_actor = 0;
     switch (load_phase) {
     case LOAD_TO_UP: next_sword_at(actor, SWORD_UP_FROM_LOAD, 6.f); break;
-    case LOAD_TO_AXE: next_axe_at_blended(actor, AXE_ELEMENT_ONE, 38.f, 6); break;
+    case LOAD_TO_AXE: next_transform_axe(actor, AXE_ELEMENT_ONE, 38.f); break;
     case LOAD_TO_SHIELD: next_sword_at(actor, SWORD_SHIELD, 10.f); break;
     case PRESSURE_TO_CHARGE: next_sword_at(actor, SWORD_CHARGE_START, 28.f); break;
-    case PRESSURE_TO_ROUND: next_sword_at(actor, SWORD_ROUND, 25.f); break;
+    case PRESSURE_TO_ROUND: next_sword_at_blended(actor, SWORD_ROUND, 25.f, 10); break;
     case PRESSURE_TO_LOAD: request_action(actor, 16, sword_load_action(actor)); break;
-    case LOAD_SAW_LOOP: next_axe(actor, AXE_SAW_CUT); break;
+    case LOAD_SAW_LOOP: next_axe_at_blended(actor, AXE_SAW_CUT, 0.f, 10); break;
     default: request_action(actor, 1, 0); break;
     }
     return true;

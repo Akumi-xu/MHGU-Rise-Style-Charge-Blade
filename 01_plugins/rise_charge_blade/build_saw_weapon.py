@@ -100,14 +100,7 @@ def make_draw_clips(original, source, shield, clips):
 
 def make_shield_clips(original, source):
     axe = lmt.read_gu(original, AXE_POSE)
-    # Powered axe spins its rotor on top of the native assembled pose between attacks.
-    rotor = source.curves(156, {"_j002"})["_j002", 1]
-    tracks = pose_tracks(axe, 12)
-    for frame in range(13):
-        x, y, z, w = rotor.sample(frame)
-        tracks[0, 0][frame] = (w, x, y, z)
-    clip = replace(axe, header=replace(axe.header, id=38, frame_count=13, loop_frame=-1))
-    built = [(38, clip, tracks)]
+    built = []
 
     sword = lmt.read_gu(original, SWORD_POSE)
     for motion, slot, pose in READY_CLIPS:
@@ -151,7 +144,7 @@ def make_sword_clips(original, source):
     return built
 
 
-def build_weapon_motions(romfs, output, shield_source, sword_source, shield_common, sword_common):
+def build_weapon_motions(romfs, output, shield_source, sword_source, shield_common, sword_common, saw_special):
     version, entries = arc_pack.parse(romfs / ARC)
     if version != 17:
         raise ValueError("Unexpected weapon ARC version")
@@ -163,6 +156,13 @@ def build_weapon_motions(romfs, output, shield_source, sword_source, shield_comm
             raise ValueError(f"Unexpected weapon bank {name}")
         shield = name == SHIELD
         clips = make_clips(original, source)
+        if shield:
+            # Wpg_ChargeAxe_Sub_00_Special_002: 701_Loop and 702 coast.
+            # 156 is the charging loop only, not the powered rotor.
+            if tuple(int(saw_special.motions[m]["frames"]) for m in (701,702)) != (24,76):
+                raise ValueError("Unexpected saw loop or coast length")
+            clips.extend(make_draw_clips(original,saw_special,True,
+                         ((701,38,AXE_POSE),(702,39,AXE_POSE))))
         clips.extend(make_draw_clips(original, source, shield, ((2, 232, SWORD_POSE), *DRAW_CLIPS,
                                                               *SILKBIND_CLIPS, *GROUND_CLIPS, *SAW_CLIPS)))
         clips.extend(make_draw_clips(original, shield_common if shield else sword_common, shield,

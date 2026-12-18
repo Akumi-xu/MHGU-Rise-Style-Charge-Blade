@@ -19,7 +19,8 @@ enum MorphFollow {
 static Word morph_actor, interrupted_assembly;
 static Call original_morph_equipment, original_morph_placement, original_damage_weapon_model;
 static unsigned morph_action, morph_slot, morph_bound_slot, morph_buffer, morph_art_slot;
-static struct CommandChord morph_chord;
+static struct InputLink morph_link;
+static int16_t morph_release_turn;
 static struct BladeEntryTurn morph_entry_turn;
 static uint16_t morph_evade_heading, morph_rush_heading, morph_hit_id;
 static enum SwordMove morph_slide;
@@ -33,7 +34,11 @@ static struct {
     Word actor;
     unsigned reaction, slot, commands, art, blend;
     uint16_t heading;
+    int16_t release_turn;
+    struct InputLink link;
     bool playing, counter;
+    unsigned discharge_parts;
+    float discharge_model[2][15];
 } morph_recoil;
 
 static bool contains_morph_motions(Word actor)
@@ -63,9 +68,6 @@ enum WeaponAssembly { ASSEMBLY_NATIVE, ASSEMBLY_BACK, ASSEMBLY_SWORD, ASSEMBLY_A
 #include "draw_mount.inc"
 
 static bool leaving_wire_landing_for_gait(Word actor);
-#ifdef RISE_LS_ITEMS
-static bool wall_run_carries_weapon(Word actor);
-#endif
 static bool field_dive_owned(Word actor);
 static bool wire_air_carries_back_mount(Word actor);
 
@@ -112,9 +114,6 @@ static enum WeaponAssembly private_weapon_assembly(Word actor, Word object, cons
     bool wiredash_active = dash_bound(actor);
     /* GU commits the idle or gait action one update before it binds its
      * motion. The outgoing sheathed clip still needs the back mount. */
-#ifdef RISE_LS_ITEMS
-    if (wall_run_carries_weapon(actor)) return ASSEMBLY_BACK;
-#endif
     if (field_gait_bound(actor) || field_dive_owned(actor) || scroll_keeps_back_mount(actor) ||
             ((is_action(actor, 1, 0) || leaving_wire_landing_for_gait(actor)) &&
             !(FIELD(uint8_t, actor, DRAWN) & 1) && (FIELD(uint16_t, actor, MAIN_MOTION) >> 8) == 5))
@@ -163,18 +162,18 @@ static Word morph_weapon_call(Call next, Word object, Word actor, Word c, Word d
             (slot == 42 || slot == 41 || slot == 40 || (slot == SAW_PREP_SLOT && saw_prep)) &&
             motion == 0x500 + slot;
         bool has_donor = saw_clip || ready_clip;
-        if (!has_donor) slot = 38;
-        bool saw_idle = shield && assembly == ASSEMBLY_AXE && saw_buff_active(actor);
-        if ((has_donor || saw_idle) && call(0x953b10, object, slot, 0, 0)) {
+        bool discharge = draw && (draw->weapon_slot == SAED_SHIELD_CLIP ||
+            draw->weapon_slot == SAED_AIR_SHIELD_CLIP || draw->weapon_slot == SAED_AIR_LOOP_CLIP);
+        bool spin = shield && assembly == ASSEMBLY_AXE && saw_buff_active(actor) && saw_rotor_clip &&
+            !release_active(actor) && !discharge;
+        if (!has_donor) slot = saw_rotor_clip;
+        if ((has_donor || spin) && call(0x953b10, object, slot, 0, 0)) {
             weapon_motion = 0x500 + slot;
             weapon_frame = has_donor ? frame : saw_visual_frame;
         }
     }
-    bool saw_layer = shield && assembly == ASSEMBLY_AXE && saw_buff_active(actor);
-    bool ground_weapon = draw && ((draw->weapon_slot >= 43 && draw->weapon_slot <= 72) ||
-                                  (draw->weapon_slot >= 79 && draw->weapon_slot <= 84));
-    if (draw && draw->weapon_slot &&
-            !(saw_layer && (draw->weapon_slot == AXE_STANDING_WEAPON_SLOT || ground_weapon)) &&
+    bool spinning = shield && (weapon_motion == 0x500 + SAW_LOOP || weapon_motion == 0x500 + SAW_COAST);
+    if (draw && draw->weapon_slot && !spinning &&
             (shield || object == FIELD(Word, actor, 0x23a0)) &&
             call(0x953b10, object, draw->weapon_slot, 0, 0)) {
         weapon_motion = 0x500 + draw->weapon_slot;
@@ -259,7 +258,8 @@ static bool morph_guard_window(Word actor)
 {
     float frame = FIELD(float, actor, MAIN_FRAME);
     if (morph_standard)
-        return ((morph_slot == MORPH_NORMAL_AXE_START || morph_slot == MORPH_NORMAL_AXE_READY) && frame < 30.f) ||
+        return (morph_slot == MORPH_PRESSURE && frame < 40.f) ||
+            ((morph_slot == MORPH_NORMAL_AXE_START || morph_slot == MORPH_NORMAL_AXE_READY) && frame < 30.f) ||
             (morph_slot == MORPH_NORMAL_SWORD && frame >= 48.f && frame < 86.f);
     return ((morph_slot == MORPH_AXE_START_SLOT || morph_slot == MORPH_AXE_READY_SLOT) && frame < MORPH_AXE_GUARD_END) ||
         (morph_slot == MORPH_SWORD_READY_SLOT && frame < 44.f) ||
@@ -296,9 +296,11 @@ static void bind_guard_recoil(Word actor, bool counter, unsigned blend)
     if (FIELD(uint16_t, actor, ACTION_GROUP) != 32 || reaction < 3 || reaction > 5) return;
     unsigned slot = morph_recoil_motions[reaction - 3].slot;
     if (!contains_motion_set(actor, &slot, 1)) return;
+    morph_recoil.discharge_parts = 0;
     morph_recoil.actor = actor;
     morph_recoil.reaction = reaction;
     morph_recoil.commands = 0;
+    morph_recoil.link = (struct InputLink){0};
     morph_recoil.art = NO_ART_SLOT;
     morph_recoil.blend = blend;
     morph_recoil.playing = false;
@@ -309,16 +311,28 @@ static void buffer_morph_recoil(Word actor, float frame, float follow)
 {
     if (frame < follow - 20.f) return;
     buffer_hunter_art(actor, &morph_recoil.art);
-    if (weapon_commands_suppressed(actor)) return;
+    if (weapon_commands_suppressed(actor)) {
+        consume_link(&morph_recoil.link, &morph_recoil.commands);
+        return;
+    }
     unsigned held = FIELD(uint16_t, actor, HUNTER_HELD);
     unsigned pressed = FIELD(uint16_t, actor, HUNTER_PRESSED);
     unsigned weapon = weapon_button();
     unsigned combo = BUTTON_X | BUTTON_A;
-    if ((held & combo) == combo && (pressed & combo)) morph_recoil.commands |= 1u << MORPH_COMBO;
-    /* Guard recoil commands 495/505 turn the sword into an axe on X alone. */
-    else if (pressed & BUTTON_X) morph_recoil.commands |= 1u << MORPH_REVERSE;
-    else if ((held & (weapon | BUTTON_A)) == (weapon | BUTTON_A) && (pressed & (weapon | BUTTON_A)))
-        morph_recoil.commands |= 1u << MORPH_LOAD;
+    unsigned fresh = pressed & combo;
+    unsigned keys = link_keys(actor, &morph_recoil.link, fresh, 0);
+    if (keys == combo || ((held & combo) == combo && fresh)) {
+        consume_link(&morph_recoil.link, &morph_recoil.commands);
+        morph_recoil.commands |= 1u << MORPH_COMBO;
+        morph_recoil.release_turn = release_input_turn(actor);
+    } else {
+        unsigned before = morph_recoil.commands;
+        /* Guard recoil commands 495/505 turn the sword into an axe on X alone. */
+        if (pressed & BUTTON_X) morph_recoil.commands |= 1u << MORPH_REVERSE;
+        else if ((held & (weapon | BUTTON_A)) == (weapon | BUTTON_A) && (pressed & (weapon | BUTTON_A)))
+            morph_recoil.commands |= 1u << MORPH_LOAD;
+        link_single(&morph_recoil.link, fresh, morph_recoil.commands & ~before);
+    }
     if (frame >= follow - 10.f && (pressed & BUTTON_B)) {
         morph_recoil.commands |= 1u << MORPH_EVADE;
         morph_recoil.heading = action_input_heading(actor);
@@ -334,11 +348,14 @@ static bool commit_morph_recoil(Word actor, float frame)
         perform_hunter_art(actor, &art);
     } else if (commands & (1u << MORPH_COMBO)) {
         morph_recoil.actor = 0;
-        bool started = start_ground_release(actor, RELEASE_SWORD_CUE);
+        bool started = follow_ground_release(actor, RELEASE_SWORD_CUE, morph_recoil.release_turn);
         if (started) release_counter_morph = morph_recoil.counter;
-        else request_action(actor, 16, GROUND_RELEASE_ACTION);
         forge_log(1, "[rise-cb] Guard recoil release at %.1f, counter %u", (double)frame, release_counter_morph);
     } else if (commands & ((1u << MORPH_REVERSE) | (1u << MORPH_LOAD))) {
+        float length = morph_recoil_motions[morph_recoil.reaction - 3].length;
+        if (link_waiting(actor, &morph_recoil.link, 1u << MORPH_REVERSE) &&
+            frame + FIELD(float, actor, 0x1c) < length)
+            return true;
         morph_recoil.actor = 0;
         request_action(actor, 16, commands & (1u << MORPH_REVERSE) ? MORPH_TO_AXE : sword_load_action(actor));
     } else if ((commands & (1u << MORPH_EVADE)) && FIELD(float, actor, ROLL_STAMINA) >= 150.f) {
@@ -356,7 +373,7 @@ static Word update_morph_recoil(Word actor, Word b, Word c, Word d)
         Word result = original_guard(actor, b, c, d);
         if (is_action(actor, 32, morph_recoil.reaction)) {
             unsigned slot = private_motion_slot(actor, motion->slot);
-            if (play_blade_motion_blended(actor, slot, 0.f, 1.f, morph_recoil.blend)) {
+            if (play_blade_motion_blended(actor, slot, 1.f, 1.f, morph_recoil.blend)) {
                 morph_recoil.slot = slot;
                 morph_recoil.playing = true;
                 return result;
@@ -372,7 +389,7 @@ static Word update_morph_recoil(Word actor, Word b, Word c, Word d)
     }
     bool guarding = !weapon_commands_suppressed(actor) &&
         (FIELD(uint16_t, actor, HUNTER_HELD) & weapon_button());
-    if ((frame >= motion->guard && guarding) || frame >= motion->length) {
+    if ((frame >= motion->guard && guarding) || blade_exit_due(actor, frame, motion->length)) {
         morph_recoil.actor = 0;
         if (guarding) request_action(actor, 32, morph_recoil.reaction == 3 ? 1 : 0);
         else request_action(actor, 1, 0);
@@ -390,7 +407,7 @@ static void finish_morph(Word actor, unsigned group, unsigned action)
 static void read_morph_commands(Word actor, bool sword, float frame, float start)
 {
     if (weapon_commands_suppressed(actor)) {
-        morph_chord = (struct CommandChord){0};
+        consume_link(&morph_link, &morph_buffer);
         return;
     }
     unsigned held = FIELD(uint16_t, actor, HUNTER_HELD);
@@ -404,31 +421,30 @@ static void read_morph_commands(Word actor, bool sword, float frame, float start
         morph_evade_heading = action_input_heading(actor);
     }
     if (!in_input_window(frame, start, morph_standard && sword ? 90 : 0, morph_standard && sword ? 15 : 10)) {
-        morph_chord = (struct CommandChord){0};
+        morph_link = (struct InputLink){0};
         return;
     }
     unsigned combo = BUTTON_X | BUTTON_A;
-    unsigned fresh = pressed & held & (combo | (sword ? weapon : 0));
-    unsigned recent = recent_chord_press(actor, &morph_chord, held);
-    unsigned paired = held & (fresh | recent | (sword ? weapon : 0));
+    unsigned fresh = pressed & (combo | (sword ? weapon : 0));
+    unsigned paired = link_keys(actor, &morph_link, fresh, sword ? held & weapon : 0);
     unsigned reverse = weapon | BUTTON_X;
     unsigned load = weapon | BUTTON_A;
     bool reverse_pair = sword && (fresh & reverse) && (paired & reverse) == reverse;
     bool load_pair = sword && (fresh & load) && (paired & load) == load;
     bool attack_pair = (fresh & combo) && (paired & combo) == combo;
+    if (reverse_pair || load_pair || attack_pair) consume_link(&morph_link, &morph_buffer);
     if (reverse_pair || (!sword && (pressed & weapon))) {
         morph_buffer |= 1u << MORPH_REVERSE;
     } else if (load_pair) {
         morph_buffer |= 1u << MORPH_LOAD;
     }
-    if (reverse_pair || load_pair || attack_pair)
-        morph_chord = (struct CommandChord){0};
-    else
-        remember_chord_press(&morph_chord, fresh);
-
-    if (attack_pair)
+    if (attack_pair) {
         morph_buffer |= 1u << MORPH_COMBO;
-    else if (sword && (pressed & BUTTON_A) && !(held & weapon) && book_slide_enabled(actor) &&
+        if (!sword) morph_release_turn = release_input_turn(actor);
+    }
+    if (reverse_pair || load_pair || attack_pair) return;
+    unsigned before = morph_buffer;
+    if (sword && (pressed & BUTTON_A) && !(held & weapon) && book_slide_enabled(actor) &&
              FIELD(uint16_t, actor, STICK_MAGNITUDE) >= 50) {
         morph_slide = sword_slide_move(actor);
         morph_buffer |= 1u << MORPH_SLIDE;
@@ -439,6 +455,7 @@ static void read_morph_commands(Word actor, bool sword, float frame, float start
         morph_buffer |= 1u << MORPH_A;
     else if ((pressed & BUTTON_X) && !(sword && (held & weapon)))
         morph_buffer |= 1u << MORPH_X;
+    link_single(&morph_link, fresh, morph_buffer & ~before);
 }
 
 static bool commit_morph_command(Word actor, bool sword, float frame, float start)
@@ -468,7 +485,7 @@ static bool commit_morph_command(Word actor, bool sword, float frame, float star
         for (unsigned i = 0; i < count; ++i) {
             unsigned choice = priority[i];
             if (choice == MORPH_EVADE || !(morph_buffer & (1u << choice))) continue;
-            if (waiting_for_chord(actor, &morph_chord) &&
+            if (link_waiting(actor, &morph_link, 1u << choice) &&
                 (choice == MORPH_RUSH || choice == MORPH_SLIDE || choice == MORPH_A || choice == MORPH_X))
                 return true;
             if (choice == MORPH_RUSH) {
@@ -485,10 +502,14 @@ static bool commit_morph_command(Word actor, bool sword, float frame, float star
                 enum SwordMove move = choice == MORPH_A ? SWORD_CHARGE_START :
                     choice == MORPH_X ? (morph_standard ? SWORD_VERTICAL : SWORD_TO_VERTICAL) : SWORD_SHIELD;
                 next_sword_at_blended(actor, move, 0.f, move == SWORD_TO_VERTICAL ? 0 : 8);
+            } else if (!sword && choice == MORPH_COMBO) {
+                close_morph_hit(actor);
+                morph_actor = 0;
+                follow_ground_release(actor, RELEASE_AXE_CUE, morph_release_turn);
             } else if (!sword && (choice == MORPH_X || choice == MORPH_A)) {
                 close_morph_hit(actor);
                 morph_actor = 0;
-                next_axe_at_blended(actor, choice == MORPH_X ? AXE_UP : AXE_ELEMENT_TWO, 0.f, 8);
+                next_axe_at_blended(actor, choice == MORPH_X ? AXE_UP : AXE_ELEMENT_TWO, 0.f, 10);
             } else {
                 unsigned action = (sword ? sword_actions : axe_actions)[choice];
                 if (choice == MORPH_LOAD) action = sword_load_action(actor);
@@ -499,7 +520,7 @@ static bool commit_morph_command(Word actor, bool sword, float frame, float star
         }
     }
     if (sword && frame >= (morph_standard ? 100.f : 145.f) && (morph_buffer & (1u << MORPH_GUARD))) {
-        if (waiting_for_chord(actor, &morph_chord)) return true;
+        if (waiting_for_chord(actor, &morph_link.chord)) return true;
         finish_morph(actor, 32, 0);
         return true;
     }
@@ -516,17 +537,23 @@ static bool bind_morph(Word actor, unsigned action, unsigned slot, unsigned entr
     bool axe_entry = slot == MORPH_AXE_START_SLOT || slot == MORPH_NORMAL_AXE_START ||
         slot == MORPH_AXE_READY_SLOT || slot == MORPH_NORMAL_AXE_READY;
     unsigned blend = axe_entry || previous == 293 || previous == 294 ? 10 : 0;
-    if (slot == MORPH_ED2_NORMAL || slot == MORPH_ED2_COUNTER || slot == MORPH_PRESSURE) blend = 6;
+    bool from_ed2 = slot == MORPH_ED2_NORMAL || slot == MORPH_ED2_COUNTER;
+    if (from_ed2) blend = 6;
+    if (slot == MORPH_PRESSURE) blend = 10;
     if (blend < entry_blend) blend = entry_blend;
-    if (!play_blade_motion_blended(actor, bound, 0.f, 1.f, blend))
+    /* MOT 339 -> 153 spends 69 ticks on F1..69. MOT 154 also
+       starts at F1. The guard bounds are authored in motion frames. */
+    bool first = from_ed2 || slot == MORPH_AXE_START_SLOT || slot == MORPH_SWORD_MAIN_SLOT;
+    if (!play_blade_motion_blended(actor, bound, first ? 1.f : 0.f, 1.f, blend))
         return false;
+    cb_transform(actor, slot == MORPH_SWORD_MAIN_SLOT);
     morph_bound_slot = bound;
     morph_actor = actor;
     morph_action = action;
     morph_slot = slot;
     morph_entry_turn.delta = 0;
     morph_buffer = 0;
-    morph_chord = (struct CommandChord){0};
+    morph_link = (struct InputLink){0};
     morph_art_slot = NO_ART_SLOT;
     morph_standard = scroll_selects_normal_morph(actor);
     morph_hit_live = morph_phial_pending = morph_gp_sound_played = false;
@@ -582,15 +609,20 @@ static bool update_morph(Word actor)
     case MORPH_PRESSURE: end = 64; start = 28; break;
     }
     if (end) {
-        if (frame < end) return true;
+        if ((morph_slot == MORPH_ED2_NORMAL || morph_slot == MORPH_ED2_COUNTER ||
+                morph_slot == MORPH_AXE_START_SLOT) ?
+            !blade_exit_due(actor, frame, end) : frame < end) return true;
         unsigned slot = sword ? MORPH_SWORD_MAIN_SLOT : MORPH_AXE_MAIN_SLOT;
         if (morph_standard) slot = sword ? MORPH_NORMAL_SWORD : MORPH_NORMAL_AXE;
-        unsigned blend = morph_slot == MORPH_ED2_NORMAL || morph_slot == MORPH_ED2_COUNTER ||
+        /* MOT319 and MOT340 blend on entry. FSM 4245/4250 hand off to
+           their respective sword motions at F26/F38 with zero interpolation. */
+        unsigned blend = morph_slot == MORPH_PRESSURE ? 10 :
             morph_slot == MORPH_SWORD_READY_SLOT || morph_slot == MORPH_SWORD_START ? 6 : 0;
         if (!play_blade_motion_blended(actor, slot, start, 1.f, blend)) {
             morph_actor = 0;
             return false;
         }
+        cb_transform(actor, true);
         morph_bound_slot = morph_slot = slot;
         set_blade_form(actor, sword);
         return true;
@@ -611,6 +643,7 @@ static bool update_morph(Word actor)
         FIELD(uint16_t, actor, HIT_MOTION_VALUE) = morph_standard ? (sword ? 28 : 37) :
             (sword ? MORPH_SWORD_MV : MORPH_AXE_MV);
         morph_hit_id = FIELD(uint16_t, actor, HIT_ID);
+        cb_arm_transform_hit(actor, morph_hit_id);
         morph_hit_live = true;
         morph_phial_pending = sword && sword_buff_active(actor);
     }
@@ -625,7 +658,7 @@ static bool update_morph(Word actor)
     if (frame >= follow_start - (morph_standard && sword ? 15.f : 10.f)) buffer_hunter_art(actor, &morph_art_slot);
     read_morph_commands(actor, sword, frame, follow_start);
     if (commit_morph_command(actor, sword, frame, follow_start)) return true;
-    if (frame >= length)
+    if (!morph_standard ? blade_exit_due(actor, frame, length) : frame >= length)
         finish_morph(actor, 1, 0);
     return true;
 }

@@ -197,7 +197,7 @@ static bool spawn_pin(Word actor, const struct FiringPin *pin)
     if (!equip || !spawn_phial_at(actor, world, FIELD(int16_t, equip, 0x356) ? PHIAL_PIN_ELEMENT : PHIAL_PIN_IMPACT))
         return false;
     if (FIELD(Word, actor, SHIELD_CHARGE) == RED_SHIELD && FIELD(float, actor, SHIELD_TIME) > 0.f)
-        FIELD(float, actor, SHIELD_TIME) += PIN_SHIELD_TIME;
+        cb_extend_shield(actor, PIN_SHIELD_TIME);
     return true;
 }
 

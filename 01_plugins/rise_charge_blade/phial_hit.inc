@@ -14,13 +14,15 @@ enum { PHIAL_SETUP = 0x136c, PHIAL_TIMER = 0x1378, PHIAL_RESOURCE = 0x1384,
        SAED_SLAM_ROW = 40, SAED_COUNTER_SLAM_ROW = 41 };
 typedef float (__attribute__((pcs("aapcs-vfp"))) *PhialMoveParam)(Word, Word, Word);
 typedef void (*ImpactPhialPower)(Word, Word, Word, uint16_t *, uint8_t *, uint8_t *);
+static unsigned cb_guard_raw(Word actor, unsigned raw);
 
 static Call original_phial_row;
 static PhialMoveParam original_phial_time;
 static Call original_attached_activate;
 static Call original_phial_activate, original_shell_effect;
 static Call original_native_guard_phial;
-struct PhialHit { Word shell, setup; unsigned row; bool red, has_phial_visual, has_source_sound; };
+static unsigned cb_guard_burst_morph, cb_impact_morph;
+struct PhialHit { Word shell, setup; unsigned row, morph; bool red, has_phial_visual, has_source_sound; };
 static struct PhialHit aed_hits[4];
 /* Up to two consecutive eight-frame Pin pulses can overlap each other. */
 static struct PhialHit area_hits[2 * PIN_STACK_SLOTS + 10];
@@ -35,7 +37,7 @@ static void stop_attached_phial_buildup(Word shell);
 
 static bool pin_phials_available(void)
 {
-    return original_airdash_shell && original_phial_row && original_phial_time && original_phial_activate;
+    return observes_phial_shells() && original_phial_row && original_phial_time && original_phial_activate;
 }
 
 static bool resolve_aed_phial(Word actor, bool counter)
@@ -120,7 +122,7 @@ static void apply_aed_hit(Word shell, const struct PhialHit *aed)
 
     unsigned damage;
     if (aed->row >= AED_ELEMENT_ROW) {
-        unsigned raw = FIELD(uint16_t, equip, 0x320);
+        unsigned raw = cb_guard_raw(owner, FIELD(uint16_t, equip, 0x320));
         damage = FIELD(uint16_t, shell, ATTACHED_ELEMENT_POWER) ?
             (raw * (aed->red ? 11 : 10) + 500) / 1000 : 0;
     } else {
@@ -142,7 +144,12 @@ static Word attached_phial_activate(Word shell, Word b, Word c, Word d)
             play_source_attached_phial(owner, shell, true);
     }
 #endif
+    /* Sword follow-ups and ED I check Rapid Morph at detonation.
+       Cancelling the attack before the burst removes this bonus. */
+    unsigned saved = cb_impact_morph;
+    cb_impact_morph = find_aed_hit(shell) ? 0 : cb_transform_power_level(cb_guard.actor);
     Word result = original_attached_activate(shell, b, c, d);
+    cb_impact_morph = saved;
     play_phial_feedback(shell, false);
     const struct PhialHit *aed = find_aed_hit(shell);
     if (aed) {
@@ -213,6 +220,7 @@ static struct PhialHit *bind_area_phial(Word shell, enum PhialProfile profile, b
                FIELD(float, shape, 0x0c) != (slam ? 120.f : element ? 200.f : 150.f)) return 0;
     struct PhialHit *hit = &area_hits[next_area_hit];
     *hit = (struct PhialHit){.shell = shell, .setup = setup, .row = row, .red = red};
+    if (guard) hit->morph = cb_guard_burst_morph;
     next_area_hit = (next_area_hit + 1) % (sizeof(area_hits) / sizeof(*area_hits));
     /* The first move-parameter lookup ran inside native construction. */
     FIELD(float, shell, PHIAL_TIMER) = 0.f;
@@ -233,12 +241,16 @@ static Word shell_effect(Word shell, Word effect, Word descriptor, Word d)
          hit->row == SAED_ELEMENT_ROW || hit->row == SAED_COUNTER_ELEMENT_ROW ||
          hit->row == AIRDASH_IMPACT_ROW || hit->row == AIRDASH_ELEMENT_ROW ||
          (hit->row >= GUARD_IMPACT_ROW && hit->row <= PIN_ELEMENT_ROW));
-    if (axe || area || pressure) {
+    bool slam = hit && (hit->row == SAED_SLAM_ROW || hit->row == SAED_COUNTER_SLAM_ROW);
+    if (axe || area || pressure || slam) {
         /* The shared native blast also owns its tied sound. Keep it as a
            smaller ground flare so it does not cover the source burst. */
-        bool compact = pressure || (area && (hit->row == SAED_IMPACT_ROW ||
-            hit->row == SAED_COUNTER_IMPACT_ROW || hit->row == AIRDASH_IMPACT_ROW));
-        float scale = compact ? .26f : .42f;
+        bool compact = pressure || (area && (hit->row == AIRDASH_IMPACT_ROW ||
+            hit->row == SAED_ELEMENT_ROW || hit->row == SAED_COUNTER_ELEMENT_ROW));
+        /* This separate ground hit shares the first bottle's position.
+           Its stock soot cloud otherwise obscures every subsequent burst. */
+        bool impact = area && (hit->row==SAED_IMPACT_ROW || hit->row==SAED_COUNTER_IMPACT_ROW);
+        float scale = slam ? .055f : impact ? .022f : compact ? .075f : .21f;
         for (unsigned axis = 0; axis < 3; ++axis) FIELD(float, descriptor, 64 + 4 * axis) *= scale;
 #ifdef RISE_CB_TRACE_FEEDBACK
         const char *profile = pressure ? "High Pressure" : axe ? "Axe discharge" :
@@ -303,6 +315,9 @@ static Word phial_activate(Word shell, Word b, Word c, Word d)
         uint8_t count = FIELD(uint8_t, setup, 0x11);
         /* This shell already represents one bottle. GU adds 50% per setup count. */
         FIELD(uint8_t, setup, 0x11) = 0;
+        unsigned saved = cb_impact_morph;
+        cb_impact_morph = row == GUARD_IMPACT_ROW ? hit->morph :
+            row == PIN_IMPACT_ROW ? cb_transform_power_level(cb_guard.actor) : 0;
         Word result = original_phial_activate(shell, b, c, d);
         FIELD(uint8_t, setup, 0x11) = count;
         if (row == PIN_IMPACT_ROW || row == AIRDASH_IMPACT_ROW) {
@@ -312,6 +327,7 @@ static Word phial_activate(Word shell, Word b, Word c, Word d)
                 FIELD(uint16_t, shell, PHIAL_FIXED_DAMAGE) = (impact_attack_for_contact(shell, owner) * percent + 50) / 100;
             }
         }
+        cb_impact_morph = saved;
         return result;
     }
 
@@ -336,7 +352,7 @@ static Word phial_activate(Word shell, Word b, Word c, Word d)
             Word owner = call(0x4a1b6c, shell, 0, 0, 0);
             Word equip = owner ? FIELD(Word, owner, EQUIP_RECORD) : 0;
             if (equip) {
-                unsigned raw = FIELD(uint16_t, equip, 0x320);
+                unsigned raw = cb_guard_raw(owner, FIELD(uint16_t, equip, 0x320));
                 FIELD(uint16_t, shell, PHIAL_FIXED_DAMAGE) = (raw * fixed_percent + 50) / 100;
             }
         }

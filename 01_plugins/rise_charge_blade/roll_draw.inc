@@ -34,6 +34,7 @@ static bool begin_ground_draw(Word actor, enum RollDraw draw, uint16_t facing)
     if (!is_action(actor, 16, motion->action)) return false;
     unsigned slot = private_motion_slot(actor, motion->slot);
     if (!play_blade_motion_blended(actor, slot, 0.f, 1.f, blend)) return false;
+    if (draw == ROLL_DRAW_AXE) cb_transform(actor, false);
     roll_draw_slot = slot;
     roll_draw = draw;
     roll_draw_actor = actor;
@@ -51,6 +52,7 @@ static void update_roll_draw(Word actor)
     /* Keep the entry frames from FSM transitions 1726/1727. Blend the GU
      * presentation to carry the held weapon pose across the two clips. */
     if (roll_draw == ROLL_DRAW_AXE && bind_axe_blended(actor, AXE_SMASH, 66.f, 6)) {
+        cb_transform(actor, true);
         roll_draw_follow_actor = actor;
         update_axe_hit(actor, &axe_motions[AXE_SMASH], 66.f);
     } else if (roll_draw == ROLL_DRAW_SWORD && bind_sword_blended(actor, SWORD_RUSH, 30.f, 6)) {

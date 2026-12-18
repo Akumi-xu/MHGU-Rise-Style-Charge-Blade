@@ -139,14 +139,15 @@ static void update_counter_wire_line(Word actor)
     } else {
         counter_wire.holding = false;
         counter_wire.release += FIELD(float, actor, 0x1c);
-        if (counter_wire.release >= 3.f) {
+        if (counter_wire.release >= 10.f) {
             stop_counter_wire(actor);
             return;
         }
-        amount -= counter_wire.release / 3.f;
+        amount -= counter_wire.release * counter_wire.release * .0085f;
     }
     for (unsigned i = 0; i < counter_wire.visible; ++i) {
         pose_counter_anchor(i, counter_wire.frame + counter_wire.release, amount);
-        set_wire_path((enum WireLineSlot)(WIRE_LINE_COUNTER0 + i), actor, counter_wire.paths[i], SILK_COUNTER_ANCHOR);
+        set_wire_path((enum WireLineSlot)(WIRE_LINE_COUNTER0 + i), actor, counter_wire.paths[i],
+            counter_wire.holding ? SILK_COUNTER_ANCHOR : SILK_ANCHOR_FADE);
     }
 }

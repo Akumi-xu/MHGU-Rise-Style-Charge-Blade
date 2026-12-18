@@ -27,12 +27,12 @@ static Word style_ledge(Word actor, Word group, Word action, Word flags)
 
 static Word style_pose_primary(Word actor, Word b, Word c, Word d)
 {
-    return evaluate_field_pose(native_style_pose, actor, b, c, d);
+    return evaluate_blade_pose(native_style_pose, actor, b, c, d);
 }
 
 static Word style_pose_secondary(Word actor, Word b, Word c, Word d)
 {
-    return evaluate_field_pose(native_style_pose_secondary, actor, b, c, d);
+    return evaluate_blade_pose(native_style_pose_secondary, actor, b, c, d);
 }
 
 static void install_style_ground(void)

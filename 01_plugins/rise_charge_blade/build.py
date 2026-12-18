@@ -27,7 +27,7 @@ from build_phials import build as build_phials
 def main(output, full=False, local_source_feedback=False, trace_feedback=False, recorded_audio_steam=None):
     cc = os.environ.get("ARM_CC") or shutil.which("arm-none-eabi-gcc")
     if not cc:
-        cc = next((ROOT / ".cache/arm-embedded-gcc").glob("*/bin/arm-none-eabi-gcc.exe"), None)
+        cc = next((ROOT / ".tools/arm-embedded-gcc").glob("*/bin/arm-none-eabi-gcc.exe"), None)
     if not cc:
         raise FileNotFoundError("Set ARM_CC or load the MHGU development environment")
 
@@ -45,6 +45,13 @@ def main(output, full=False, local_source_feedback=False, trace_feedback=False, 
     build_weapon_audio(output, local_source_feedback, recorded_audio_steam is not None)
     aiki_ribbon, saw_ribbon = build_wire_fx(output, local_source_feedback)
     build_wire_line(output, aiki_ribbon, saw_ribbon, local_source_feedback)
+    from polish_fx import reforge
+    reforge(output)
+    from build_guard_fx import build_guard_fx
+    wire = romfs / 'nativeNX/arc/forge/rise_cb_wire.arc'
+    build_guard_fx(wire, wire)
+    from build_guard_audio import build_guard_audio
+    build_guard_audio(wire.with_name('rise_cb_guard_audio.arc'))
     build_charge_hud(romfs / "nativeNX")
     build_book_menu(romfs / "nativeNX")
     if full:
@@ -84,6 +91,17 @@ def main(output, full=False, local_source_feedback=False, trace_feedback=False, 
         from stage_cb_recorded_audio import stage_recorded_audio
         stage_recorded_audio(romfs / "nativeNX/arc/forge/rise_cb_recorded_audio.arc", recorded_audio_steam)
 
+    compile_plugin(output, trace_feedback, cc)
+
+
+def compile_plugin(output, trace_feedback=False, cc=None):
+    sys.path.insert(0, str(PROJECT.parent))
+    from rise_shared_wire.scroll_tiles import write_tiles
+    write_tiles((output / "scroll_hud_data.h").read_text(encoding="utf8"), output / "std_scroll_tiles.h")
+    romfs = output / "romfs"
+    cc = cc or os.environ.get("ARM_CC") or shutil.which("arm-none-eabi-gcc")
+    if not cc:
+        cc = next((ROOT / ".tools/arm-embedded-gcc").glob("*/bin/arm-none-eabi-gcc.exe"))
     elf = output / "rise_charge_blade.elf"
     support = NRO_SUPPORT / "src"
     subprocess.run([

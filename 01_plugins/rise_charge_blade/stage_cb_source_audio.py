@@ -17,7 +17,7 @@ from shield_sound import shield_sound_keys
 from stage_cb_audio_balance import (RATE, REQUEST_TYPE, WAVE_TYPE, composite_peak, entries,
                                     gu_reference_waves, linear, np, peak, repack, samples, short_rms)
 
-WWISER = ROOT / ".cache/mhw_audio_tools/wwiser-master/wwiser.py"
+WWISER = ROOT / ".tools/mhw_audio_tools/wwiser-master/wwiser.py"
 ONEOFF_110 = 2016381608
 FIRST_NOTE = 32
 SHIELD_LOOP_EVENT = 3459115293

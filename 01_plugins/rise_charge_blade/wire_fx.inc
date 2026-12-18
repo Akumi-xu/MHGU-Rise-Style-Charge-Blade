@@ -1,8 +1,5 @@
-/* A GU Great Thunderbug and a cyan light mark the HunterWire endpoint. */
-static Word wire_archive, wire_manager, wire_handle, wire_resource, wire_hang_resource;
-static Word wire_glow_resource, wire_hang_glow_resource;
-static Word wire_arrive_resource, wire_motes_resource;
-static Word ready_flash_resource, ready_light_resource, cpp_charge_ring_resource;
+/* Private equipment and scroll effects, plus the common Rise Wirebug bank. */
+static Word wire_archive, wire_manager, wire_handle;
 static Word scroll_glow_resource[3];
 enum {
 #define SOURCE_BODY_LAYER(id, path, uid, delay, life) BODY_SRC_##id,
@@ -25,10 +22,21 @@ static const char *const torso_flash_paths[TORSO_COUNT] = {
     "effect/rise_cb/torso_aiki", "effect/rise_cb/torso_counter",
 };
 static Word torso_flash_resources[TORSO_COUNT];
+
+enum GuardLayer {
+#define GUARD_LAYER(kind,name,uid,start,keep,fade,size,alpha) OG_##kind,
+#include "guard_layers.inc"
+#undef GUARD_LAYER
+    OG_LAYERS
+};
+static const struct { const char *path; unsigned uid; } og_layers[OG_LAYERS] = {
+#define GUARD_LAYER(kind,name,uid,start,keep,fade,size,alpha) {"effect/rise_cb/" #name,uid},
+#include "guard_layers.inc"
+#undef GUARD_LAYER
+};
+static Word og_resources[OG_LAYERS];
 static Word equipment_spark_resource;
 static Word pin_mark_resource[2];
-enum { READY_FLASH_UID = 0x3e54, READY_LIGHT_UID = 0x3e55 };
-enum { WIRE_ARRIVE_UID = 0x3e56, WIRE_MOTES_UID = 0x3e57 };
 enum { PIN_IMPACT_UID = 0x3e62, PIN_ELEMENT_UID = 0x3e63 };
 static bool wire_failed;
 static void (*native_wirebug_draw)(Word, Word, Word, Word);
@@ -71,6 +79,23 @@ static bool wire_path_matches(Word object, const char *path)
     return false;
 }
 
+#include "../rise_shared_wire/runtime.inc"
+#define wire_resource shared_effect[SW_WIREBUG]
+#define wire_hang_resource shared_effect[SW_WIREBUG_HANG]
+#define wire_glow_resource shared_effect[SW_WIREBUG_GLOW]
+#define wire_hang_glow_resource shared_effect[SW_WIREBUG_HANG_GLOW]
+#define wire_arrive_resource shared_effect[SW_ARRIVAL]
+#define wire_motes_resource shared_effect[SW_AFTERGLOW]
+#define ready_flash_resource shared_effect[SW_CAST]
+#define ready_light_resource shared_effect[SW_CAST_GLOW]
+#define cpp_charge_ring_resource shared_effect[SW_GUARD]
+enum { READY_FLASH_UID=SW_UID_CAST, READY_LIGHT_UID=SW_UID_CAST_GLOW,
+       WIRE_ARRIVE_UID=SW_UID_ARRIVAL, WIRE_MOTES_UID=SW_UID_AFTERGLOW };
+
+static Word rotor_tip_resource[2];
+enum { ROTOR_HOT_UID=0x3eda, ROTOR_RED_UID=0x3edb };
+static Word red_shield_resource, lock_flash_resource;
+enum { RED_SHIELD_UID=0x3ed4, LOCK_FLASH_UID=0x3ed5 };
 static Word saw_rim_resource, vent_plume_resource, red_sword_resource, saed_impact_resource;
 static Word saed_gu_core_resource, saed_gu_electric_resource;
 static Word shield_spark_resource, sword_charge_spark_resource, red_sword_start_resource, vent_throat_resource;
@@ -80,14 +105,14 @@ enum { SAW_RIM_UID = 0x3e70, VENT_PLUME_UID, SAED_IMPACT_UID, SAED_ELEMENT_UID }
 enum { SAED_GU_CORE_UID = 0x3ec0, SAED_GU_ELECTRIC_UID };
 enum { SWAP_RED_UID = 0x3e79, SWAP_BLUE_UID, REDIRECTION_GLOW_UID, SWAP_FLASH_UID, REDIRECTION_FLASH_UID };
 enum { SWAP_ARC_UID = 0x3e7e, SWAP_WAKE_UID, STEAM_PLUME_UID = 0x3e89, STEAM_CORE_UID };
-enum { RED_SWORD_UID = 0x3e80, CPP_CHARGE_RING_UID = 0x3e8b };
+enum { RED_SWORD_UID = 0x3e80, CPP_CHARGE_RING_UID = SW_UID_GUARD };
 enum { SHIELD_SPARK_UID = 0x3e82 };
 enum { SWORD_CHARGE_SPARK_UID = 0x3ec2, RED_SWORD_START_UID, SCROLL_EVADE_MOTES_UID };
 enum { VENT_THROAT_UID = TORSO_FLASH_UID + TORSO_COUNT, EQUIPMENT_SPARK_UID };
 
 static bool load_wire_fx(void)
 {
-    if (!native_wirebug_draw || wire_failed) return false;
+    if (wire_failed) return false;
     if (!wire_archive) {
         Word resources = FIELD(Word, base, 0x2126a64);
         if (!resources) return false;
@@ -102,7 +127,7 @@ static bool load_wire_fx(void)
     unsigned flags = FIELD(uint8_t, wire_archive, 0x50);
     Word manager = FIELD(Word, base, 0x18509e8);
     if (flags & 0x50) {
-        forge_log(2, "[rise-cb] wirebug model archive could not load (%x)", flags);
+        forge_log(2, "[rise-cb] equipment FX archive could not load (%x)", flags);
         wire_failed = true;
         return false;
     }
@@ -119,24 +144,19 @@ static bool load_wire_fx(void)
         if (!object) return false;
         unsigned child = FIELD(uint8_t, object, 0x50);
         if (child & 0x50) {
-            forge_log(2, "[rise-cb] wirebug model member could not load (%u, %x)", i, child);
+            forge_log(2, "[rise-cb] equipment FX member could not load (%u, %x)", i, child);
             wire_failed = true;
             return false;
         }
         if (!(child & 1)) return false;
-        if (wire_path_matches(object, "effect/rise_cb/wirebug")) wire_resource = object;
-        if (wire_path_matches(object, "effect/rise_cb/wirebug_hang")) wire_hang_resource = object;
-        if (wire_path_matches(object, "effect/rise_cb/wirebug_glow")) wire_glow_resource = object;
-        if (wire_path_matches(object, "effect/rise_cb/wirebug_hang_glow")) wire_hang_glow_resource = object;
-        if (wire_path_matches(object, "effect/rise_cb/wirebug_arrive")) wire_arrive_resource = object;
-        if (wire_path_matches(object, "effect/rise_cb/wirebug_motes")) wire_motes_resource = object;
-        if (wire_path_matches(object, "effect/rise_cb/ready_flash")) ready_flash_resource = object;
-        if (wire_path_matches(object, "effect/rise_cb/ready_light")) ready_light_resource = object;
-        if (wire_path_matches(object, "effect/rise_cb/cpp_charge_ring")) cpp_charge_ring_resource = object;
+        if (wire_path_matches(object, "effect/rise_cb/shield_power")) red_shield_resource = object;
+        if (wire_path_matches(object, "effect/rise_cb/lock_flash")) lock_flash_resource = object;
         for (unsigned layer = 0; layer < SOURCE_BODY_COUNT; ++layer)
             if (wire_path_matches(object, source_body_fx[layer].path)) source_body_resources[layer] = object;
         for (unsigned flash = 0; flash < TORSO_COUNT; ++flash)
             if (wire_path_matches(object, torso_flash_paths[flash])) torso_flash_resources[flash] = object;
+        for (unsigned n = 0; n < OG_LAYERS; ++n)
+            if (wire_path_matches(object, og_layers[n].path)) og_resources[n] = object;
         if (wire_path_matches(object, "effect/rise_cb/swap_red")) scroll_glow_resource[0] = object;
         if (wire_path_matches(object, "effect/rise_cb/swap_blue")) scroll_glow_resource[1] = object;
         if (wire_path_matches(object, "effect/rise_cb/redirection")) scroll_glow_resource[2] = object;
@@ -148,6 +168,8 @@ static bool load_wire_fx(void)
         if (wire_path_matches(object, "effect/rise_cb/vent_steam")) steam_resource[0] = object;
         if (wire_path_matches(object, "effect/rise_cb/vent_steam_core")) steam_resource[1] = object;
         if (wire_path_matches(object, "effect/rise_cb/saw_rim")) saw_rim_resource = object;
+        if (wire_path_matches(object, "effect/rise_cb/rotor_hot")) rotor_tip_resource[0] = object;
+        if (wire_path_matches(object, "effect/rise_cb/rotor_red")) rotor_tip_resource[1] = object;
         if (wire_path_matches(object, "effect/rise_cb/discharge_plume")) vent_plume_resource = object;
         if (wire_path_matches(object, "effect/rise_cb/red_sword")) red_sword_resource = object;
         if (wire_path_matches(object, "effect/rise_cb/shield_spark")) shield_spark_resource = object;
@@ -165,14 +187,14 @@ static bool load_wire_fx(void)
         if (FIELD(Word, object, 0) == base + 0x175261c &&
                 wire_path_matches(object, "effect/pel/pl/rise_cb_wire")) pel = object;
     }
-    if (!pel || !wire_resource) return false;
+    if (!pel) return false;
     wire_handle = call(0x3268d8, manager, pel, 0, 0);
     if (!wire_handle || FIELD(Word, wire_handle, 4) >= FIELD(Word, manager, 0x5c)) {
         wire_failed = true;
         return false;
     }
     wire_manager = manager;
-    forge_log(1, "[rise-cb] wirebug model bank ready (%u members)", count);
+    forge_log(1, "[rise-cb] equipment FX bank ready (%u members)", count);
     return true;
 }
 
@@ -182,7 +204,11 @@ static Word emit_group2_fx(Word actor, Word handle, const float point[3], unsign
     Word request = (Word)(uintptr_t)storage;
     call(0x40b10, request, 0, 0, 0);
     FIELD(Word, request, 8) = 2;
-    FIELD(Word, request, 20) |= 1;
+    /* Match LS stock_body_emit for the scroll and Redirection requests. */
+    bool pose = handle == shared_handle && uid >= SW_UID_AIKI;
+    FIELD(Word, request, 20) |= pose ? 3u : 1u;
+    if (pose)
+        for (unsigned i=0; i<3; ++i) FIELD(float,request,48+4*i)=0.f;
     for (unsigned i = 0; i < 3; ++i) FIELD(float, request, 32 + 4 * i) = point[i];
     FIELD(Word, request, 44) = 0;
     typedef Word (*Spawn)(Word, Word, Word, Word, Word, Word);
@@ -228,6 +254,7 @@ static void finish_hanging_wirebug(Word effect)
 }
 
 #include "pin_fx.inc"
+static void add_impact_wave(Word actor, const float at[3], enum PhialProfile profile, unsigned element);
 #include "charge_fx.inc"
 #include "body_feedback.inc"
 #include "travel_wire.inc"
@@ -240,7 +267,7 @@ static struct {
 
 static Word wirebug_glow_child(void)
 {
-    if (wirebug_glow.manager != wire_manager || wire_manager != FIELD(Word, base, 0x18509e8)) return 0;
+    if (wirebug_glow.manager != shared_manager || shared_manager != FIELD(Word, base, 0x18509e8)) return 0;
     if (wirebug_glow.proof) {
         Word child = wirebug_child(wirebug_glow.proof, wirebug_glow.resource);
         if (child) {
@@ -265,19 +292,19 @@ static void update_wirebug_glow(Word actor)
         wirebug_glow.resource = wirebug_glow.proof = wirebug_glow.effect = 0;
     }
     if (!next || !native_wirebug_glow_draw || wirebug_glow.resource ||
-        wire_manager != wirebug_glow.manager || !wire_handle) return;
+        shared_manager != wirebug_glow.manager || !shared_handle) return;
     bool hanging = next == WIRE_HANG;
     if (!hanging && travel_wire.age < WIRE_FLY_DURATION) return;
     Word resource = hanging ? wire_hang_glow_resource : wire_glow_resource;
     if (!resource) return;
-    wirebug_glow.proof = emit_group2_fx(actor, wire_handle, travel_wire.point, hanging ? 0x3e53 : 0x3e52);
+    wirebug_glow.proof = emit_group2_fx(actor, shared_handle, travel_wire.point, hanging ? SW_UID_WIREBUG_HANG_GLOW : SW_UID_WIREBUG_GLOW);
     if (wirebug_glow.proof) {
         wirebug_glow.resource = resource;
         forge_log(1, "[rise-cb] %s wirebug glow at %.1f", travel_specs[next].name, (double)travel_wire.age);
         // The short 9010 flash and 9009 motes fade in world space after the insect arrives.
-        if (!hanging && travel_wire.age < WIRE_FLY_DURATION + 4.f && wire_arrive_resource && wire_motes_resource) {
-            Word flash = emit_group2_fx(actor, wire_handle, travel_wire.end, WIRE_ARRIVE_UID);
-            Word motes = emit_group2_fx(actor, wire_handle, travel_wire.end, WIRE_MOTES_UID);
+        if (!common_travel(next) && travel_wire.age < WIRE_FLY_DURATION + 4.f && wire_arrive_resource && wire_motes_resource) {
+            Word flash = emit_group2_fx(actor, shared_handle, travel_wire.end, WIRE_ARRIVE_UID);
+            Word motes = emit_group2_fx(actor, shared_handle, travel_wire.end, WIRE_MOTES_UID);
             forge_log(1, "[rise-cb] %s wirebug arrival flash/motes %u/%u", travel_specs[next].name, !!flash, !!motes);
         }
     }
@@ -290,6 +317,7 @@ static void draw_wirebug_glow(Word generator, Word render, Word pass, Word outpu
     float mark[3];
     const float *point = 0;
     Word scaled_particle = 0;
+    float guard_scale[2] = {1.f, 1.f};
     float original_scale[2][2];
     if (resource && (resource == pin_mark_resource[0] || resource == pin_mark_resource[1])) {
         if (!pin_mark_position(effect, resource, mark)) return;
@@ -298,7 +326,7 @@ static void draw_wirebug_glow(Word generator, Word render, Word pass, Word outpu
                            resource == source_body_resources[BODY_SRC_AED_ELEMENT_BUILDUP])) {
         if (!attached_phial_buildup_position(effect, resource, mark)) return;
         point = mark;
-    } else if (resource && body_feedback_position(effect, resource, mark)) {
+    } else if (resource && body_feedback_position(effect, resource, mark, guard_scale)) {
         point = mark;
     } else if (resource && is_equipment_light(resource)) {
         if (!charge_glow_position(effect, resource, mark)) return;
@@ -315,57 +343,20 @@ static void draw_wirebug_glow(Word generator, Word render, Word pass, Word outpu
             for (unsigned sample = 0; sample < 2; ++sample)
                 for (unsigned i = 0; i < 3; ++i)
                     FIELD(float, particle, 0x20 + 16 * sample + 4 * i) = point[i];
-            float width = 1.f, height = 1.f, minimum_aspect = 0.f, short_axis_gain = 1.f;
-            if (resource == scroll_arc_resource[0] || resource == scroll_arc_resource[1]) {
-                width = 2.8f;
-                height = 2.3f;
-            } else if (resource == scroll_flash_resource[0]) {
-                width = height = 1.65f;
-            } else if (resource == scroll_flash_resource[1]) {
-                width = 2.75f;
-                height = 1.5f;
-            } else if (resource == vent_plume_resource || resource == vent_throat_resource) {
-                width = 2.3f;
-                height = 3.0f;
-                minimum_aspect = .68f;
-                short_axis_gain = 1.8f;
-            } else if (resource == steam_resource[0] || resource == steam_resource[1]) {
-                width = 2.3f;
-                height = 3.0f;
-            } else if (resource == sword_charge_spark_resource) {
-                width = height = 2.45f;
-                minimum_aspect = .43f;
-                short_axis_gain = 2.08f;
-            }
-            for (unsigned flash = 0; flash < TORSO_COUNT; ++flash) {
-                if (resource != torso_flash_resources[flash]) continue;
-                width = 3.35f;
-                height = 3.15f;
-                minimum_aspect = .83f;
-                short_axis_gain = 2.86f;
-                break;
-            }
-            /* The GU type-0 draw reads X/Y size from the two interpolation
-               samples at 0x70/0x78. Keep other generators and the sim state native. */
-            if (width > 1.f && FIELD(uint8_t, generator, 0x46) == 0) {
-                scaled_particle = particle;
-                for (unsigned sample = 0; sample < 2; ++sample) {
-                    unsigned at = 0x70 + 16 * sample;
-                    original_scale[sample][0] = FIELD(float, particle, at);
-                    original_scale[sample][1] = FIELD(float, particle, at + 8);
-                    float x = original_scale[sample][0], y = original_scale[sample][1];
-                    float extent_x = (x < 0.f ? -x : x) * width;
-                    float extent_y = (y < 0.f ? -y : y) * height;
-                    /* Bound the long axis from the short axis. Some native
-                       sprites use a very long streak at the apex. */
-                    if (minimum_aspect > 0.f) {
-                        float thickness = (extent_x < extent_y ? extent_x : extent_y) * short_axis_gain;
-                        float limit = thickness / minimum_aspect;
-                        extent_x = extent_x < thickness ? thickness : extent_x > limit ? limit : extent_x;
-                        extent_y = extent_y < thickness ? thickness : extent_y > limit ? limit : extent_y;
-                    }
-                    FIELD(float, particle, at) = x < 0.f ? -extent_x : extent_x;
-                    FIELD(float, particle, at + 8) = y < 0.f ? -extent_y : extent_y;
+            bool breathing = resource == red_shield_resource || resource == red_sword_resource || resource == saw_rim_resource;
+            if ((breathing || guard_scale[0] != 1.f || guard_scale[1] != 1.f) &&
+                FIELD(uint8_t, generator, 0x46) == 0) {
+                if (breathing) {
+                    float wave=hopper_sine((uint16_t)(unsigned)(charge_glow_clock*1365.3333f));
+                    guard_scale[0]=guard_scale[1]=resource==saw_rim_resource ? 1.f+.05f*wave : 1.f+.13f*wave;
+                }
+                scaled_particle=particle;
+                for (unsigned sample=0;sample<2;++sample) {
+                    unsigned at=0x70+16*sample;
+                    original_scale[sample][0]=FIELD(float,particle,at);
+                    original_scale[sample][1]=FIELD(float,particle,at+8);
+                    FIELD(float,particle,at)*=guard_scale[0];
+                    FIELD(float,particle,at+8)*=guard_scale[1];
                 }
             }
         }
@@ -383,7 +374,9 @@ static void draw_wirebug_glow(Word generator, Word render, Word pass, Word outpu
 static void draw_wirebug(Word generator, Word render, Word pass, Word unused)
 {
     Word effect = FIELD(Word, generator, 8);
-    if (is_wirebug_effect(effect)) {
+    if (effect && shared_effect[SW_AIKI] && FIELD(Word,effect,0xf4) == shared_effect[SW_AIKI]) {
+        if (!draw_ls_aiki(generator)) return;
+    } else if (is_wirebug_effect(effect)) {
         if (travel_wire_effect() != effect) return;
         Word particle = FIELD(Word, generator, 0xb0);
         if (!particle) return;
@@ -392,7 +385,9 @@ static void draw_wirebug(Word generator, Word render, Word pass, Word unused)
             forge_log(1, "[rise-cb] %s wirebug model draw at %.1f",
                 travel_specs[travel_wire.kind].name, (double)travel_wire.age);
         }
-        float yaw = (int16_t)travel_wire.heading * (3.14159265f / 32768.f);
+        uint16_t heading = common_travel(travel_wire.kind) && travel_wire.actor ?
+            FIELD(uint16_t,travel_wire.actor,HEADING) : travel_wire.heading;
+        float yaw = (int16_t)heading * (3.14159265f / 32768.f);
         float roll = 0.18f * hopper_sine((uint16_t)(travel_wire.age * 5900.f));
         for (unsigned sample = 0; sample < 2; ++sample) {
             unsigned next = sample * 16;
@@ -414,13 +409,35 @@ static void draw_wirebug(Word generator, Word render, Word pass, Word unused)
 
 static void update_wire_fx(Word actor)
 {
-    if (actor) load_wire_fx();
+    if (actor) {
+        load_wire_fx();
+        if (load_shared_wire()) {
+            source_body_resources[BODY_SRC_CPP_CHARGE_HALO]=shared_effect[SW_GUARD_HALO];
+            source_body_resources[BODY_SRC_CPP_CHARGE_FLASH]=shared_effect[SW_GUARD_FLASH];
+        }
+    }
+    update_ls_scroll(actor);
     update_travel_wire(actor);
     update_wirebug_glow(actor);
     update_charge_glows(actor);
     update_attached_phial_buildup(actor);
     update_phial_visuals(actor);
     update_body_feedback(actor);
+    if (actor && cb_guard.actor == actor && cb_guard.flash_pending &&
+        emit_body_feedback_fx(actor, BODY_OFFENSIVE_GUARD, false)) {
+        cb_guard.flash_pending = false;
+#ifdef RISE_CB_TRACE_FEEDBACK
+        forge_log(1, "[rise-cb] Offensive Guard red pulse lv %u", cb_guard.level);
+#endif
+    }
+}
+
+/* A renderer may already be chained by the SDK. Verify the two original
+   instructions beyond Forge's jump before forwarding foreign effects. */
+static bool cb_renderer(Word offset, Word first, Word second, Word third, Word fourth)
+{
+    return morph_weapon_entry(offset, first, second) &&
+        FIELD(Word, base, offset+8) == third && FIELD(Word, base, offset+12) == fourth;
 }
 
 static void install_wire_fx(void)
@@ -435,10 +452,10 @@ static void install_wire_fx(void)
             (void **)&native_untextured_scene_sampler);
 #endif
     unsigned address = 0xa956d8;
-    if (FIELD(Word, base, address) == 0xe5d03046 && FIELD(Word, base, address + 4) == 0xe353001e)
+    if (cb_renderer(address,0xe5d03046,0xe353001e,0x0a000002,0xe3530005))
         forge_hook_create((void *)(uintptr_t)(base + address), (void *)draw_wirebug, (void **)&native_wirebug_draw);
     unsigned sprite = 0xa7b580;
-    if (FIELD(Word, base, sprite) == 0xe5d03046 && FIELD(Word, base, sprite + 4) == 0xe3530018)
+    if (cb_renderer(sprite,0xe5d03046,0xe3530018,0xca000004,0xe3530000))
         forge_hook_create((void *)(uintptr_t)(base + sprite), (void *)draw_wirebug_glow,
             (void **)&native_wirebug_glow_draw);
 }

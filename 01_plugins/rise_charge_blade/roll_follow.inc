@@ -14,7 +14,8 @@ static const struct RollFollowWindows roll_follows[2][3] = {
      { {75,20}, {75,30}, {80,20}, {75,20}, {75,20}, {75,20}, {95,0} }},
 };
 static unsigned roll_commands, roll_art;
-static struct CommandChord roll_chord;
+static struct InputLink roll_link;
+static int16_t roll_release_turn;
 static enum SwordMove roll_slide;
 static bool roll_rush;
 static uint16_t roll_attack_heading;
@@ -54,7 +55,7 @@ static void read_roll_commands(Word actor, const struct RollFollowWindows *windo
         if (art != NO_ART_SLOT && roll_input_open(frame, roll_art_window(actor, windows, art))) roll_art = art;
     }
     if (weapon_commands_suppressed(actor)) {
-        roll_chord = (struct CommandChord){0};
+        consume_link(&roll_link, &roll_commands);
         return;
     }
 
@@ -68,26 +69,30 @@ static void read_roll_commands(Word actor, const struct RollFollowWindows *windo
     bool combo_open = roll_input_open(frame, windows->combo);
     bool charge_open = roll_input_open(frame, windows->charge);
     bool guard_open = roll_input_open(frame, windows->guard);
-    unsigned fresh = pressed & held & (combo | (sword ? weapon : 0));
-    unsigned recent = recent_chord_press(actor, &roll_chord, held);
-    unsigned paired = held & (fresh | recent | (sword ? weapon : 0));
+    unsigned fresh = pressed & (combo | (sword ? weapon : 0));
+    unsigned paired = link_keys(actor, &roll_link, fresh, sword ? held & weapon : 0);
     unsigned load = weapon | BUTTON_A;
     unsigned morph = weapon | BUTTON_X;
     bool load_pair = sword && attack_open && (fresh & load) && (paired & load) == load;
     bool morph_pair = sword && attack_open && (fresh & morph) && (paired & morph) == morph;
     bool attack_pair = combo_open && (fresh & combo) && (paired & combo) == combo;
     if (sheathe_requested(actor) && roll_input_open(frame, windows->sheathe)) roll_commands |= 1u << ROLL_SHEATHE;
+    unsigned before = roll_commands;
     if (load_pair || morph_pair) {
-        if ((recent | fresh) & weapon) roll_commands &= ~(1u << ROLL_GUARD);
+        consume_link(&roll_link, &roll_commands);
+        roll_commands &= ~(1u << ROLL_GUARD);
         roll_commands |= 1u << (load_pair ? ROLL_LOAD : ROLL_MORPH);
-        roll_chord = (struct CommandChord){0};
     } else if (sword ? (held & weapon) : (pressed & weapon)) {
-        if (sword && !(held & combo) && guard_open) roll_commands |= 1u << ROLL_GUARD;
+        if (sword && !(held & combo) && guard_open &&
+            ((pressed & weapon) || !(roll_commands & ((1u << ROLL_MORPH) | (1u << ROLL_LOAD)))))
+            roll_commands |= 1u << ROLL_GUARD;
         if (!sword && attack_open) roll_commands |= 1u << ROLL_MORPH;
     } else if (attack_pair) {
+        consume_link(&roll_link, &roll_commands);
         roll_commands |= 1u << ROLL_COMBO;
-        roll_chord = (struct CommandChord){0};
-    } else if ((pressed & BUTTON_A) || (sword_side && (held & BUTTON_A) && !(held & BUTTON_X))) {
+        if (!sword) roll_release_turn = release_input_turn(actor);
+    } else if ((pressed & BUTTON_A) || (sword_side && (roll_commands & (1u << ROLL_A)) &&
+               !(roll_commands & (1u << ROLL_SLIDE)) && (held & BUTTON_A) && !(held & BUTTON_X))) {
         if (sword_side && directional && attack_open && book_slide_enabled(actor)) {
             roll_slide = sword_slide_move(actor);
             roll_commands |= 1u << ROLL_SLIDE;
@@ -96,11 +101,11 @@ static void read_roll_commands(Word actor, const struct RollFollowWindows *windo
         }
     } else if ((pressed & BUTTON_X) && attack_open) {
         roll_rush = !sword && directional;
-        roll_attack_heading = input_heading(actor);
+        roll_attack_heading = action_input_heading(actor);
         roll_commands |= 1u << ROLL_X;
     }
     if (!load_pair && !morph_pair && !attack_pair && (attack_open || combo_open || charge_open || guard_open))
-        remember_chord_press(&roll_chord, fresh);
+        link_single(&roll_link, fresh, roll_commands & ~before);
 }
 
 static void roll_follow_sword(Word actor, enum SwordMove move)
@@ -149,7 +154,7 @@ static bool commit_roll_follow(Word actor, const struct RollFollowWindows *windo
     for (unsigned i = 0; i < count; ++i) {
         enum RollFollow command = order[i];
         if (!(roll_commands & (1u << command)) || frame < command_windows[command].start) continue;
-        if (waiting_for_chord(actor, &roll_chord) &&
+        if (link_waiting(actor, &roll_link, 1u << command) &&
             (command == ROLL_GUARD || command == ROLL_SLIDE || command == ROLL_A || command == ROLL_X))
             return true;
         roll_actor = 0;
@@ -158,7 +163,7 @@ static bool commit_roll_follow(Word actor, const struct RollFollowWindows *windo
         case ROLL_GUARD: request_action(actor, 32, 0); break;
         case ROLL_COMBO:
             if (sword) roll_follow_sword(actor, SWORD_RUSH);
-            else if (!start_ground_release(actor, RELEASE_AXE_CUE)) request_action(actor, 16, GROUND_RELEASE_ACTION);
+            else follow_ground_release(actor, RELEASE_AXE_CUE, roll_release_turn);
             break;
         case ROLL_SLIDE: roll_follow_sword(actor, roll_slide); break;
         case ROLL_A:
@@ -205,6 +210,57 @@ static void update_sheathed_roll(Word actor, float frame)
     }
 }
 
+/* One new B edge during the recovery, after native actions have run.
+ * Only ordinary front rolls have this extra link. Sword side hops and
+ * directional cancels retain their own move-specific windows. */
+static bool front_roll_link(Word actor, float frame, bool sheathed)
+{
+    static bool pending;
+    static unsigned area;
+    if (roll_follow_frame < 0.f || frame < roll_follow_frame) {
+        pending = false;
+        area = FIELD(uint8_t, actor, ROLL_AREA);
+    }
+    if (!sheathed && roll_slot != roll_slots[FIELD(Word,actor,CB_FORM)!=0][0]) return false;
+    unsigned pressed = FIELD(uint16_t,actor,HUNTER_PRESSED);
+    unsigned held = FIELD(uint16_t,actor,HUNTER_HELD);
+    unsigned other = BUTTON_X | BUTTON_A | BUTTON_Y;
+    if (!sheathed || !field_sprint_held()) other |= weapon_button();
+    if (area != FIELD(uint8_t, actor, ROLL_AREA) || weapon_commands_suppressed(actor) ||
+        scroll_menu_open() || forge_graphics_isMenuOpen() ||
+        roll_art != NO_ART_SLOT || roll_commands || roll_draw_input != ROLL_DRAW_NONE ||
+        ((pressed | held) & other) || (!sheathed && sheathe_requested(actor)) ||
+        (sheathed && FIELD(uint16_t,actor,STICK_MAGNITUDE)<50)) {
+        pending=false;
+        return false;
+    }
+    if (frame>=40.f && (pressed & BUTTON_B)) pending=true;
+    if (frame<52.f) return false;
+    if (!pending) {
+        /* A held direction can leave the recovery without first settling in
+           idle. Keep the weapon's authored pivot for lateral/reverse input. */
+        if (sheathed || (held & BUTTON_B) || FIELD(uint16_t,actor,STICK_MAGNITUDE)<50 ||
+            !rise_roll_bound(actor) || roll_pending_actor==actor) return false;
+        roll_actor=0;
+        request_drawn_walk(actor, false);
+        return true;
+    }
+    pending=false;
+    if (FIELD(float,actor,ROLL_STAMINA)<150.f || roll_pending_actor==actor ||
+        !rise_roll_bound(actor) || !can_rise_roll(actor)) return false;
+    /* The direction at commitment takes precedence over the first roll.
+       Never retain the held button across the next native action bind. */
+    uint16_t heading = input_heading(actor);
+    roll_actor=0;
+    prepare_rise_roll(actor, heading, false);
+    roll_pending_repeat = true;
+    request_action(actor,1,6);
+#ifdef RISE_CB_TRACE_FEEDBACK
+    forge_log(1,"[rise-cb] repeat roll %u F%.2f heading %u",roll_slot,(double)frame,heading);
+#endif
+    return true;
+}
+
 static void update_roll_follow(Word actor)
 {
     const struct RollFollowWindows *windows = roll_follow_windows(actor);
@@ -212,11 +268,12 @@ static void update_roll_follow(Word actor)
     if (!windows && !sheathed) return;
     if (roll_follow_frame < 0.f) {
         roll_commands = 0;
-        roll_chord = (struct CommandChord){0};
+        roll_link = (struct InputLink){0};
         roll_art = NO_ART_SLOT;
         roll_draw_input = ROLL_DRAW_NONE;
     }
     float frame = FIELD(float, actor, MAIN_FRAME);
+    if (front_roll_link(actor, frame, sheathed)) return;
     if (sheathed) {
         if (frame == roll_follow_frame) return;
         roll_follow_frame = frame;

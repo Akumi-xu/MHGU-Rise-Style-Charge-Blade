@@ -45,8 +45,18 @@ static void bind_phial_feedback(Word shell, Word attached_owner, enum PhialProfi
             if (equip) {
                 bool element = FIELD(int16_t, equip, 0x356) != 0;
                 attached_audio = true;
-                if (attached_owner == axe_phial_spawning_actor)
+                if (attached_owner == axe_phial_spawning_actor) {
                     visual = element ? PHIAL_AXE_ELEMENT : PHIAL_AXE_IMPACT;
+                    /* GU decrements the new shell on its creation tick.
+                     * MOT128/129 Shell000 must wait 40 full updates. */
+                    float timer = FIELD(float, shell, PHIAL_TIMER);
+                    if (timer > 39.99f && timer < 40.01f)
+                        FIELD(float, shell, PHIAL_TIMER) = timer + 1.f;
+#ifdef RISE_CB_TRACE_FEEDBACK
+                    forge_log(1, "[rise-cb] Shell000 %08x countdown %.2f -> %.2f",
+                        shell, (double)timer, (double)FIELD(float, shell, PHIAL_TIMER));
+#endif
+                }
             }
         }
     } else if (type == base + AREA_PHIAL_VTABLE && profile != PHIAL_NATIVE) {

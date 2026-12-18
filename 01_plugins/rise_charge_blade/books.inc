@@ -1,18 +1,32 @@
-/* The skill selections and the sliding slash preference belong to each
- * hunter and scroll. Equipment choices are still carried by the style tag. */
+#include "cb_skill_ids.h"
+
+/* Silkbinds and Sliding Slash are per scroll. Shoulder controls and skill
+ * levels are per hunter. Equipment choices are carried by the style tag. */
 enum { BOOK_CHARACTERS = 3, BOOK_SLOTS = 2, BOOK_MAGIC = 0x33424352,
     BOOK_V2_MAGIC = 0x32424352, LEGACY_MAGIC = 0x31424352 };
 struct SkillPage { uint8_t skill[BOOK_SLOTS]; };
-struct SkillSave { Word magic; struct SkillPage pages[BOOK_CHARACTERS][2]; Word slide_disabled; };
+/* Keep the original 20-byte RCB3 prefix. Bits 0..5 are Sliding Slash, 6..8
+ * are shoulder controls, 9..26 are three two-bit levels per hunter.
+ * The optional extension adds two more two-bit levels per hunter. */
+enum {
+    BOOK_SPLIT = BOOK_SLOTS + 1, BOOK_SPLIT_BIT = BOOK_CHARACTERS * 2,
+    BOOK_SKILL_SLOT = BOOK_SPLIT + 1, BOOK_SKILL_BIT = BOOK_SPLIT_BIT + BOOK_CHARACTERS,
+    BOOK_BASE_SKILLS = CB_DEFENSE_GRINDER, BOOK_EXTRA_SKILLS = CB_SKILL_COUNT - BOOK_BASE_SKILLS,
+    BOOK_OPTION_BITS = BOOK_SKILL_BIT + BOOK_CHARACTERS * BOOK_BASE_SKILLS * 2,
+    BOOK_EXTRA_BITS = BOOK_CHARACTERS * BOOK_EXTRA_SKILLS * 2, BOOK_SKILL_LIMIT = 3
+};
+_Static_assert(BOOK_OPTION_BITS == 27 && BOOK_EXTRA_BITS < 32, "RCB3 option layout");
+struct SkillSave { Word magic; struct SkillPage pages[BOOK_CHARACTERS][2]; Word options, extra; };
+_Static_assert(sizeof(struct SkillSave) == 24, "RCB3 save size");
+static const unsigned book_skill_max[CB_SKILL_COUNT] = {3, 3, 3, 2, 1};
 static struct SkillSave skill_save;
 static bool books_loaded;
 static const char book_settings_path[] = "savedata:/rise_cb_skills.bin";
 static Call native_book_id, native_book_gain;
-static const char *const silk_names[] = {"变形前进", "空中冲刺", "完全充能反击", "击斧跳跃", "随机应变之架势"};
 static const unsigned silk_recast[] = {400, 300, 800, 800, 420};
 static struct {
     Word actor;
-    unsigned character, page;
+    unsigned character, page, wirefall_mask;
     float remaining[WIREBUG_COUNT], duration[WIREBUG_COUNT];
 } book_session;
 
@@ -22,12 +36,17 @@ static unsigned book_character(void)
     return manager ? FIELD(Word, manager, 64) : BOOK_CHARACTERS;
 }
 
-static bool read_save(const char *path, void *out, unsigned size)
+static Word read_save_bytes(const char *path, void *out, unsigned size)
 {
     void *file = fopen(path, "rb");
-    if (!file) return false;
+    if (!file) return 0;
     Word n = fread(out, 1, size, file);
-    return !fclose(file) && n == size;
+    return fclose(file) ? 0 : n;
+}
+
+static bool read_save(const char *path, void *out, unsigned size)
+{
+    return read_save_bytes(path, out, size) == size;
 }
 
 static int legacy_skill(unsigned choice)
@@ -41,23 +60,41 @@ static int legacy_skill(unsigned choice)
     return -1;
 }
 
+static unsigned book_skill_shift(unsigned character, unsigned skill)
+{
+    if (skill < BOOK_BASE_SKILLS) return BOOK_SKILL_BIT + 2 * (character * BOOK_BASE_SKILLS + skill);
+    return 2 * (character * BOOK_EXTRA_SKILLS + skill - BOOK_BASE_SKILLS);
+}
+
+static unsigned saved_skill_level(unsigned character, unsigned skill)
+{
+    Word bits = skill < BOOK_BASE_SKILLS ? skill_save.options : skill_save.extra;
+    return (bits >> book_skill_shift(character, skill)) & 3u;
+}
+
 static bool load_skills(void)
 {
     if (books_loaded) return true;
     if (!forge_fs_mountSaveData()) return false;
     struct { Word magic; uint16_t slot[BOOK_CHARACTERS][2][2]; } legacy;
-    bool current = read_save(book_settings_path, &skill_save, sizeof(skill_save)) &&
-        skill_save.magic == BOOK_MAGIC;
-    if (current) skill_save.slide_disabled &= (1u << (BOOK_CHARACTERS * 2)) - 1;
-    else {
-        current = read_save(book_settings_path, &skill_save, sizeof(skill_save) - sizeof(Word)) &&
-            skill_save.magic == BOOK_V2_MAGIC;
-        skill_save.slide_disabled = 0;
-    }
+    Word size = read_save_bytes(book_settings_path, &skill_save, sizeof(skill_save));
+    bool v3 = size >= 20 && skill_save.magic == BOOK_MAGIC;
+    bool current = v3 || (size >= 16 && skill_save.magic == BOOK_V2_MAGIC);
+    skill_save.options = v3 ? skill_save.options & ((1u << BOOK_OPTION_BITS) - 1) : 0;
+    skill_save.extra = v3 && size == sizeof(skill_save) ? skill_save.extra & ((1u << BOOK_EXTRA_BITS) - 1) : 0;
     bool old = !current && read_save("savedata:/rise_cb_books.bin", &legacy, sizeof(legacy)) &&
         legacy.magic == LEGACY_MAGIC;
     forge_fs_unmountSaveData();
     for (unsigned c = 0; c < BOOK_CHARACTERS; ++c) {
+        /* A malformed extension must never displace a valid older choice. */
+        unsigned active = 0;
+        for (unsigned i = 0; i < CB_SKILL_COUNT; ++i) {
+            unsigned level = saved_skill_level(c, i);
+            if (!level) continue;
+            if (level > book_skill_max[i] || active >= BOOK_SKILL_LIMIT)
+                skill_save.extra &= ~(3u << book_skill_shift(c, i));
+            else ++active;
+        }
         for (unsigned p = 0; p < 2; ++p) {
             struct SkillPage *page = &skill_save.pages[c][p];
             for (unsigned i = 0; i < 2; ++i) {
@@ -83,20 +120,49 @@ static bool load_skills(void)
 
 static unsigned book_selection(unsigned page, unsigned slot)
 {
+    if (page > 1 || slot >= BOOK_SKILL_SLOT + CB_SKILL_COUNT) return 0;
     unsigned c = book_character();
     if (c >= BOOK_CHARACTERS || !load_skills()) return 0;
-    if (slot == BOOK_SLOTS) return !!(skill_save.slide_disabled & (1u << (2 * c + page)));
+    if (slot >= BOOK_SKILL_SLOT) return saved_skill_level(c, slot - BOOK_SKILL_SLOT);
+    if (slot == BOOK_SPLIT) return !!(skill_save.options & (1u << (BOOK_SPLIT_BIT + c)));
+    if (slot == BOOK_SLOTS) return !!(skill_save.options & (1u << (2 * c + page)));
     return skill_save.pages[c][page].skill[slot] - (slot ? SILK_COUNTER : SILK_ADVANCE);
+}
+
+static unsigned cb_skill_level(enum CbSkill skill)
+{
+    return (unsigned)skill < CB_SKILL_COUNT ? book_selection(0, BOOK_SKILL_SLOT + skill) : 0;
+}
+
+static unsigned book_active_skills(void)
+{
+    unsigned active = 0;
+    for (unsigned i = 0; i < CB_SKILL_COUNT; ++i) active += cb_skill_level(i) != 0;
+    return active;
+}
+
+static bool book_skill_full(unsigned slot, unsigned value)
+{
+    return slot >= BOOK_SKILL_SLOT && value && !book_selection(0, slot) &&
+        book_active_skills() >= BOOK_SKILL_LIMIT;
 }
 
 static bool write_book_selection(unsigned page, unsigned slot, unsigned value)
 {
+    if (page > 1 || slot >= BOOK_SKILL_SLOT + CB_SKILL_COUNT) return false;
+    unsigned max_value = slot >= BOOK_SKILL_SLOT ? book_skill_max[slot - BOOK_SKILL_SLOT] : (slot == 1 ? 2u : 1u);
+    if (value > max_value) return false;
     unsigned c = book_character();
-    if (c >= BOOK_CHARACTERS || !load_skills() || !forge_fs_mountSaveData()) return false;
+    if (c >= BOOK_CHARACTERS || !load_skills() || book_skill_full(slot, value) || !forge_fs_mountSaveData())
+        return false;
     struct SkillSave next = skill_save;
-    if (slot == BOOK_SLOTS) {
-        Word mask = 1u << (2 * c + page);
-        next.slide_disabled = (next.slide_disabled & ~mask) | (value ? mask : 0);
+    if (slot >= BOOK_SKILL_SLOT) {
+        unsigned skill = slot - BOOK_SKILL_SLOT, shift = book_skill_shift(c, skill);
+        Word *bits = skill < BOOK_BASE_SKILLS ? &next.options : &next.extra;
+        *bits = (*bits & ~(3u << shift)) | (value << shift);
+    } else if (slot >= BOOK_SLOTS) {
+        Word mask = 1u << (slot == BOOK_SPLIT ? BOOK_SPLIT_BIT + c : 2 * c + page);
+        next.options = (next.options & ~mask) | (value ? mask : 0);
     } else {
         next.pages[c][page].skill[slot] = (slot ? SILK_COUNTER : SILK_ADVANCE) + value;
     }
@@ -114,7 +180,7 @@ static bool write_book_selection(unsigned page, unsigned slot, unsigned value)
 static bool book_slide_enabled(Word actor)
 {
     return actor != book_session.actor ||
-        !(skill_save.slide_disabled & (1u << (2 * book_session.character + book_session.page)));
+        !(skill_save.options & (1u << (2 * book_session.character + book_session.page)));
 }
 
 static void update_book_arts(Word actor)
@@ -126,6 +192,7 @@ static void update_book_arts(Word actor)
     if (c >= BOOK_CHARACTERS) return;
     book_session.actor = actor;
     book_session.character = c;
+    book_session.wirefall_mask = 0;
     book_session.page = 0;
     for (unsigned i = 0; i < WIREBUG_COUNT; ++i)
         book_session.remaining[i] = book_session.duration[i] = 0.f;
@@ -150,15 +217,31 @@ static unsigned available_bug(void)
 
 static void tick_wirebugs(float step)
 {
-    if (!(step > 0.f)) return;
+    Word actor = book_session.actor;
+    if (!actor || !(step > 0.f)) return;
+    /* Wirebug Whisperer 3. All three bugs are permanent. The grounded
+       rate stacks with the Wirefall modifier on that gauge alone. */
+    bool grounded = !FIELD(uint8_t, actor, PHYSICS_MODE) && !(FIELD(Word, actor, 0x2514) & 0x400);
     for (unsigned i = 0; i < WIREBUG_COUNT; ++i) {
-        float left = book_session.remaining[i] - step;
+        if (book_session.remaining[i] <= 0.f) continue;
+        bool fall = (book_session.wirefall_mask & (1u << i)) != 0;
+        float rate = rise_wire_speed(grounded, fall);
+        float left = book_session.remaining[i] - step * rate;
         book_session.remaining[i] = left > 0.f ? left : 0.f;
+#ifdef RISE_CB_TRACE_FEEDBACK
+        static float last_rate[WIREBUG_COUNT];
+        if (last_rate[i] != rate || left <= 0.f) {
+            forge_log(1, "[rise-cb] Whisperer bug %u fall %u ground %u speed %.2f left %.2f",
+                      i, fall, grounded, (double)rate, (double)book_session.remaining[i]);
+            last_rate[i] = left > 0.f ? rate : 0.f;
+        }
+#endif
     }
 }
 
 static void spend_bug(unsigned bug, enum SilkSkill skill)
 {
+    book_session.wirefall_mask &= ~(1u << bug);
     book_session.remaining[bug] = book_session.duration[bug] = silk_recast[skill];
     forge_log(1, "[rise-cb] silk %u bug %u recast %u", skill, bug, silk_recast[skill]);
 }

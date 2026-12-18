@@ -2,7 +2,7 @@
    at birth and keep their particles in world space for the source lifetime. */
 static struct CounterBurstParticle {
     float origin[3], rotation[3];
-    float path[2][CPP_RING_POINTS][3];
+    float path[CPP_RING_POINTS][3];
     bool born, live;
 } counter_burst_particles[CPP_RING_PARTICLES];
 
@@ -46,6 +46,13 @@ static void seed_counter_burst(struct CounterBurstParticle *particle, unsigned e
 
 static void pose_counter_burst(struct CounterBurstParticle *particle, unsigned emitter, float age)
 {
+    /* Expose a moving section of the source mesh. It grows from the
+       leading tip, then the trailing tip catches up as GU fades the light. */
+    float t=age/(float)cpp_ring_emitters[emitter].life;
+    float grow=t<.28f ? t/.28f : 1.f;
+    float tail=t>.36f ? (t-.36f)/.64f : 0.f;
+    float extent=(.44f+.09f*(emitter&1))*(.13f+.87f*grow)*(1.f-.85f*tail*tail);
+    float head=.55f+.445f*t;
     float yaw_step = cpp_ring_emitters[emitter].yaw_step;
     float damping = cpp_ring_emitters[emitter].yaw_damping;
     float yaw = particle->rotation[1];
@@ -62,16 +69,20 @@ static void pose_counter_burst(struct CounterBurstParticle *particle, unsigned e
     float sz = hopper_sine(zangle), cz = hopper_sine(zangle + 16384u);
     float scale = cpp_ring_emitters[emitter].scale;
     unsigned mesh = cpp_ring_emitters[emitter].mesh;
-    for (unsigned strand = 0; strand < 2; ++strand) {
-        for (unsigned i = 0; i < CPP_RING_POINTS; ++i) {
-            const float *v = cpp_ring_strands[mesh][strand][i];
-            /* Apply the two randomized tilts before the world-space spin. */
-            float x = cz * v[0] - sz * v[1], y = sz * v[0] + cz * v[1];
-            float z = sx * y + cx * v[2];
-            particle->path[strand][i][0] = particle->origin[0] + scale * (cy * x + sy * z);
-            particle->path[strand][i][1] = particle->origin[1] + scale * (cx * y - sx * v[2]);
-            particle->path[strand][i][2] = particle->origin[2] + scale * (cy * z - sy * x);
-        }
+    unsigned strand=emitter&1;
+    for (unsigned i = 0; i < CPP_RING_POINTS; ++i) {
+        float sample=(head-extent)*(CPP_RING_POINTS-1)+extent*i;
+        unsigned a=(unsigned)sample;
+        const float (*src)[3]=cpp_ring_strands[mesh][strand];
+        float v[3];
+        for (unsigned k=0;k<3;++k)
+            v[k]=src[a][k]+(sample-a)*(src[a+1][k]-src[a][k]);
+        /* Apply the two randomized tilts before the world-space spin. */
+        float x = cz * v[0] - sz * v[1], y = sz * v[0] + cz * v[1];
+        float z = sx * y + cx * v[2];
+        particle->path[i][0] = particle->origin[0] + scale * (cy * x + sy * z);
+        particle->path[i][1] = particle->origin[1] + scale * (cx * y - sx * v[2]);
+        particle->path[i][2] = particle->origin[2] + scale * (cy * z - sy * x);
     }
 }
 
@@ -104,6 +115,9 @@ static void update_counter_bursts(Word actor)
     unsigned slot = 0;
     for (unsigned emitter = 0; emitter < sizeof(cpp_ring_emitters) / sizeof(cpp_ring_emitters[0]); ++emitter) {
         for (unsigned i = 0; i < cpp_ring_emitters[emitter].particles; ++i, ++slot) {
+            /* The source pairs two rings on every overlapping beat.
+               Keep one moving filament per four frames. */
+            if (emitter && i<2) continue;
             unsigned birth = cpp_ring_emitters[emitter].delay + i * cpp_ring_emitters[emitter].interval;
             float age = counter_bursts.frame - (float)birth;
             if (age < 0.f) continue;
@@ -125,8 +139,10 @@ static void update_counter_bursts(Word actor)
             if (!particle->live) continue;
             pose_counter_burst(particle, emitter, age);
             enum WireLineVariant variant = SILK_RING_4 + 4 - (unsigned)cpp_ring_emitters[emitter].scale;
-            for (unsigned strand = 0; strand < 2; ++strand)
-                set_wire_path(line_slot + strand, actor, particle->path[strand], variant);
+            /* The GU strip faces the camera. Use one of the two original
+               crossed planes so the same core is not drawn twice. */
+            set_wire_path(line_slot+1, actor, particle->path, SILK_RING_GLOW);
+            set_wire_path(line_slot, actor, particle->path, variant);
         }
     }
 }

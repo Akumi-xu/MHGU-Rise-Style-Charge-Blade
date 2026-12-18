@@ -26,7 +26,7 @@ enum {
     MENU_PAD = 0x188c670, PRESSED = 0x6bfc, ACCEPT = 0x2000, SETTINGS = 0x1000,
     SETTINGS_MORPH = 0x800,
     SETTINGS_BOOK_LEFT = 0x100, SETTINGS_BOOK_RIGHT = 0x200,
-    STYLE_ROW = 6, STYLE_NODE = 0x4e, GUILD_NODE = 7,
+    STOCK_STYLES = 6, EXTRA_STYLE_NODE = 0x4e, GUILD_NODE = 7,
     SETS = 254028, SET_SIZE = 136, SET_COUNT = 40, SET_EQUIPMENT = 42,
     SELECTED_TAG = 98, SET_NATIVE_STYLE = 130, SET_TAG = 135,
     RISE_TAG = 0x4342, RISE_SAW_TAG = 0x5342,
@@ -40,8 +40,8 @@ enum {
 };
 
 static Word base, style_box, preview_label;
+static unsigned rise_row = STOCK_STYLES;
 #ifdef RISE_LS_ITEMS
-extern void update_rise_control_menu(Word main_text);
 extern unsigned ml_ls_item_control(void);
 #define rise_control_mode ml_ls_item_control
 #endif
@@ -50,8 +50,6 @@ static bool attempted, installed, pending_choice;
 static Call native_open, native_tick, native_description, native_status_large, native_status_small;
 static Call native_reset, native_register, native_apply, native_clear, native_swap;
 static Call native_preview, native_preview_label;
-static const char style_name[] = "崛起风格";
-static const char style_help[] = "盾斧专用。可在装备箱切回原版风格。";
 static bool book_slide_enabled(Word actor);
 
 static Word call(Word offset, Word a, Word b, Word c, Word d)
@@ -197,15 +195,35 @@ static void set_text(Word ui, Word node, Word part, const char *text)
     call(0x56ea08, ui, node, part, (Word)(uintptr_t)text);
 }
 
+/* GU copies the saved text language to sGUI + 0x24. Match the Long Sword
+ * menu on both Chinese locales and use English for the other GU languages. */
+static bool cb_menu_english(void)
+{
+    Word cell = FIELD(Word, base, 0x1838eb8);
+    Word gui = cell ? FIELD(Word, cell, 0) : 0;
+    Word language = gui ? FIELD(Word, gui, 0x24) : 7;
+    return language != 7 && language != 8;
+}
+
+#define CB_TEXT(zh, en) (cb_menu_english() ? (en) : (zh))
+#define style_name CB_TEXT("崛起风格", "Rise Style")
+
+static unsigned rise_style_node(void)
+{
+    return EXTRA_STYLE_NODE + rise_row - STOCK_STYLES;
+}
+
 static void label_current(Word menu)
 {
     bool guild = FIELD(Word, menu, 104) == 0;
     uint16_t tag = current_tag();
     bool selected = is_rise_tag(tag);
-    call(0x56e530, menu, STYLE_NODE, 1, guild && selected);
+    call(0x56e530, menu, rise_style_node(), 1, guild && selected);
     if (!guild || (!selected && tag != WORLD_TAG)) return;
+    if (rise_row > STOCK_STYLES && selected)
+        call(0x56e530, menu, EXTRA_STYLE_NODE, 1, 0);
     call(0x56e530, menu, GUILD_NODE, 1, !selected);
-    set_text(menu, 0x55, 1, selected ? style_name : "公会风格");
+    set_text(menu, 0x55, 1, selected ? style_name : CB_TEXT("公会风格", "Guild Style"));
 }
 
 static void refresh_list(Word box, bool restore_selection)
@@ -214,17 +232,20 @@ static void refresh_list(Word box, bool restore_selection)
     Word list = FIELD(Word, menu, 88);
     Word cursor = box + 12;
     uint8_t row = FIELD(uint8_t, cursor, 13);
-    call(0x54edec, cursor, STYLE_ROW + 1, 1, 0);
+    call(0x54edec, cursor, rise_row + 1, 1, 0);
+    if (rise_row > STOCK_STYLES) call(0x54ee34, cursor, rise_row + 1, 3, 0);
     bool selected = FIELD(Word, menu, 104) == 0 && is_rise_tag(current_tag());
     if (restore_selection && selected)
-        row = STYLE_ROW;
-    else if (restore_selection && row == STYLE_ROW)
+        row = rise_row;
+    else if (restore_selection && row == rise_row)
         row = 0;  /* The chained World menu maps its extra row to Guild. */
     FIELD(uint8_t, cursor, 13) = row;
-    call(0x5c5500, list, STYLE_ROW + 1, 0, 0);
-    set_text(menu, STYLE_NODE, 2, style_name);
+    call(0x5c5500, list, rise_row + 1, 0, 0);
+    set_text(menu, rise_style_node(), 2, style_name);
     label_current(menu);
-    call(0x548e24, box, 0, 0, 0);
+    /* SDK has already drawn its own details. GU has only six style records. */
+    if (rise_row == STOCK_STYLES || row != STOCK_STYLES)
+        call(0x548e24, box, 0, 0, 0);
 }
 
 static bool shows_rise(Word record)
@@ -250,6 +271,8 @@ static bool combat_active(Word actor)
 }
 
 static void emit_blade_steam_fx(Word actor, bool counter_timeout);
+#include "cb_skill_ids.h"
+static unsigned cb_skill_level(enum CbSkill skill);
 #include "counter.inc"
 #include "books.inc"
 #include "redirection.inc"
@@ -265,11 +288,8 @@ static void emit_blade_steam_fx(Word actor, bool counter_timeout);
 #else
 #define RADIAL_PAGES 4
 #include "radial_profiles.inc"
+#include "pose_link.inc"
 #include "style_ground.inc"
-#endif
-#ifdef RISE_LS_ITEMS
-#include "wall_run.inc"
-#include "wall_crest.inc"
 #endif
 #ifndef RISE_LS_ITEMS
 #include "sheathe.inc"
@@ -280,363 +300,16 @@ static void emit_blade_steam_fx(Word actor, bool counter_timeout);
 #include "counter_wire_line.inc"
 #include "counter_wire_bursts.inc"
 #include "ready_wire_line.inc"
+#include "discharge_wire.inc"
 #include "weapon_audio.inc"
 #include "charge_hud.inc"
 #endif
 
 typedef struct { float x, y; } Vec2;
-#include "radial_editor.inc"
+#include "../rise_shared_wire/hud_editor.inc"
+#include "../rise_shared_wire/hint_settings.inc"
 #include "book_menu.inc"
-typedef struct { Word id, flags; Vec2 pos, size; } Viewport;
-extern const Viewport *igGetMainViewport(void);
-extern void *igGetFont(void);
-extern void *igGetForegroundDrawList_Nil(void);
-extern void ImDrawList_AddRectFilled(void *, Vec2, Vec2, Word, float, Word);
-extern void ImDrawList_AddText_FontPtr(void *, void *, float, Vec2, Word, const char *, const char *, float, const void *);
-#ifdef RISE_LS_ITEMS
-extern const char *ml_ls_book_label(unsigned page,unsigned row);
-static unsigned ls_wire_hud=0xffffff;
-#endif
-static unsigned scroll_hud;
-#ifdef RISE_LS_ITEMS
-#include "ls_scroll_hud_data.h"
-#else
-#include "scroll_hud_data.h"
-#endif
-enum ScrollGuide { GUIDE_HIDDEN, GUIDE_WEAPON, GUIDE_SILKBIND, GUIDE_FIELD };
-static struct {
-    Word actor;
-    float entrance, remaining;
-    enum ScrollGuide guide;
-    bool modifier, book;
-} scroll_hud_view;
-typedef struct { void *data; uint64_t id; } TextureRef;
-extern void *ImTextureData_ImTextureData(void);
-extern void ImTextureData_Create(void *, int, int, int);
-extern unsigned char *ImTextureData_GetPixels(void *);
-extern void ImTextureData_destroy(void *);
-extern void igRegisterUserTexture(void *);
-extern TextureRef ImTextureData_GetTexRef(void *);
-extern void ImDrawList_AddImage(void *, TextureRef, Vec2, Vec2, Vec2, Vec2, Word);
-#ifdef RISE_LS_ITEMS
-#include "gu_item_icons.inc"
-#endif
-static void *scroll_texture;
-static const char *guide_names[3];
-static bool guide_ready[3];
-extern Vec2 ImFont_CalcTextSizeA(void *, float, float, float, const char *, const char *, const char **);
-
-static void draw_pad_chord(void *draw, void *font, TextureRef texture, const unsigned *glyphs,
-    unsigned count, float cx, float cy, float size, Word color)
-{
-    float gap = size * .56f;
-    float left = cx - (count * size + (count - 1) * gap) * .5f;
-    for (unsigned i = 0; i < count; ++i) {
-        const float *uv = scroll_uv[5 + glyphs[i]];
-        ImDrawList_AddImage(draw, texture, (Vec2){left, cy-size*.5f}, (Vec2){left+size, cy+size*.5f},
-            (Vec2){uv[0], uv[1]}, (Vec2){uv[2], uv[3]}, color);
-        if (i + 1 < count)
-            ImDrawList_AddText_FontPtr(draw, font, size * .8f, (Vec2){left+size, cy-size*.4f},
-                color, "+", 0, 0.f, 0);
-        left += size + gap;
-    }
-}
-
-struct ScrollText { const char *fly; float width, prefix, advance; };
-
-static struct ScrollText measure_scroll_text(void *font, const char *text, float size)
-{
-    const char *glyph = text;
-    while (*glyph && !((unsigned char)glyph[0]==0xe7 && (unsigned char)glyph[1]==0xbf &&
-                       (unsigned char)glyph[2]==0x94)) ++glyph; /* 翔, U+7FD4 */
-    if (!*glyph)
-        return (struct ScrollText){.width=ImFont_CalcTextSizeA(font,size,4096.f,0.f,text,0,0).x};
-    float prefix = ImFont_CalcTextSizeA(font,size,4096.f,0.f,text,glyph,0).x;
-    float advance = ImFont_CalcTextSizeA(font,size,4096.f,0.f,"飞",0,0).x;
-    float tail = ImFont_CalcTextSizeA(font,size,4096.f,0.f,glyph+3,0,0).x;
-    return (struct ScrollText){glyph, prefix+advance+tail, prefix, advance};
-}
-
-static const Vec2 scroll_text_passes[] = {
-    {-1.f,0.f}, {1.f,0.f}, {0.f,-1.f}, {0.f,1.f}, {0.f,0.f},
-#ifndef RISE_LS_ITEMS
-    {1.f,0.f},
-#endif
-};
-
-static void draw_scroll_text(void *draw, void *font, const char *text, struct ScrollText metrics,
-    Vec2 centre, float size, Word color)
-{
-    Vec2 origin = {centre.x-metrics.width*.5f,centre.y-size*.5f};
-    for (unsigned i=0;i<sizeof(scroll_text_passes)/sizeof(*scroll_text_passes);++i) {
-        Word tint = i>=4 ? color : (color & 0xff000000)|0x101010;
-        Vec2 p={origin.x+scroll_text_passes[i].x,origin.y+scroll_text_passes[i].y};
-        if (metrics.fly) {
-            ImDrawList_AddText_FontPtr(draw,font,size,p,tint,text,metrics.fly,0.f,0);
-            float x=p.x+metrics.prefix,y=centre.y-metrics.advance*.5f+scroll_text_passes[i].y;
-            const float *uv=scroll_uv[10];
-            ImDrawList_AddImage(draw,ImTextureData_GetTexRef(scroll_texture),(Vec2){x,y},
-                (Vec2){x+metrics.advance,y+metrics.advance},(Vec2){uv[0],uv[1]},(Vec2){uv[2],uv[3]},tint);
-            p.x=x+metrics.advance;
-            ImDrawList_AddText_FontPtr(draw,font,size,p,tint,metrics.fly+3,0,0.f,0);
-            continue;
-        }
-        ImDrawList_AddText_FontPtr(draw,font,size,p,tint,text,0,0.f,0);
-    }
-}
-
-#ifndef RISE_LS_ITEMS
-static void draw_scroll_guide_back(void *draw, TextureRef texture, Vec2 centre, float width, float height, Word alpha)
-{
-    const float *uv = scroll_guide_back_uv;
-    Vec2 min = {centre.x-width*.5f, centre.y-height*.5f};
-    Vec2 max = {centre.x+width*.5f, centre.y+height*.5f};
-    ImDrawList_AddImage(draw, texture, min, max, (Vec2){uv[0],uv[1]}, (Vec2){uv[2],uv[3]}, 0xffffff | alpha);
-}
-#endif
-
-static void draw_scroll_guide(void *draw, void *font, TextureRef texture, float cx, float cy, float scale)
-{
-    static const unsigned buttons[][2] = {{1}, {1,2}, {2}};
-#ifdef RISE_LS_ITEMS
-    bool combined = rise_control_mode() == 2;
-    const char *const weapon_commands[] = {
-        "移动中 X", combined ? "气刃连段 R" : "气刃连段 ZR",
-        combined ? "攻击后 R+B" : "攻击后 ZR+B",
-    };
-#else
-    const char *morph_command = "剑：武器键+X、斧：武器键";
-    if (shared_weapon_r)
-        morph_command = dash_button() == HUNTER_ZR ? "剑：ZR+X、斧：ZR" : "剑：R+X、斧：R";
-    const char *const weapon_commands[] = {
-        morph_command,
-        "充能中长按X后松开", "剑强化状态下攻击",
-    };
-#endif
-    if (scroll_hud_view.guide == GUIDE_HIDDEN) return;
-    Word alpha = (Word)(255.f * scroll_hud_view.entrance / SCROLL_FADE_FRAMES) << 24;
-#ifdef RISE_LS_ITEMS
-    float name_size = scale > 13.f/27.f ? 27.f*scale : 13.f;
-    float command_size = scale > 12.f/21.f ? 21.f*scale : 12.f;
-#else
-    float name_size = scale > 14.f/29.f ? 29.f*scale : 14.f;
-    float command_size = scale > 13.f/23.f ? 23.f*scale : 13.f;
-    Word back_alpha = (Word)(160.f * scroll_hud_view.entrance / SCROLL_FADE_FRAMES) << 24;
-#endif
-    for (unsigned i = 0; i < 3; ++i) {
-        Word color = alpha | (guide_ready[i] ? 0xffffff : 0xb0b0b0);
-        Vec2 chord = {cx + scroll_guide_pos[i][0].x*scale, cy + scroll_guide_pos[i][0].y*scale};
-        Vec2 name = {cx + scroll_guide_pos[i][1].x*scale, cy + scroll_guide_pos[i][1].y*scale};
-        bool weapon = scroll_hud_view.guide == GUIDE_WEAPON;
-        struct ScrollText command_text = weapon ? measure_scroll_text(font, weapon_commands[i], command_size) :
-            (struct ScrollText){.width=(i == 1 ? 82.f : 32.f) * scale};
-        struct ScrollText name_text = measure_scroll_text(font, guide_names[i], name_size);
-#ifndef RISE_LS_ITEMS
-        float pad = 39.f * scale + 8.f;
-        draw_scroll_guide_back(draw, texture, chord, command_text.width + pad, command_size + 14.f*scale, back_alpha);
-        draw_scroll_guide_back(draw, texture, name, name_text.width + pad, name_size + 14.f*scale, back_alpha);
-#endif
-        if (weapon)
-            draw_scroll_text(draw, font, weapon_commands[i], command_text, chord, command_size, color);
-        else
-            draw_pad_chord(draw, font, texture, buttons[i], i == 1 ? 2 : 1, chord.x, chord.y, 32.f*scale, color);
-        draw_scroll_text(draw, font, guide_names[i], name_text, name, name_size, color);
-    }
-}
-
-extern void ImDrawList_AddCircleFilled(void *, Vec2, float, Word, int);
-extern void ImDrawList_AddTriangleFilled(void *, Vec2, Vec2, Vec2, Word);
-extern void ImDrawList_AddConcavePolyFilled(void *, const Vec2 *, int, Word);
-
-static float hud_wire_fill(unsigned i)
-{
-#ifdef RISE_LS_ITEMS
-    return ((ls_wire_hud >> (8*i)) & 255) / 255.f;
-#else
-    if (book_session.remaining[i] <= 0.f) return 1.f;
-    return 1.f - book_session.remaining[i] / book_session.duration[i];
-#endif
-}
-
-static void draw_wirebugs(void *draw, TextureRef texture, float cx, float cy, float scale)
-{
-    _Static_assert(sizeof(wire_centres) / sizeof(*wire_centres) == WIREBUG_COUNT, "wirebug HUD layout");
-    for (unsigned i = 0; i < WIREBUG_COUNT; ++i) {
-        float fill = hud_wire_fill(i);
-        bool ready = fill >= 1.f;
-        float x = cx + (wire_centres[i] - scroll_anchor.x) * scale;
-        float y = cy + (wire_anchor_y - scroll_anchor.y) * scale;
-        float half_w = (ready ? 25.f : 14.f)*scale;
-        float half_h = (ready ? 21.f : 14.f)*scale;
-        if (ready) y -= 4.f*scale;
-        else {
-            ImDrawList_AddCircleFilled(draw, (Vec2){x,y}, 13.f*scale, 0xc8202020, 24);
-            float angle = 65536.f * fill;
-            Vec2 prev = {x,y-12.5f*scale};
-            for (unsigned j = 1; j <= 24; ++j) {
-                uint16_t a = (unsigned)(angle*j/24.f);
-                Vec2 next = {x + hopper_sine(a)*12.5f*scale, y - hopper_sine(a + 16384u)*12.5f*scale};
-                ImDrawList_AddTriangleFilled(draw, (Vec2){x,y}, prev, next, 0xffb8f3b9);
-                prev = next;
-            }
-        }
-        const float *uv = scroll_uv[ready ? 8 : 9];
-        ImDrawList_AddImage(draw, texture, (Vec2){x-half_w,y-half_h}, (Vec2){x+half_w,y+half_h},
-            (Vec2){uv[0],uv[1]}, (Vec2){uv[2],uv[3]}, 0xffffffff);
-    }
-}
-
-static void load_item_hud_texture(void)
-{
-    if (!scroll_texture) {
-        scroll_texture = ImTextureData_ImTextureData();
-        if (!scroll_texture) return;
-        ImTextureData_Create(scroll_texture, 0, SCROLL_WIDTH, SCROLL_HEIGHT);
-        unsigned char *pixels = ImTextureData_GetPixels(scroll_texture);
-        if (!pixels) {
-            ImTextureData_destroy(scroll_texture);
-            scroll_texture = 0;
-            return;
-        }
-        for (unsigned i = 0; i < sizeof(scroll_pixels); ++i) pixels[i] = scroll_pixels[i];
-        igRegisterUserTexture(scroll_texture);
-    }
-}
-
-static void draw_scroll_icon(void *draw, void *font, const Viewport *view)
-{
-    load_item_hud_texture();
-    if (!scroll_texture) return;
-    TextureRef texture = ImTextureData_GetTexRef(scroll_texture);
-    float scale = view->size.y / 1080.f;
-    float cx = view->pos.x + view->size.x * 0.5f + (scroll_anchor.x - 960.f) * scale;
-    /* Keep the book, commands and Wirebugs together. At 1080p the lowest
-     * ready icon ends at y=1063, leaving 17 pixels below the group. */
-    float cy = view->pos.y + (scroll_anchor.y + 32.f) * scale;
-    draw_wirebugs(draw, texture, cx, cy, scale);
-    if (scroll_hud_view.book) {
-        float opacity = scroll_hud_view.entrance / SCROLL_FADE_FRAMES;
-        unsigned frame = scroll_hud_age < 11.f ? (unsigned)scroll_hud_age : 11;
-        const struct ScrollLayer *layers = scroll_layers[scroll_hud == 2][frame];
-        for (unsigned i = 0; i < 5; ++i) {
-            Word alpha = (Word)(layers[i].alpha * opacity);
-            if (!alpha || layers[i].size <= 0.f) continue;
-            float half = layers[i].size * scale * 0.5f;
-            const float *uv = scroll_uv[i];
-            ImDrawList_AddImage(draw, texture, (Vec2){cx-half, cy-half}, (Vec2){cx+half, cy+half},
-                (Vec2){uv[0], uv[1]}, (Vec2){uv[2], uv[3]}, 0xffffff | (alpha << 24));
-        }
-        static const unsigned modifier[] = {0}, chord[] = {1,2};
-        bool wire = scroll_hud_view.modifier;
-        Vec2 pos = wire ? scroll_chord_pos : scroll_modifier_pos;
-        draw_pad_chord(draw, font, texture, wire ? chord : modifier, wire ? 2 : 1, cx + pos.x*scale,
-                       cy + pos.y*scale, 18.f*scale, 0xffffff | ((Word)(255.f*opacity) << 24));
-    }
-    draw_scroll_guide(draw, font, texture, cx, cy, scale);
-}
-
-#ifdef RISE_LS_ITEMS
-#include "radial_overlay.inc"
-#endif
-#ifndef RISE_LS_ITEMS
-EXPORT void forge_onImGuiFreeRender(void)
-{
-    if (!scroll_hud) return;
-    const Viewport *view = igGetMainViewport();
-    void *draw = igGetForegroundDrawList_Nil();
-    void *font = igGetFont();
-    if (!view || !draw || !font || view->size.y < 100.f) return;
-    draw_scroll_icon(draw, font, view);
-}
-#endif
-
-static void update_scroll_hud(Word actor, float step)
-{
-    if (scroll_hud_view.actor != actor) {
-        scroll_hud_view.actor = actor;
-        scroll_hud_view.entrance = 0.f;
-        scroll_hud_view.remaining = 0.f;
-        scroll_hud_view.modifier = false;
-    }
-    scroll_hud_view.book = false;
-    scroll_hud_view.guide = GUIDE_HIDDEN;
-    if (!actor) return;
-#ifndef RISE_LS_ITEMS
-    if (!counter_ready) return;
-#endif
-    bool modifier = art_modifier_held();
-    bool changed = modifier != scroll_hud_view.modifier;
-    scroll_hud_view.modifier = modifier;
-    if (scroll_menu_open() || forge_graphics_isMenuOpen() || radial_owns_input(actor)) {
-        scroll_hud_view.remaining = 0.f;
-        return;
-    }
-    if (step > 0.f && scroll_hud_view.entrance < SCROLL_FADE_FRAMES) {
-        scroll_hud_view.entrance += step;
-        if (scroll_hud_view.entrance > SCROLL_FADE_FRAMES)
-            scroll_hud_view.entrance = SCROLL_FADE_FRAMES;
-    }
-    struct ScrollHudOptions options = scroll_hud_options(book_character());
-    scroll_hud_view.book = options.visible & SCROLL_HUD_BOOK;
-    bool drawn = FIELD(uint8_t, actor, DRAWN) & 1;
-    if (!drawn || !(options.visible & SCROLL_HUD_SKILLS) || !options.dynamic_skills)
-        scroll_hud_view.remaining = 0.f;
-    else if (changed)
-        scroll_hud_view.remaining = 60.f * options.seconds;
-    else if (step > 0.f && scroll_hud_view.remaining > 0.f)
-        scroll_hud_view.remaining -= step;
-
-    if (!(options.visible & SCROLL_HUD_SKILLS)) return;
-#ifndef RISE_LS_ITEMS
-    if (book_session.actor != actor) return;
-#endif
-    if (drawn && options.dynamic_skills && scroll_hud_view.remaining <= 0.f) return;
-    if (!drawn && !modifier) return;
-    if (!modifier) {
-#ifdef RISE_LS_ITEMS
-        for (unsigned i=0;i<3;++i) guide_names[i]=ml_ls_book_label(scroll_blue,i);
-#else
-        uint16_t tag = current_tag();
-        guide_names[0] = tag & (scroll_blue ? RISE_MORPH_BLUE : RISE_MORPH_RED) ? "变形斩" : "反击特化变形斩";
-        guide_names[1] = rise_tag_selects_saw(tag, scroll_blue) ? "高压回填斩" : "高压属性斩";
-        guide_names[2] = firing_pin_selected(actor) ? "瓶追击【撞针】" : "瓶追击";
-#endif
-        guide_ready[0] = guide_ready[1] = guide_ready[2] = true;
-        scroll_hud_view.guide = GUIDE_WEAPON;
-        return;
-    }
-
-#ifdef RISE_LS_ITEMS
-    unsigned ready = 0;
-    for (unsigned i=0;i<WIREBUG_COUNT;++i) ready += hud_wire_fill(i) >= 1.f;
-    bool bug = ready > 0;
-#else
-    bool bug = available_bug() < WIREBUG_COUNT;
-#endif
-    guide_names[1] = "迅速切换";
-    guide_ready[1] = !FIELD(uint8_t, actor, PHYSICS_MODE);
-    if (drawn) {
-#ifdef RISE_LS_ITEMS
-        guide_names[0] = ml_ls_book_label(scroll_blue,3);
-        guide_names[2] = ml_ls_book_label(scroll_blue,4);
-        guide_ready[0] = bug && guide_ready[1];
-        guide_ready[2] = ready >= 2 && guide_ready[1];
-#else
-        enum SilkSkill up = current_skill(0), down = current_skill(1);
-        guide_names[0] = silk_names[up];
-        guide_names[2] = silk_names[down];
-        guide_ready[0] = bug && silk_motion_available(actor, up);
-        guide_ready[2] = bug && silk_motion_available(actor, down);
-#endif
-        scroll_hud_view.guide = GUIDE_SILKBIND;
-    } else {
-        guide_names[0] = "疾翔（上方）";
-        guide_names[2] = "疾翔（前方）";
-        guide_ready[0] = guide_ready[2] = bug;
-        scroll_hud_view.guide = GUIDE_FIELD;
-    }
-}
-
+#include "../rise_shared_wire/scroll_hud.inc"
 #ifdef RISE_LS_ITEMS
 #include "rise_item_runtime.inc"
 #else
@@ -648,7 +321,8 @@ static Word status_large(Word ui, Word record, Word detail, Word d)
         Word cursor = FIELD(Word, ui, 80);
         if (detail && cursor && FIELD(uint8_t, cursor, 13) == 0) {
             set_text(ui, 0x14, 1, style_name);
-            set_text(ui, 0x14, 2, style_help);
+            set_text(ui, 0x14, 2, CB_TEXT("盾斧专用。可在装备箱切回原版风格。",
+                "Charge Blade only. Change styles at the Item Box."));
         }
     }
     return result;
@@ -730,7 +404,7 @@ static void install(void)
         }
     }
     installed = true;
-    forge_log(1, "[rise-cb] equipment style ready");
+    forge_log(1, "[rise-cb] equipment style ready / 1.5.0");
 }
 
 EXPORT void forge_onInit(void)
@@ -740,9 +414,6 @@ EXPORT void forge_onInit(void)
 
 EXPORT void forge_onUpdate(float dt)
 {
-#ifdef RISE_LS_ITEMS
-    update_rise_control_menu(base);
-#endif
     scroll_hud = 0;
     static Word previous_actor;
     /* The World style installs its menu in onInit and validates pristine
@@ -752,17 +423,18 @@ EXPORT void forge_onUpdate(float dt)
         install();
         if (installed) {
             install_counter();
-            install_manual_mount();
+            if (counter_ready) install_manual_mount();
 #ifndef RISE_LS_ITEMS
             if (counter_ready) install_blade_input();
 #endif
         }
         if (counter_ready) {
+            install_cb_damage_skills();
             install_hopper();
             install_morph_equipment();
             install_rise_roll();
             install_airdash();
-            if (original_airdash_shell) {
+            if (observes_phial_shells()) {
                 install_phial_hits();
             }
             install_book_arts();
@@ -775,12 +447,6 @@ EXPORT void forge_onUpdate(float dt)
             install_style_ground();
 #endif
             if (hopper_ready) install_field_dive();
-#ifdef RISE_LS_ITEMS
-            install_wall_run();
-#if RISE_CB_SOURCE_PHIAL_AUDIO
-            install_wall_sound();
-#endif
-#endif
             install_wire_fx();
             install_wire_line();
             install_saw_shield_visual();
@@ -789,8 +455,12 @@ EXPORT void forge_onUpdate(float dt)
         }
 
     }
+    /* Field inputs and sheathe follow-ups require the full combat hooks.
+       A saved Rise tag alone cannot authorize an action. */
+    if (!installed || !counter_ready) return;
     update_radial_settings();
-    if (!installed || !is_rise_tag(current_tag())) {
+    if (!is_rise_tag(current_tag())) {
+        cb_update_skills(0);
         update_cb_hud(0);
         update_scroll_hud(0, 0.f);
         stop_wirefall_recovery_clock(0);
@@ -801,14 +471,12 @@ EXPORT void forge_onUpdate(float dt)
         update_counter_wire_line(0);
         update_counter_bursts(0);
         update_ready_wire_line(0);
+        update_discharge_wire(0);
         update_scroll_owner(0);
 #ifdef RISE_LS_ITEMS
         update_medicine(0);
 #endif
         clear_rise_running();
-#ifdef RISE_LS_ITEMS
-        wall_runner.actor = 0;
-#endif
 #ifdef RISE_LS_ITEMS
         update_radial(0);
 #endif
@@ -820,6 +488,9 @@ EXPORT void forge_onUpdate(float dt)
         counter_actor = 0;
         ordinary_guard.actor = 0;
         drawn_walk.actor = drawn_walk.entry_actor = 0;
+#ifndef RISE_LS_ITEMS
+        reset_blade_pose();
+#endif
         ready_actor = 0;
         morph_actor = 0;
         morph_recoil.actor = 0;
@@ -842,6 +513,7 @@ EXPORT void forge_onUpdate(float dt)
     Word manager = FIELD(Word, base, PLAYER_MANAGER);
     Word actor = manager ? call(LOCAL_ACTOR, manager, 0, 0, 0) : 0;
     if (!combat_active(actor)) {
+        cb_update_skills(0);
         update_cb_hud(0);
         update_scroll_hud(0, 0.f);
         stop_wirefall_recovery_clock(actor);
@@ -852,14 +524,12 @@ EXPORT void forge_onUpdate(float dt)
         update_counter_wire_line(0);
         update_counter_bursts(0);
         update_ready_wire_line(0);
+        update_discharge_wire(0);
         update_scroll_owner(0);
 #ifdef RISE_LS_ITEMS
         update_medicine(0);
 #endif
         clear_rise_running();
-#ifdef RISE_LS_ITEMS
-        wall_runner.actor = 0;
-#endif
 #ifdef RISE_LS_ITEMS
         update_radial(0);
 #endif
@@ -871,6 +541,9 @@ EXPORT void forge_onUpdate(float dt)
         counter_actor = 0;
         ordinary_guard.actor = 0;
         drawn_walk.actor = drawn_walk.entry_actor = 0;
+#ifndef RISE_LS_ITEMS
+        reset_blade_pose();
+#endif
         ready_actor = 0;
         morph_actor = 0;
         morph_recoil.actor = 0;
@@ -910,15 +583,13 @@ EXPORT void forge_onUpdate(float dt)
         wiredash.actor = 0;
     }
     update_book_arts(actor);
+    cb_update_skills(actor);
 #ifdef RISE_LS_ITEMS
     update_medicine(actor);
     update_sheathe_follow(actor, radial.pending != 0);
     update_radial(actor);
 #else
     update_sheathe_follow(actor, false);
-#endif
-#ifdef RISE_LS_ITEMS
-    update_wall_entry(actor);
 #endif
     if (!scroll_menu_open() && !(dash_bound(actor) && wiredash.phase == DASH_HANG))
         tick_wirebugs(FIELD(float, actor, 0x1c));
@@ -939,16 +610,20 @@ EXPORT void forge_onUpdate(float dt)
                 getting_up || climbed_ledge ? 10 : 0);
         }
     }
+    update_saw_rotor(actor);
     update_wire_fx(actor);
     update_travel_wire_line(actor);
     update_aiki_ribbon(actor);
     update_counter_wire_line(actor);
     update_counter_bursts(actor);
     update_ready_wire_line(actor);
+    update_discharge_wire(actor);
     update_weapon_audio(actor);
     update_wirefall_recovery_clock(actor);
     update_scroll_owner(actor);
     update_saed_phials(actor);
+    commit_saed_slam(actor);
+    commit_pressure_phial(actor);
     update_pins(actor);
     update_cb_hud(actor);
     update_scroll_hud(actor, dt);
@@ -960,10 +635,6 @@ EXPORT void forge_onUpdate(float dt)
         close_saw_attack(actor);
         saw_buff_actor = saw_attack_actor = 0;
         saw_parent_hit = 0;
-    }
-    if (saw_buff_actor == actor) {
-        saw_visual_frame += FIELD(float, actor, 0x1c);
-        if (saw_visual_frame >= 12.f) saw_visual_frame -= 12.f;
     }
     if (counter_actor && (counter_actor != actor || FIELD(uint16_t, actor, ACTION_GROUP) != 32))
         counter_actor = 0;

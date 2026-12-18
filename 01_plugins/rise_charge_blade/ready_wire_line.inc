@@ -34,7 +34,7 @@ static void refresh_ready_wire_path(Word actor, unsigned slot)
         return;
     unsigned index = slot - WIRE_LINE_READY_CONNECT_LEFT;
     float side = index % READY_CONNECT_SIDES ? 1.f : -1.f;
-    float face = index < READY_CONNECT_SIDES ? 1.f : -1.f;
+    float face = side; /* Keep each halo on its filament. */
     float (*points)[3] = ready_wire.connectors[index];
     uint16_t twist = (uint16_t)((unsigned)(ready_wire.age * 12014.f) & 0xffffu);
     float bend = ready_wire.connector_points == READY_CONNECT_POINTS ? 3.f * hopper_sine(twist) : 0.f;
@@ -67,7 +67,9 @@ static void draw_ready_connectors(Word actor, float amount)
         unsigned slot = WIRE_LINE_READY_CONNECT_LEFT + index;
         refresh_ready_wire_path(actor, slot);
         set_wire_path((enum WireLineSlot)slot, actor, ready_wire.connectors[index],
-            flying ? SILK_READY_FLIGHT : SILK_READY_HOLD);
+            !ready_wire.active ? (index < READY_CONNECT_SIDES ? SILK_RETRACT : SILK_RETRACT_GLOW) :
+            index < READY_CONNECT_SIDES ? (flying ? SILK_FLIGHT : SILK_HOLD) :
+            (flying ? SILK_READY_FLIGHT : SILK_READY_HOLD));
     }
 }
 
@@ -85,8 +87,8 @@ static void update_ready_support(Word actor, Word shield, float frame, Word mana
         point[i] = center;
     }
     set_wire_line(WIRE_LINE_READY_FLASH, actor, start, end, false);
-    if (!ready_wire.flashed && frame < 12.f && ready_flash_resource && wire_manager == manager) {
-        ready_wire.flashed = emit_group2_fx(actor, wire_handle, point, READY_FLASH_UID) != 0;
+    if (!ready_wire.flashed && frame < 12.f && ready_flash_resource && shared_manager == manager) {
+        ready_wire.flashed = emit_group2_fx(actor, shared_handle, point, READY_FLASH_UID) != 0;
         if (ready_wire.flashed) forge_log(1, "[rise-cb] Ready Stance flash at %.1f", (double)frame);
     }
     if (frame < 12.f) return;
@@ -101,9 +103,9 @@ static void update_ready_support(Word actor, Word shield, float frame, Word mana
             ready_wire.origin[i] = FIELD(float, shield, 0xe0 + i * 4) + 50.f * ready_wire.axis[2][i];
         ready_wire.sampled = true;
     }
-    if (!ready_wire.lit && frame < 14.f && ready_light_resource && wire_manager == manager) {
+    if (!ready_wire.lit && frame < 14.f && ready_light_resource && shared_manager == manager) {
         for (unsigned i = 0; i < 3; ++i) point[i] = ready_wire.origin[i] - 30.f * ready_wire.axis[2][i];
-        ready_wire.lit = emit_group2_fx(actor, wire_handle, point, READY_LIGHT_UID) != 0;
+        ready_wire.lit = emit_group2_fx(actor, shared_handle, point, READY_LIGHT_UID) != 0;
         if (ready_wire.lit) forge_log(1, "[rise-cb] Ready Stance light at %.1f", (double)frame);
     }
     static const float distance[] = {0.f, 1.f, 1.9f, 2.71f, 3.439f, 4.0951f, 4.68559f, 5.217031f, 5.695328f};
@@ -143,10 +145,10 @@ static void update_ready_wire_line(Word actor)
         if (!ready_wire.actor) return;
         ready_wire.active = false;
         clear_ready_support(actor);
-        if (!ready_wire.connecting || (ready_wire.release += step) >= 6.f)
+        if (!ready_wire.connecting || (ready_wire.release += step) >= 10.f)
             clear_ready_wire(actor);
         else
-            draw_ready_connectors(actor, 1.f - ready_wire.release / 6.f);
+            draw_ready_connectors(actor, 1.f - ready_wire.release / 10.f);
         return;
     }
 

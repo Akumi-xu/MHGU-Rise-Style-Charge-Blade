@@ -9,7 +9,19 @@ static Word saw_buff_actor, saw_attack_actor;
 static unsigned saw_ticks;
 static uint16_t saw_parent_hit, saw_extra_hit, saw_motion;
 static float saw_charge, saw_elapsed, saw_normal_rate;
+enum { SAW_LOOP = 38, SAW_COAST = 39 };
+static unsigned saw_rotor_clip;
 static float saw_visual_frame;
+#include "saw_run_windows.h"
+
+static bool shield_effect_window(Word actor, const struct ShieldFxWindow *windows, unsigned count)
+{
+    unsigned slot = current_blade_slot(actor);
+    float frame = FIELD(float, actor, MAIN_FRAME);
+    return slot < count && frame >= windows[slot].first && frame < windows[slot].end;
+}
+#define SHIELD_WINDOW(actor, table) shield_effect_window((actor), (table), sizeof(table) / sizeof(*(table)))
+
 static bool saw_extra_live, saw_extra_counted;
 
 static void set_saw_motion_rate(Word actor, float rate)
@@ -39,6 +51,7 @@ static void set_saw_buff(Word actor)
         saw_buff_actor = actor;
         saw_charge = 0.f;
         saw_visual_frame = 0.f;
+        saw_rotor_clip = 0;
     }
 }
 
@@ -46,6 +59,55 @@ static bool saw_buff_active(Word actor)
 {
     return actor && actor == saw_buff_actor && !FIELD(Word, actor, CB_FORM) &&
         (FIELD(uint8_t, actor, DRAWN) & 1);
+}
+
+/* The special sub-weapon MOTs run on game ticks. The saw hit slows the
+   hunter's swing, not the teeth. The activation and silkbind equipment
+   clips have their own pivot, which must not be replaced by a static pose. */
+static void update_saw_rotor(Word actor)
+{
+    unsigned slot = actor ? current_blade_slot(actor) : 0;
+    /* A release owns a dedicated weapon assembly from its first cue.
+       Do not let 702 from the previous axe swing override it until F31. */
+    if (!saw_buff_active(actor) || release_active(actor) || slot==SAED_AIR_ATTACK_SLOT || slot==SAED_AIR_LOOP_SLOT ||
+            slot==40 || slot==41 || slot==42 ||
+            slot==SAW_PREP_SLOT || SHIELD_WINDOW(actor,saw_ribbon_windows)) {
+        saw_rotor_clip=0;
+        saw_visual_frame=0.f;
+        return;
+    }
+    bool run=SHIELD_WINDOW(actor,saw_run_windows) || actor==saw_attack_actor;
+    float dt=FIELD(float,actor,0x1c);
+    if (!(dt>0.f && dt<=4.f)) return;
+    if (run && saw_rotor_clip!=SAW_LOOP) {
+        /* Resume on the closest angle in MOT 701, one tick forward. */
+        unsigned coast=(unsigned)saw_visual_frame;
+        saw_visual_frame=(saw_rotor_clip==SAW_COAST && coast<sizeof(saw_restart)) ?
+            (saw_restart[coast]+1)%24 : 0.f;
+        saw_rotor_clip=SAW_LOOP;
+    } else if (saw_rotor_clip==SAW_LOOP) {
+        /* Finish this revolution before entering 702 at the same angle. */
+        unsigned rev=(unsigned)(saw_visual_frame/8.f);
+        saw_visual_frame+=dt;
+        if (!run && saw_visual_frame>=8.f*(rev+1)) {
+            saw_visual_frame-=8.f*(rev+1);
+            saw_rotor_clip=SAW_COAST;
+        } else if (saw_visual_frame>=24.f) saw_visual_frame-=24.f;
+    } else if (saw_rotor_clip==SAW_COAST) {
+        saw_visual_frame+=dt;
+        if (saw_visual_frame>=76.f) {
+            saw_visual_frame=0.f;
+            saw_rotor_clip=0;
+        }
+    }
+}
+
+static bool saw_teeth_visible(Word actor)
+{
+    if (SHIELD_WINDOW(actor,saw_ribbon_windows)) return true;
+    if (!saw_buff_active(actor)) return false;
+    if (current_blade_slot(actor)==40) return FIELD(float,actor,MAIN_FRAME)<98.f;
+    return saw_rotor_clip==SAW_LOOP || (saw_rotor_clip==SAW_COAST && saw_visual_frame<45.f);
 }
 
 static void update_saw_hit(Word actor, uint16_t parent, bool live, unsigned row, unsigned buttons, bool airdash)

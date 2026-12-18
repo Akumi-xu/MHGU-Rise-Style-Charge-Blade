@@ -14,10 +14,10 @@ static const struct ScrollMotion scroll_motions[] = {
 };
 static const uint8_t scroll_evade_slots[2][4] = {{30, 26, 29, 25}, {36, 34, 35, 31}};
 static const uint8_t scroll_evade_lengths[2][4] = {{138, 138, 138, 133}, {127, 117, 117, 123}};
-static const struct AxeTransition scroll_axe_up = {AXE_UP, 23, 28, 42};
-static const struct AxeTransition scroll_axe_element = {AXE_ELEMENT_ONE, 22, 19, 37};
-static const struct AxeTransition scroll_axe_rush_element = {AXE_ELEMENT_ONE, 21, 30, 37};
-static const struct AxeTransition scroll_axe_rush_strike = {AXE_RUSH, 19, 30, 12};
+static const struct AxeTransition scroll_axe_up = {AXE_UP, 23, 28, 42, 0, 0};
+static const struct AxeTransition scroll_axe_element = {AXE_ELEMENT_ONE, 22, 19, 37, 0, 0};
+static const struct AxeTransition scroll_axe_rush_element = {AXE_ELEMENT_ONE, 21, 30, 37, 0, 0};
+static const struct AxeTransition scroll_axe_rush_strike = {AXE_RUSH, 19, 30, 12, 0, 0};
 
 static Word scroll_actor, scroll_book_actor;
 static enum ScrollPose scroll_pose;
@@ -70,12 +70,33 @@ static bool scroll_chord(Word actor, bool pressed)
     return actor && FIELD(uint8_t, actor, PHYSICS_MODE) == 0 && read_scroll_chord(actor, pressed);
 }
 
+static bool cb_wirefall_request(Word actor, Word pad)
+{
+    static struct RiseWireRequest request;
+    static Word owner;
+    static unsigned area;
+    if (!actor || !pad || FIELD(uint16_t, actor, ACTION_GROUP) != 64) {
+        request.remaining = 0.f;
+        return false;
+    }
+    unsigned zone = FIELD(uint8_t, actor, ROLL_AREA);
+    if (owner != actor || area != zone) request.remaining = 0.f;
+    owner = actor;
+    area = zone;
+    unsigned edge = rise_recovery_edge(FIELD(Word, pad, PAD_HELD), FIELD(Word, pad, PAD_PRESSED), PAD_ZL | PAD_B);
+    if (!rise_request_ready(&request, FIELD(uint16_t, actor, ACTION_NO), edge, FIELD(float, actor, 0x1c)) ||
+        !try_wirefall(actor)) return false;
+    request.remaining = 0.f;
+    return true;
+}
+
 static void update_scroll_pair(Word actor)
 {
-    if (actor && !scroll_menu_open() && !radial_owns_input(actor)) {
-        Word pad = gameplay_pad();
-        if (pad && (FIELD(Word, pad, PAD_HELD) & PAD_ZL) &&
-            (FIELD(Word, pad, PAD_PRESSED) & PAD_B) && try_wirefall(actor)) {
+    bool active = actor && !scroll_menu_open() && !radial_owns_input(actor) && !forge_graphics_isMenuOpen();
+    Word pad = active ? gameplay_pad() : 0;
+    bool recovered = cb_wirefall_request(actor, pad);
+    if (active) {
+        if (recovered) {
             scroll_pair_actor = 0;
             scroll_idle_art = NO_ART_SLOT;
             return;

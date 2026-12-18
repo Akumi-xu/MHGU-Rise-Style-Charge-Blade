@@ -10,7 +10,7 @@ static float roll_pending_timer;
 static Word roll_pending_actor, roll_actor;
 static unsigned roll_pending_slot, roll_pending_area, roll_slot;
 static uint16_t roll_pending_heading;
-static bool roll_pending_guard;
+static bool roll_pending_guard, roll_pending_repeat;
 static float roll_follow_frame;
 static struct {
     Word actor;
@@ -55,7 +55,7 @@ static void prepare_rise_roll(Word actor, uint16_t desired, bool relative)
         facing = desired;
     }
     roll_pending_actor = actor;
-    roll_pending_guard = false;
+    roll_pending_guard = roll_pending_repeat = false;
     roll_pending_timer = -1.f;
     roll_pending_area = FIELD(uint8_t, actor, ROLL_AREA);
     roll_pending_heading = facing;
@@ -133,7 +133,12 @@ static Word __attribute__((pcs("aapcs-vfp"))) rise_roll_bind(
                 roll_follow_frame = -1.f;
                 motion = 5000 + roll_slot;
                 timer = roll_pending_timer;
-                if (roll_pending_guard) blend = 8.f; /* GU adds two frames to the source guard fade. */
+                /* The repeated roll uses its own local-space pose handoff.
+                   Do not blend the old pose in the new facing a second time. */
+                if (roll_pending_repeat && roll_slot != ROLL_COMMON_SLOT && draw_mount_clip(actor)) {
+                    flags |= 0x81u;
+                    blend = 0.f;
+                } else if (roll_pending_guard) blend = 8.f; /* GU adds two frames to the source guard fade. */
                 else if (roll_slot == ROLL_COMMON_SLOT && blend < 4.f && field_clip_matches(actor))
                     blend = 4.f; /* Carry the sheathed pose out of the walking or running clip. */
                 else if (roll_slot != ROLL_COMMON_SLOT &&

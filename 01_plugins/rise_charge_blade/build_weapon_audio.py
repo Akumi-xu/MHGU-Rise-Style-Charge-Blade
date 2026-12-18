@@ -7,7 +7,7 @@ import sys
 
 from build_draw_mounts import MHR_MOTION_FORMAT_CODEC
 from shield_sound import LOOP_TRIGGER, SHIELD_EVENTS, shield_sound_keys
-from stage_cb_recorded_audio import RECORDED_CUES
+from stage_cb_recorded_audio import LIVE_CUES, RECORDED_CUES
 from build_motions import (EXTENDED_MOTIONS, FIELD_DIRECTIONAL_STARTS, MEDICINE_POSE_SLOT, MOTIONS,
                            Pak, RISE_PAK, ROOT, WIRE_MOTIONS, motion_sources)
 from feedback_sounds import (FIELD_RIGHT_SLIDE_FIRST, FIELD_IMPACT_TRIGGERS,
@@ -41,8 +41,23 @@ GP_VENT_SOUND = 76  # GU gaxe_spark on both stock guard-point morphs.
 SWORD_READY_RANGE = (25., 50.)
 SWORD_READY_NATIVE = 81  # GU gaxe_festa_tame. Hold/release uses the native sequence.
 COUNTER_WIRE_CONFIRM_EVENT = 1132506516
-# The main sword sweep stays on its own event.
+# These WEL events also occur as redundant layers at the start of a
+# swing, in movement clips and on landing. Keep only the actual attack
+# beats. In particular MOT 106 has two 757822644 keys, but only the second
+# cut has no main sweep of its own. The two air entries are alternatives.
 ADDITIONAL_SWORD_SWEEPS = (3899135103, 2622706602, 1186626749)
+ATTACK_SWEEPS = {
+    # (Bank 100 MOT, source frame): WEL trigger
+    (106, 27): 757822644,  # charged double slash, second strike
+    (108, 28): 757822644,  # roundslash, also axe-to-sword and shield boost
+    (112, 71): 757822644, (113, 47): 757822644,  # forward/back sliding slash
+    (114, 69): 757822644, (115, 68): 757822644,  # left/right sliding slash
+    (118, 57): 757822644,  # condensed element slash
+    (153, 106): 757822644, (154, 80): 3840723867,  # counter morph slash
+    (163, 78): 757822644,  # axe hopper slam
+    (120, 5): 3840723867, (136, 14): 3840723867,  # jumping sword slash
+    (103, 24): 3840723867,  # forward slash, after its approach
+}
 # TriggerId: (Wwise event, GU common request). Collision, phial explosions,
 # footsteps and persistent loops are routed separately by GU.
 SOUNDS = {
@@ -428,17 +443,53 @@ def build_weapon_audio(output, local_source_feedback=False, recorded_audio=False
     legacy = runtime_cues(legacy_feedback_timeline())
     if not legacy <= cues:
         raise ValueError("The expanded timeline dropped a legacy cue")
+    # Kamura branch of Wwise 1689732426, shared by the latch, charge
+    # and counter. Use the recorded bank index, never a second sound key.
+    latch, = [c for c in RECORDED_CUES if c.wems == (220987728, 950882635)]
+    latch_first = sum(len(c.wems) for c in RECORDED_CUES[:RECORDED_CUES.index(latch)])
+    if recorded_audio:
+        beats = {(row[4], row[1]) for row in rows if row[7] == 100 and row[2] == WEAPON and
+                 row[5:7] == ("2416077121", "1689732426")}
+        if not {(110,36), (116,84), (155,39)} <= beats:
+            raise ValueError("Missing Sunbreak charge latch key")
     recorded_count = 0
     for cue in RECORDED_CUES:
         if recorded_audio:
-            cues.add((cue.slot, cue.frame, RECORDED_SOUND, 0, recorded_count, len(cue.wems), 0, 0))
+            # MOT 130 triggers the exhaust even before a shield cancel (43 captures at F8).
+            frame = 8 if cue.slot == 87 and cue.wems == (186261892,) else cue.frame
+            cues.add((cue.slot, frame, RECORDED_SOUND, 0, recorded_count, len(cue.wems), 0, 0))
         recorded_count += len(cue.wems)
+    # Dynamic cues use state transitions or resources that are not in the MOT.
+    # Reuse the exact Steam media already bound in the recorded weapon bank.
+    runtime = {}
+    for name, wem in (("EXHAUST", 186261892), ("SWORD_CHARGED", 398367885), ("BOTTLE", 197788084)):
+        pos = next(i for i, c in enumerate(RECORDED_CUES) if c.wems == (wem,))
+        runtime[name] = sum(len(c.wems) for c in RECORDED_CUES[:pos])
+    for i, (name, cue) in enumerate(LIVE_CUES.items()):
+        if len(cue.wems) != 1:
+            raise ValueError("Runtime cues require a single voice per request")
+        runtime[name] = recorded_count + i
+    runtime['SAW_STOP'] = recorded_count + len(LIVE_CUES)
+    runtime['COUNT'] = runtime['SAW_STOP'] + 1
     groups, states = {}, []
     vent_requests = tuple(RISE_SOUND_REQUESTS[event][0] for event in VENT_EVENTS)
     additional_sword_requests = {RISE_SOUND_REQUESTS[event][0] for event in ADDITIONAL_SWORD_SWEEPS}
+    attack_sweeps = set()
+    if local_source_feedback:
+        # Validate the original keys before reducing them to GU requests.
+        matched = set()
+        for slot, frame, kind, _, motion, trigger, event, bank in rows:
+            beat = motion, frame
+            if (bank == 100 and kind == WEAPON and beat in ATTACK_SWEEPS and
+                    trigger == str(ATTACK_SWEEPS[beat])):
+                matched.add(beat)
+                attack_sweeps.add((slot, frame, sound_range(slot, int(event))[0]))
+        if matched != ATTACK_SWEEPS.keys():
+            raise ValueError(f"Missing original attack sounds: {ATTACK_SWEEPS.keys() - matched}")
     for cue in sorted(cues):
         slot, frame, kind, request, rise_request, variants, fallback, fallback_variants = cue
-        if local_source_feedback and kind == WEAPON and rise_request in additional_sword_requests:
+        if (local_source_feedback and kind == WEAPON and rise_request in additional_sword_requests
+                and (slot, frame, rise_request) not in attack_sweeps):
             continue
         start, count = groups.get(slot, (len(states), 0))
         groups[slot] = (start, count + 1)
@@ -457,7 +508,8 @@ def build_weapon_audio(output, local_source_feedback=False, recorded_audio=False
              "enum { CB_SOUND = 1, CB_BLADE_FX, CB_SHIELD_FX, CB_VOICE, CB_CHARGE_START, CB_CHARGE_END, "
              "CB_GROUND_FX, CB_STEAM_FX, CB_STEAM_SOUND, CB_CASING_FX, CB_SPARK_FX, CB_FIELD_SOUND, CB_TERRAIN_SOUND, "
              "CB_SCROLL_FOOTSTEP, CB_LIGHT_TERRAIN, CB_WALL_SOUND, CB_RECORDED_SOUND };",
-             f"enum {{ CB_RECORDED_REQUESTS = {recorded_count}, CB_HAS_RECORDED_SOUND = {int(recorded_audio)} }};",
+             f"enum {{ CB_KAMURA_LATCH = {latch_first}, CB_RECORDED_REQUESTS = {recorded_count}, CB_HAS_RECORDED_SOUND = {int(recorded_audio)} }};",
+             "enum { " + ", ".join(f"CB_LIVE_{k} = {n}" for k, n in runtime.items()) + " };",
              f"enum {{ CB_GROUND_LANDING = {GROUND_LANDING}, CB_GROUND_ROLL = {GROUND_ROLL}, "
              f"CB_GROUND_GUARD = {GROUND_GUARD}, CB_GROUND_STOP = {GROUND_STOP} }};",
              f"enum {{ WIRE_FIELD_IMPACT_FIRST = {FIELD_SOUND_FIRST}, WIRE_FIELD_SLIDE_FIRST = {FIELD_RIGHT_SLIDE_FIRST} }};",

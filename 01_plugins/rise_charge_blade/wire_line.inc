@@ -9,29 +9,63 @@ enum WireLineSlot {
     WIRE_LINE_COUNTER0, WIRE_LINE_COUNTER_BURST0 = WIRE_LINE_COUNTER0 + 6,
     WIRE_LINE_SAW = WIRE_LINE_COUNTER_BURST0 + 2 * CPP_RING_PARTICLES,
     WIRE_LINE_BLADE = WIRE_LINE_SAW + 2, WIRE_LINE_AIKI = WIRE_LINE_BLADE + 2,
-    WIRE_LINE_COUNT = WIRE_LINE_AIKI + 8,
+    WIRE_LINE_CHARGE = WIRE_LINE_AIKI + 8,
+    WIRE_LINE_BOOK = WIRE_LINE_CHARGE + 2, WIRE_LINE_SHOCK = WIRE_LINE_BOOK + 2,
+    SHOCK_CAPACITY = 8, SHOCK_STRIPS = 6, WIRE_LINE_GUARD = WIRE_LINE_SHOCK + SHOCK_CAPACITY * SHOCK_STRIPS,
+    WIRE_LINE_DISCHARGE = WIRE_LINE_GUARD + 3, WIRE_LINE_COUNT = WIRE_LINE_DISCHARGE + 4,
 };
 enum WireLineVariant {
     SILK_STRAIGHT, SILK_HANG, SILK_FLIGHT, SILK_HOLD,
     SILK_RING_4, SILK_RING_3, SILK_RING_2,
-    SILK_READY_FLIGHT, SILK_READY_HOLD, SILK_COUNTER_ANCHOR, SAW_RIBBON, SILK_AIKI, SILK_VARIANT_COUNT,
+    SILK_READY_FLIGHT, SILK_READY_HOLD, SILK_COUNTER_ANCHOR, SILK_ANCHOR_FADE, SILK_RING_GLOW,
+    SILK_RETRACT, SILK_RETRACT_GLOW, SILK_CAST, SAW_RIBBON, SILK_AIKI,
+#define CB_BRUSH(name, path, uid) BRUSH_##name,
+#include "brushes.h"
+#undef CB_BRUSH
+    SILK_VARIANT_COUNT,
+};
+_Static_assert((int)CPP_RING_POINTS == (int)SW_N_RING_OUTER, "Counter geometry changed");
+static const unsigned shared_line_index[SAW_RIBBON] = {
+    [SILK_STRAIGHT] = SW_SILK_LINE,
+    [SILK_HANG] = SW_SILK_LINE_HANG,
+    [SILK_FLIGHT] = SW_FLIGHT,
+    [SILK_HOLD] = SW_HOLD,
+    [SILK_RING_4] = SW_RING_OUTER,
+    [SILK_RING_3] = SW_RING_MIDDLE,
+    [SILK_RING_2] = SW_RING_INNER,
+    [SILK_READY_FLIGHT] = SW_TWIST,
+    [SILK_READY_HOLD] = SW_TWIST_HOLD,
+    [SILK_COUNTER_ANCHOR] = SW_ANCHOR,
+    [SILK_ANCHOR_FADE] = SW_ANCHOR_FADE,
+    [SILK_RETRACT] = SW_RETRACT,
+    [SILK_RETRACT_GLOW] = SW_RETRACT_GLOW,
+    [SILK_CAST] = SW_CAST_SILK,
+    [SILK_RING_GLOW] = SW_RING_GLOW,
 };
 static const struct {
     const char *path;
     unsigned uid, vertices;
 } silk_variants[] = {
-    [SILK_STRAIGHT] = {"effect/rise_cb/silk_line", 0x3e56, 2},
-    [SILK_HANG] = {"effect/rise_cb/silk_line_hang", 0x3e57, 2},
-    [SILK_FLIGHT] = {"effect/rise_cb/silk_line_flight", 0x3e5a, 9},
-    [SILK_HOLD] = {"effect/rise_cb/silk_line_hold", 0x3e5b, 5},
-    [SILK_RING_4] = {"effect/rise_cb/counter_ring_4", 0x3e5c, CPP_RING_POINTS},
-    [SILK_RING_3] = {"effect/rise_cb/counter_ring_3", 0x3e5d, CPP_RING_POINTS},
-    [SILK_RING_2] = {"effect/rise_cb/counter_ring_2", 0x3e5e, CPP_RING_POINTS},
-    [SILK_READY_FLIGHT] = {"effect/rise_cb/ready_line_flight", 0x3e5f, 9},
-    [SILK_READY_HOLD] = {"effect/rise_cb/ready_line_hold", 0x3e60, 5},
-    [SILK_COUNTER_ANCHOR] = {"effect/rise_cb/counter_anchor", 0x3e61, 12},
+    [SILK_STRAIGHT] = {0, SW_UID_SILK_LINE, SW_N_SILK_LINE},
+    [SILK_HANG] = {0, SW_UID_SILK_LINE_HANG, SW_N_SILK_LINE_HANG},
+    [SILK_FLIGHT] = {0, SW_UID_FLIGHT, SW_N_FLIGHT},
+    [SILK_HOLD] = {0, SW_UID_HOLD, SW_N_HOLD},
+    [SILK_RING_4] = {0, SW_UID_RING_OUTER, SW_N_RING_OUTER},
+    [SILK_RING_3] = {0, SW_UID_RING_MIDDLE, SW_N_RING_MIDDLE},
+    [SILK_RING_2] = {0, SW_UID_RING_INNER, SW_N_RING_INNER},
+    [SILK_READY_FLIGHT] = {0, SW_UID_TWIST, SW_N_TWIST},
+    [SILK_READY_HOLD] = {0, SW_UID_TWIST_HOLD, SW_N_TWIST_HOLD},
+    [SILK_COUNTER_ANCHOR] = {0, SW_UID_ANCHOR, SW_N_ANCHOR},
+    [SILK_ANCHOR_FADE] = {0, SW_UID_ANCHOR_FADE, SW_N_ANCHOR_FADE},
+    [SILK_RING_GLOW] = {0, SW_UID_RING_GLOW, SW_N_RING_GLOW},
+    [SILK_RETRACT] = {0, SW_UID_RETRACT, SW_N_RETRACT},
+    [SILK_RETRACT_GLOW] = {0, SW_UID_RETRACT_GLOW, SW_N_RETRACT_GLOW},
+    [SILK_CAST] = {0, SW_UID_CAST_SILK, SW_N_CAST_SILK},
     [SAW_RIBBON] = {"effect/rise_cb/saw_spark_ribbon", 0x3e81, 13},
     [SILK_AIKI] = {"effect/rise_cb/aiki_ribbon", 0x3e62, 5},
+#define CB_BRUSH(name, path, uid) [BRUSH_##name] = {path, uid, 13},
+#include "brushes.h"
+#undef CB_BRUSH
 };
 
 struct WireLine {
@@ -49,6 +83,7 @@ static bool wire_line_failed;
 static void (*native_wire_line_draw)(Word, Word, Word, Word);
 static bool counter_wire_mount(Word actor, float position[3]);
 static void refresh_ready_wire_path(Word actor, unsigned slot);
+static bool refresh_discharge_wire(Word actor, unsigned slot, unsigned count);
 
 static bool load_wire_lines(void)
 {
@@ -73,13 +108,15 @@ static bool load_wire_lines(void)
     }
     if (!(flags & 1) || !manager || FIELD(Word, base, 0x188a0d4) != manager ||
         FIELD(Word, manager, 0) != base + 0x1731534) return false;
+    if (shared_manager == manager && shared_handle && !wire_line_resources[SILK_STRAIGHT])
+        for (unsigned i=0; i<SAW_RIBBON; ++i) wire_line_resources[i]=shared_effect[shared_line_index[i]];
     if (wire_line_handle && wire_line_manager == manager) return true;
 
     Word objects = FIELD(Word, wire_line_archive, 0x64), pel = 0;
     unsigned count = FIELD(Word, wire_line_archive, 0x68);
     /* Required emitters are checked by path below. The textures and optional
        emitters may differ between builds. */
-    if (!objects || count < SILK_AIKI + 1) return false;
+    if (!objects || !count) return false;
     for (unsigned i = 0; i < count; ++i) {
         Word object = FIELD(Word, objects, 4 * i);
         if (!object) return false;
@@ -90,13 +127,13 @@ static bool load_wire_lines(void)
             return false;
         }
         if (!(child & 1)) return false;
-        for (unsigned variant = 0; variant < SILK_VARIANT_COUNT; ++variant)
+        for (unsigned variant = SAW_RIBBON; variant < SILK_VARIANT_COUNT; ++variant)
             if (wire_path_matches(object, silk_variants[variant].path)) wire_line_resources[variant] = object;
         if (FIELD(Word, object, 0) == base + 0x175261c &&
             wire_path_matches(object, "effect/pel/pl/rise_cb_line")) pel = object;
     }
     if (!pel) return false;
-    for (unsigned variant = 0; variant < SILK_AIKI; ++variant)
+    for (unsigned variant = SAW_RIBBON; variant < SILK_AIKI; ++variant)
         if (!wire_line_resources[variant]) return false;
     wire_line_handle = call(0x3268d8, manager, pel, 0, 0);
     if (!wire_line_handle || FIELD(Word, wire_line_handle, 4) >= FIELD(Word, manager, 0x5c)) {
@@ -147,7 +184,9 @@ static void set_wire_layer(enum WireLineSlot slot, Word actor, const float start
     if (!actor || !load_wire_lines()) return;
     struct WireLine *line = &wire_lines[slot];
     Word resource = wire_line_resources[variant];
-    if (!wire_line_owned(line, actor) || line->resource != resource) {
+    if (!resource || (variant < SAW_RIBBON && (shared_manager != wire_line_manager || !shared_handle))) return;
+    if (!wire_line_owned(line, actor) || line->resource != resource ||
+        (line->effect && !wirebug_child_matches(line->effect, resource))) {
         clear_wire_line(slot, actor);
         line->actor = actor;
         line->area = FIELD(uint8_t, actor, ROLL_AREA);
@@ -155,7 +194,7 @@ static void set_wire_layer(enum WireLineSlot slot, Word actor, const float start
         line->resource = resource;
         line->variant = variant;
         line->drawn = false;
-        line->proof = emit_group2_fx(actor, wire_line_handle, start, silk_variants[variant].uid);
+        line->proof = emit_group2_fx(actor, variant < SAW_RIBBON ? shared_handle : wire_line_handle, start, silk_variants[variant].uid);
         if (!line->proof) {
             line->actor = 0;
             return;
@@ -174,6 +213,8 @@ static void set_wire_path(enum WireLineSlot slot, Word actor, const float points
     if (wire_lines[slot].actor == actor) wire_lines[slot].path = points;
 }
 
+#include "blade_flow.inc"
+
 static float weapon_paths[4][13][3];
 
 static bool weapon_ribbon_path(Word actor, unsigned layer)
@@ -181,8 +222,9 @@ static bool weapon_ribbon_path(Word actor, unsigned layer)
     if (!actor || !(FIELD(uint8_t, actor, DRAWN) & 1)) return false;
     float (*points)[3] = weapon_paths[layer];
     if (layer < 2) {
-        bool running = SHIELD_WINDOW(actor, saw_ribbon_windows) || SHIELD_WINDOW(actor, saw_run_windows);
-        if (!running && (FIELD(Word, actor, CB_FORM) || !saw_buff_active(actor))) return false;
+        /* MOT133/168 50:510 has no bottle filter. 50:10..15 uses one. */
+        if (discharge_rotor_active(actor)) return discharge_rotor_points(actor,layer,0,points);
+        if (!saw_teeth_visible(actor)) return false;
         struct SawRimPose pose;
         if (!saw_rim_pose(actor, &pose)) return false;
         for (unsigned i = 0; i < 13; ++i)
@@ -209,7 +251,13 @@ static bool weapon_ribbon_path(Word actor, unsigned layer)
         float t = first + (last - first) * (i / 12.f);
         for (unsigned j = 0; j < 3; ++j)
             points[i][j] = FIELD(float, model, 0xe0 + 4*j) + (26.f + 120.f*t) * FIELD(float, model, 0xd0 + 4*j);
-        charge_camera_offset(actor, 24.f, points[i]);
+        if (layer == 3) {
+            /* A short climbing spark. Both endpoints stay on this frame's sword. */
+            float zig = hopper_sine((uint16_t)(i*25793u + (unsigned)(charge_glow_clock*2600.f)));
+            for (unsigned j=0;j<3;++j)
+                points[i][j] += 8.f*zig*hopper_sine((uint16_t)(i*2731u))*FIELD(float,model,0xb0+4*j);
+        }
+        charge_camera_offset(actor, 18.f, points[i]);
     }
     return true;
 }
@@ -225,7 +273,10 @@ static void update_weapon_ribbons(Word actor)
         if (!active) continue;
         float (*points)[3] = weapon_paths[layer];
         float age = line->actor ? line->age + FIELD(float, actor, 0x1c) : 0.f;
-        set_wire_layer(slot, actor, points[0], points[12], SAW_RIBBON, age);
+        enum WireLineVariant color = layer < 2 ? SAW_RIBBON : layer == 2 ? BRUSH_BLADE : BRUSH_EMBER;
+        if (layer < 2 && discharge_rotor_active(actor))
+            color = layer ? BRUSH_ROTOR_RED : BRUSH_ROTOR_HOT;
+        set_wire_layer(slot, actor, points[0], points[12], color, age);
         if (line->actor == actor) line->path = points;
     }
 }
@@ -233,7 +284,7 @@ static void update_weapon_ribbons(Word actor)
 static void set_wire_line(enum WireLineSlot slot, Word actor, const float start[3], const float end[3],
     bool long_lived)
 {
-    set_wire_layer(slot, actor, start, end, long_lived ? SILK_HANG : SILK_STRAIGHT, 0.f);
+    set_wire_layer(slot, actor, start, end, long_lived ? SILK_HANG : SILK_CAST, 0.f);
 }
 
 #ifdef AIKI_RIBBON_ENABLED
@@ -253,7 +304,7 @@ static void update_aiki_ribbon(Word actor)
         for (unsigned strand = 0; strand < 8; ++strand) clear_wire_line(WIRE_LINE_AIKI + strand, actor);
         owner = 0;
     }
-    if (!actor || torso_flash_resources[TORSO_SWAP] ||
+    if (!actor || shared_handle || torso_flash_resources[TORSO_SWAP] ||
             !load_wire_lines() || !wire_line_resources[SILK_AIKI]) return;
     if (scroll_bound(actor) && scroll_pose < SCROLL_EVADE_SWORD && scroll_feedback_serial != serial &&
             FIELD(float, actor, MAIN_FRAME) < 5.f) {
@@ -376,11 +427,13 @@ static void draw_wire_line(Word generator, Word render, Word pass, Word output)
         }
         /* GU adds each particle's translation sample before interpolation. */
         if (line->path) {
+            if (!owned) return;
             if (slot >= WIRE_LINE_SAW && slot < WIRE_LINE_AIKI) {
                 if (!owned || !weapon_ribbon_path(line->actor, slot - WIRE_LINE_SAW)) return;
             }
             if (owned && slot >= WIRE_LINE_READY_CONNECT_LEFT && slot <= WIRE_LINE_READY_CONNECT_RIGHT_SECOND)
                 refresh_ready_wire_path(line->actor, slot);
+            if (slot >= WIRE_LINE_DISCHARGE && !refresh_discharge_wire(line->actor, slot, count)) return;
             for (unsigned sample = 0; sample < 2; ++sample)
                 for (unsigned vertex = 0; vertex < count; ++vertex) {
                     float follow = counter ? (float)(count - 1 - vertex) / (float)(count - 1) : 0.f;
@@ -400,6 +453,12 @@ static void draw_wire_line(Word generator, Word render, Word pass, Word output)
             if (slot < WIRE_LINE_SAW)
                 forge_log(1, "[rise-cb] silk line slot %u rendered (%u vertices)", slot, count);
 #ifdef RISE_CB_TRACE_FEEDBACK
+            else if (slot >= WIRE_LINE_DISCHARGE)
+                forge_log(1, "[rise-cb] Discharge silk %u material %u rendered slot %u F%.1f",
+                    slot - WIRE_LINE_DISCHARGE, line->variant, current_blade_slot(line->actor),
+                    (double)FIELD(float, line->actor, MAIN_FRAME));
+            else if (slot >= WIRE_LINE_CHARGE) forge_log(1, "[rise-cb] stroke %u rendered slot %u F%.1f", slot - WIRE_LINE_CHARGE,
+                current_blade_slot(line->actor), (double)FIELD(float, line->actor, MAIN_FRAME));
             else if (slot >= WIRE_LINE_AIKI) forge_log(1, "[rise-cb] Aiki acceptance ribbon %u rendered", slot - WIRE_LINE_AIKI);
             else forge_log(1, "[rise-cb] shield saw ribbon %u rendered at slot %u F%.1f",
                 slot - WIRE_LINE_SAW, current_blade_slot(line->actor), (double)FIELD(float, line->actor, MAIN_FRAME));
@@ -414,19 +473,76 @@ static void draw_wire_line(Word generator, Word render, Word pass, Word output)
 static void install_wire_line(void)
 {
     unsigned address = 0xab1bec;
-    if (FIELD(Word, base, address) == 0xe92d4800 && FIELD(Word, base, address + 4) == 0xe5d0c046)
+    if (cb_renderer(address,0xe92d4800,0xe5d0c046,0xe24cc001,0xe35c002f))
         forge_hook_create((void *)(uintptr_t)(base + address), (void *)draw_wire_line, (void **)&native_wire_line_draw);
+}
+
+/* EFX 0004_cm_00_0200, entry 7. Three short red trails orbit
+ * Cog at 12 degrees/tick. Contract their tails over the last 8 ticks.
+ * These use the CB charge material, outside all shared silkbind slots. */
+static void update_guard_orbit(Word actor)
+{
+    static float paths[3][13][3];
+    const struct BodyBurst *burst = &body_bursts[GUARD_BURST];
+    float t = burst->age;
+    if (!actor || burst->actor != actor || t >= 26.f) {
+        for (unsigned i = 0; i < 3; ++i)
+            if (wire_lines[WIRE_LINE_GUARD+i].actor) clear_wire_line(WIRE_LINE_GUARD+i,actor);
+        return;
+    }
+    float center[3];
+    body_centre(actor, center);
+    float extent = t < 8.f ? (t+1.f)/9.f : t < 18.f ? 1.f : (26.f-t)/8.f;
+    float radius = t < 10.f ? 44.f+4.3f*t : 87.f+.8f*(t-10.f);
+    for (unsigned i = 0; i < 3; ++i) {
+        for (unsigned j = 0; j < 13; ++j) {
+            float along = 1.f - j/12.f;
+            float delay = along * 6.f * extent;
+            uint16_t yaw = (uint16_t)((int)((t-delay)*2184.5333f) + i*21845 + 4077);
+            float width = radius - delay*2.f;
+            float x = width * hopper_sine(yaw);
+            float z = width * hopper_sine(yaw+16384);
+            float *v = paths[i][j];
+            v[0] = center[0] + x;
+            v[1] = center[1] + (i==0 ? .46f*x : i==1 ? -.51f*z : .38f*z-.39f*x) +
+                2.35f * (t-9.f-delay);
+            v[2] = center[2] + z;
+        }
+        set_wire_path(WIRE_LINE_GUARD+i, actor, paths[i], BRUSH_SEAL);
+    }
 }
 
 static void update_travel_wire_line(Word actor)
 {
+    update_guard_orbit(actor);
+    update_blade_flow(actor);
     update_weapon_ribbons(actor);
     static enum TravelWireKind kind;
     static float previous_age;
     static unsigned phase;
+    static float release, last_start[3], last_end[3];
     enum TravelWireKind next = actor && travel_wire.actor == actor ? travel_wire.kind : WIRE_NONE;
     if (!next) {
-        if (kind) forge_log(1, "[rise-cb] %s silk line detached", travel_specs[kind].name);
+        if (kind) {
+            forge_log(1, "[rise-cb] %s silk line detached", travel_specs[kind].name);
+            release=!common_travel(kind) && wire_line_owned(&wire_lines[WIRE_LINE_TRAVEL],actor) ? 10.f : 0.f;
+            kind=WIRE_NONE;
+        }
+        if (release>0.f && wire_line_owned(&wire_lines[WIRE_LINE_TRAVEL],actor)) {
+            /* Let the light die on the last valid segment. A new action may
+               already have moved the wrist or bound the other weapon. */
+            float end[3], t=release*.1f;
+            for (unsigned j=0;j<3;++j)
+                end[j]=last_start[j]+(last_end[j]-last_start[j])*t*(2.f-t);
+            for (unsigned k=0;k<2;++k) {
+                unsigned slot=WIRE_LINE_TRAVEL+k;
+                set_wire_layer(slot,actor,last_start,end,k ? SILK_RETRACT_GLOW : SILK_RETRACT,previous_age);
+                wire_lines[slot].wrist=0;
+            }
+            release-=FIELD(float,actor,0x1c);
+            return;
+        }
+        release=0.f;
         clear_wire_line(WIRE_LINE_TRAVEL, actor);
         clear_wire_line(WIRE_LINE_TRAVEL_SECOND, actor);
         kind = WIRE_NONE;
@@ -456,18 +572,26 @@ static void update_travel_wire_line(Word actor)
     }
     float start[3];
     for (unsigned i = 0; i < 3; ++i) start[i] = FIELD(float, wrist, 48 + 4 * i);
-    if (kind != WIRE_HOPPER && kind != WIRE_ADVANCE && kind != WIRE_AIRDASH) {
-        set_wire_line(WIRE_LINE_TRAVEL, actor, start, travel_wire.point, kind == WIRE_HANG);
-        wire_lines[WIRE_LINE_TRAVEL].wrist = joint;
+    for (unsigned i=0;i<3;++i) {
+        last_start[i]=start[i];
+        last_end[i]=travel_wire.point[i];
+    }
+    /* Match rise_travel_feedback.inc. A single native LS strip runs from
+       the live wrist to the shared anchor. Its own material handles the glow. */
+    if (common_travel(kind)) {
+        set_wire_layer(WIRE_LINE_TRAVEL,actor,start,travel_wire.point,
+                       kind==WIRE_HANG ? SILK_HANG : SILK_STRAIGHT,previous_age);
+        wire_lines[WIRE_LINE_TRAVEL].wrist=joint;
         return;
     }
-    /* EPV 20 (9007) uses mesh 1300 while the bug flies. EPV 21
-       (9008) keeps that mesh for eight frames before mesh 1321. */
-    enum WireLineVariant variant = phase == 3 ? SILK_HOLD : SILK_FLIGHT;
-    for (unsigned strand = 0; strand < 2; ++strand) {
-        enum WireLineSlot slot = WIRE_LINE_TRAVEL + strand;
-        set_wire_layer(slot, actor, start, travel_wire.point, variant, previous_age);
-        wire_lines[slot].wrist = joint;
-        wire_lines[slot].strand = strand;
+    bool tight=phase>=3;
+    for (unsigned k=0;k<2;++k) {
+        enum WireLineSlot slot=WIRE_LINE_TRAVEL+k;
+        enum WireLineVariant variant=k ? (tight ? SILK_READY_HOLD : SILK_READY_FLIGHT) :
+            (tight ? SILK_HOLD : SILK_FLIGHT);
+        set_wire_layer(slot,actor,start,travel_wire.point,variant,previous_age);
+        wire_lines[slot].wrist=joint;
+        /* Bright spine and diffuse halo share exactly the same curve. */
+        wire_lines[slot].strand=0;
     }
 }

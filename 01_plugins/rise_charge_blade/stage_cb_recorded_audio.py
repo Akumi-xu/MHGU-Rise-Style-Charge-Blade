@@ -1,4 +1,4 @@
-"""Stage the Steam media identified in the 2026-12-06 training recording."""
+"""Stage the Steam media identified in the December 6 and 18 training recordings."""
 from math import log10
 from pathlib import Path
 import struct
@@ -25,6 +25,7 @@ class RecordedCue(NamedTuple):
 # shield thrust, ground contact and guard clips reserve GU mix headroom.
 AXE = "pl_wp_c_axe_"
 EPV = AXE + "epv_madia"
+KHK = AXE + "epv_khk_media"
 RECORDED_CUES = (
     RecordedCue(87, 8, AXE + "com_media", (766523265,), -2., True),  # 21
     RecordedCue(87, 9, EPV, (186261892,), -10., True),  # 22
@@ -36,7 +37,7 @@ RECORDED_CUES = (
     RecordedCue(132, 5, AXE + "com_media", (1042102766, 593678282), 5.),
     RecordedCue(132, 19, AXE + "oneoff_101_media", (1043955421, 373909544), 3.),
     RecordedCue(132, 61, AXE + "com_media", (308062980, 693195023), 0.),
-    RecordedCue(206, 23, EPV, (398367885,), -5., True),  # 19
+    RecordedCue(206, 23, EPV, (398367885,), -5., True, additional_gain_db=2.5),  # 19
     RecordedCue(206, 23, EPV, (197788084,), -15., True),  # 20
     RecordedCue(245, 44, AXE + "oneoff_101_media", (220987728, 950882635), -11., True, 50),  # 26–27
     RecordedCue(245, 140, AXE + "com_media", (766523265,), -2., True),  # 21, timeout
@@ -48,18 +49,33 @@ RECORDED_CUES = (
     RecordedCue(244, 20, "pl_wire_action_media", (719547909,), -6., True),  # 30
     RecordedCue(245, 20, "pl_wire_action_media", (719547909,), -6., True),  # 30
 )
+# Runtime triggers, not ordinary MOT keys. Durations and conditions are
+# handled in weapon_audio.inc. Keep the older indices intact for upgrades.
+SAW_WEM = 31986136
+LIVE_CUES = {
+    "SHIELD_BEGIN": RecordedCue(79, 5, EPV, (868350135,), -10., True),   # 3145578567
+    # Without GU headroom the finish transient peaks at +1.68 dBFS.
+    "SHIELD_READY": RecordedCue(208, 43, EPV, (440732737,), -2., True, additional_gain_db=-4.5),  # 2166538319
+    "STANCE_CAST": RecordedCue(78, 0, KHK, (624143262,), -5., True),     # 2887015062
+    "STANCE_FLASH": RecordedCue(78, 19, KHK, (532906513,), -7., True),  # 2355752193
+    "SAW_LOOP": RecordedCue(40, 0, EPV, (SAW_WEM,), -21., True, additional_gain_db=9.),        # 4001709644
+}
 RESOURCE = r"sound\se\forge\rise_cb_recorded\snd_recorded"
 
 
 def stage_recorded_audio(output, steam):
     from build_local_rise_audio import GU, ROOT, bank_media, write_audio
-    from stage_cb_audio_balance import BANK_TYPE, WAVE_TYPE, entries, peak, repack, samples, short_rms
+    from stage_cb_audio_balance import (BANK_TYPE, REQUEST_TYPE, WAVE_TYPE, entries, native_loop_wave,
+                                        peak, repack, request_rows, samples, short_rms)
+    from calibrate_gu_sound import append_requests
+    from stage_cb_source_audio import loop_bounds
 
     reasy = ROOT / ".tools/reasy-8c35b7c"
     sys.path[:0] = [str(reasy / "source"), str(reasy / "python")]
     from file_handlers.pak.reader import CachedPakReader
 
-    paths = {cue.bank: f"natives/stm/sound/wwise/{cue.bank}.bnk.2.x64" for cue in RECORDED_CUES}
+    cues = (*RECORDED_CUES, *LIVE_CUES.values())
+    paths = {cue.bank: f"natives/stm/sound/wwise/{cue.bank}.bnk.2.x64" for cue in cues}
     paks = sorted(str(path) for path in steam.glob("re_chunk_000.pak*") if path.is_file())
     if not paks:
         raise FileNotFoundError(f"No Rise Steam archives in {steam}")
@@ -71,31 +87,45 @@ def stage_recorded_audio(output, steam):
         if stream is None:
             raise FileNotFoundError(path)
         banks[bank] = bank_media(stream.read())
-    waves = {wem: banks[cue.bank][wem] for cue in RECORDED_CUES for wem in cue.wems}
+    waves = {wem: banks[cue.bank][wem] for cue in cues for wem in cue.wems}
     gains = [cue.default_db + (NUMBERED_GAIN_DB if cue.numbered else 0.) + cue.additional_gain_db
-             for cue in RECORDED_CUES]
-    events = {index: [(wem, gains[index]) for wem in cue.wems] for index, cue in enumerate(RECORDED_CUES)}
+             for cue in cues]
+    events = {index: [(wem, gains[index]) for wem in cue.wems] for index, cue in enumerate(cues)}
     output.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix="rise_cb_recorded_") as directory:
-        ranges = write_audio(output, waves, GU, Path(directory), events=events, resource=RESOURCE)
-    raw = output.read_bytes()
-    catalog = entries(raw)
+        work = Path(directory)
+        ranges = write_audio(output, waves, GU, work, events=events, resource=RESOURCE)
+        play, = [ranges[i][0] for i, cue in enumerate(cues) if cue.wems == (SAW_WEM,)]
+        raw = append_requests(output.read_bytes(), [(play, 0.)], RESOURCE)
+        catalog = entries(raw)
+        folder = RESOURCE.replace("\\", "/").rsplit("/", 1)[0]
+        key = f"{folder}/wav/w{SAW_WEM}", WAVE_TYPE
+        flags, template = catalog[key]
+        loop, _ = native_loop_wave(template, work / f"{SAW_WEM}.wav", loop_bounds(waves[SAW_WEM]))
+        catalog[key] = (flags & 0xe0000000) | len(loop), loop
+    key = RESOURCE.replace("\\", "/"), REQUEST_TYPE
+    flags, table = catalog[key]
+    table = bytearray(table)
+    rows = request_rows(table)
+    table[rows[len(rows) - 1] + 8] = 2  # scoped stop for the spinning axe only
+    catalog[key] = flags, table
     bank_key = RESOURCE.replace("\\", "/"), BANK_TYPE
     flags, bank_data = catalog[bank_key]
     bank = bytearray(bank_data)
     voice_at = 32
-    for cue in RECORDED_CUES:
+    for cue in cues:
         for _ in cue.wems:
             params = bank.index(0, voice_at) + 5
+            if cue.wems == (SAW_WEM,):
+                bank[params + 1] |= 4
             if cue.pitch_range:
                 bank[params + 1] |= 4
                 struct.pack_into("<3h", bank, params + 12, 0, -cue.pitch_range, cue.pitch_range)
             voice_at = params + 76
     catalog[bank_key] = flags, bytes(bank)
     output.write_bytes(repack(raw, catalog))
-    folder = RESOURCE.replace("\\", "/").rsplit("/", 1)[0]
     print("slot\tframe\trequest\twem\tsamples\tdefault_db\tfinal_db\tpeak_dbfs\trms80_dbfs")
-    for index, cue in enumerate(RECORDED_CUES):
+    for index, cue in enumerate(cues):
         gain = gains[index]
         for offset, wem in enumerate(cue.wems):
             signal = samples(catalog[f"{folder}/wav/w{wem}", WAVE_TYPE][1])

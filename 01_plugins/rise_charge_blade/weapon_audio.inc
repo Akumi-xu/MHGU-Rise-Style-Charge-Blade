@@ -13,6 +13,10 @@ static struct BladeSoundBank rise_blade_sound = {
     .archive_path = "arc/forge/rise_cb_audio",
     .request_path = "sound/se/forge/rise_cb/snd_cb",
 };
+static struct BladeSoundBank guard_sound = {
+    .archive_path = "arc/forge/rise_cb_guard_audio",
+    .request_path = "sound/se/forge/rise_cb_guard/snd_guard",
+};
 static struct BladeSoundBank scroll_sound = {
     .archive_path = "arc/forge/rise_cb_scroll_audio",
     .request_path = "sound/se/forge/rise_cb_scroll/snd_scroll",
@@ -281,6 +285,11 @@ enum { LOCAL_SLIDE_DRY = 8, LOCAL_SLIDE_WET = 9, LOCAL_SLIDE_WET_VARIANTS = 3,
     LOCAL_SLIDE_STOP = 12, LOCAL_SLIDE_BANK_COUNT = 16, NATIVE_FOOTSTEP_MATERIAL = 0x1060 };
 enum { CPP_CHARGE_SOUND = 63, SOURCE_SHORT_CHARGE = 15 };
 static Word scroll_voice_owner, charge_sound_owner, boosted_sword_voice_owner;
+static struct {
+    Word actor, bank, manager;
+    unsigned channel;
+    float position[4];
+} saw_loop_voice;
 static const float boosted_sword_gain = 1.7f;
 struct SurfaceSlideVoice {
     Word actor, bank, manager;
@@ -294,6 +303,10 @@ static void mix_blade_feedback(Word voice)
 {
     Word owner = FIELD(Word, voice, 0x14), request = FIELD(Word, voice, 0x10);
     Word bank = FIELD(Word, voice, 0x0c);
+    if (owner == (Word)(uintptr_t)&saw_loop_voice && bank == saw_loop_voice.bank &&
+            request == CB_LIVE_SAW_LOOP)
+        for (unsigned i = 0; i < 3; ++i)
+            FIELD(float, voice, 0x40 + i * 4) = saw_loop_voice.position[i];
 #if RISE_CB_SOURCE_PHIAL_AUDIO
     if (request == PHIAL_PIN_MARK_SOUND && impact_phial_sound.request &&
             bank == impact_phial_sound.request) {
@@ -475,28 +488,39 @@ static bool play_source_impact_phial(Word actor, Word shell, const float at[3])
 }
 
 #ifndef RISE_LS_ITEMS
-static bool play_source_attached_phial(Word actor, Word shell, bool burst)
-{
 #if RISE_CB_SOURCE_PHIAL_AUDIO
+static bool play_phial_voice(Word actor, Word point, bool burst)
+{
     enum { IMPACT_BURST_FIRST = 4, ATTACHED_PHIAL_SOUND_COUNT = 6 };
     static uint8_t previous[2], owners[32];
     static unsigned next_owner;
-    if (!original_positioned_request) return false;
     Word manager = FIELD(Word, base, 0x1896f5c);
     Word bank = weapon_sound_request(&attached_phial_sound);
     if (!manager || !bank || FIELD(Word, bank, 0x68) < ATTACHED_PHIAL_SOUND_COUNT) return false;
     unsigned first = burst ? IMPACT_BURST_FIRST : 0;
     unsigned request = choose_blade_request(first, burst ? 2 : 4, &previous[burst]);
     unsigned channel = FIELD(uint8_t, actor, 0x111a) ? 13 : 12;
-    const float at[4] = {FIELD(float, shell, 0x40), FIELD(float, shell, 0x44), FIELD(float, shell, 0x48), 0.f};
+    const float at[4] = {FIELD(float, point, 0x40), FIELD(float, point, 0x44) + (point == actor ? 80.f : 0.f),
+                         FIELD(float, point, 0x48), 0.f};
     Word owner = (Word)(uintptr_t)&owners[next_owner];
     next_owner = (next_owner + 1) % sizeof(owners);
     queue_blade_sound_owned(manager, channel, actor, bank, request, at, owner);
 #ifdef RISE_CB_TRACE_FEEDBACK
-    forge_log(1, "[rise-cb] Sunbreak attached phial %s shell %08x request %u at %.1f %.1f %.1f",
-        burst ? "burst" : "buildup", shell, request, (double)at[0], (double)at[1], (double)at[2]);
+    if (point == actor)
+        forge_log(1, "[rise-cb] Sunbreak pressure 398720999 slot %u frame %.2f request %u",
+            current_blade_slot(actor), (double)FIELD(float, actor, MAIN_FRAME), request);
+    else
+        forge_log(1, "[rise-cb] Sunbreak attached phial %s shell %08x request %u at %.1f %.1f %.1f",
+            burst ? "burst" : "buildup", point, request, (double)at[0], (double)at[1], (double)at[2]);
 #endif
     return true;
+}
+#endif
+
+static bool play_source_attached_phial(Word actor, Word shell, bool burst)
+{
+#if RISE_CB_SOURCE_PHIAL_AUDIO
+    return original_positioned_request && play_phial_voice(actor, shell, burst);
 #else
     (void)actor;
     (void)shell;
@@ -675,9 +699,19 @@ static void update_shield_sound(Word actor, unsigned slot, float frame, Word ban
     static unsigned channel;
     static float position[4];
     Word manager = FIELD(Word, base, 0x1896f5c);
-    bool active = actor && manager && bank && count > SHIELD_LOOP_STOP &&
-        slot < sizeof(shield_loop_ranges) / sizeof(*shield_loop_ranges) &&
+    bool authored = slot < sizeof(shield_loop_ranges) / sizeof(*shield_loop_ranges) &&
         frame >= shield_loop_ranges[slot].begin && frame < shield_loop_ranges[slot].end;
+    /* Sub MOT has no loop keys for ED I / ED II. Their teeth use the
+     * runtime MOT 701 rotor. Join entering bridges without a second voice
+     * and release it as the rotor starts coasting, including hitstop. */
+    bool powered = actor && saw_buff_active(actor);
+    /* MOT 129 stops 1218285078 at F104 in all seven training samples.
+     * MOT 333 also leads to an upswing, which has no discharge voice. */
+    bool bridge = slot == 39 && axe_transition && axe_transition->target == AXE_ELEMENT_TWO;
+    bool discharge = powered && saw_rotor_clip == SAW_LOOP &&
+        (slot == 114 || (slot == 101 && frame < 104.f) || bridge || slot == 97 ||
+         slot == 98 || slot == 102 || slot == 74 || slot == 230);
+    bool active = actor && manager && bank && count > SHIELD_LOOP_STOP && (authored || discharge);
     if (owner && (!active || owner != actor || manager != sound_manager || bank != playing_bank)) {
         if (manager && manager == sound_manager) {
             queue_blade_sound(manager, channel, owner, playing_bank, SHIELD_LOOP_STOP, position);
@@ -697,7 +731,7 @@ static void update_shield_sound(Word actor, unsigned slot, float frame, Word ban
         channel = FIELD(uint8_t, actor, 0x111a) ? 13 : 12;
         /* The equipment track also plays during SAED. Its authored
            chainsaw motions are the three load phases and CPP's saw follow-up. */
-        bool saw = slot == 40 || slot == 41 || slot == 42 || slot == SAW_PREP_SLOT;
+        bool saw = powered || slot == 40 || slot == 41 || slot == 42 || slot == SAW_PREP_SLOT;
         unsigned request = saw && count > SAW_ROTATION_PLAY ? SAW_ROTATION_PLAY : SHIELD_LOOP_PLAY;
         queue_blade_sound(manager, channel, owner, bank, request, position);
 #ifdef RISE_CB_TRACE_FEEDBACK
@@ -885,8 +919,9 @@ static void update_cpp_body_feedback(Word actor, Word gu_request, unsigned slot,
         motion = slot;
         lit = shield_lit = sounded = false;
     }
-    /* MOT162 issues 50:70 on contact. Its EPV has a ten-frame delay. */
-    if (frame < (success ? 10.f : 20.f) || frame >= (success ? 21.f : 28.f)) return;
+    /* Flash as soon as the successful guard binds. Keep the charge
+       sound on MOT162's original ten-frame cue. */
+    if ((!success && frame < 20.f) || frame >= (success ? 21.f : 28.f)) return;
     if (!lit) {
         Word fx = emit_body_feedback_fx(actor, success ? BODY_CPP : BODY_CPP_CAST, false);
         if (fx) {
@@ -894,7 +929,7 @@ static void update_cpp_body_feedback(Word actor, Word gu_request, unsigned slot,
             forge_log(1, "[rise-cb] CPP %s body FX %x at %.1f", success ? "charge" : "cast", fx, (double)frame);
         }
     }
-    if (!success) return;
+    if (!success || frame < 10.f) return;
     if (source_feedback && !source_cpp_charge_ready() && !shield_lit) {
         Word effect = play_weapon_fx(actor, CB_SHIELD_FX, 622);
         shield_lit = effect != 0;
@@ -1013,6 +1048,118 @@ static void play_morph_gp_sound(Word actor, Word bank, unsigned request, float f
 #endif
 }
 
+/* MOT 155/156 and the CPP bridge 334 trigger Wwise 992426544 on
+ * activation, not at a fixed frame. Its EPV loop is independent of
+ * the short equipment spin windows in update_shield_sound. */
+static void update_saw_voice(Word actor, Word bank)
+{
+    Word manager = FIELD(Word, base, 0x1896f5c);
+    Word owner = (Word)(uintptr_t)&saw_loop_voice;
+    bool active = actor && bank && manager && saw_buff_active(actor);
+    if (saw_loop_voice.actor && (!active || actor != saw_loop_voice.actor ||
+            bank != saw_loop_voice.bank || manager != saw_loop_voice.manager)) {
+        if (manager && manager == saw_loop_voice.manager)
+            queue_blade_sound_owned(manager, saw_loop_voice.channel, saw_loop_voice.actor,
+                saw_loop_voice.bank, CB_LIVE_SAW_STOP, saw_loop_voice.position, owner);
+        saw_loop_voice.actor = saw_loop_voice.bank = 0;
+#ifdef RISE_CB_TRACE_FEEDBACK
+        forge_log(1, "[rise-cb] spinning axe loop stop request %u", CB_LIVE_SAW_STOP);
+#endif
+    }
+    if (!active) return;
+    for (unsigned i = 0; i < 3; ++i) saw_loop_voice.position[i] = FIELD(float, actor, 0x40 + 4*i);
+    saw_loop_voice.position[1] += 80.f;
+    if (saw_loop_voice.actor) return;
+    saw_loop_voice.actor = actor;
+    saw_loop_voice.bank = bank;
+    saw_loop_voice.manager = manager;
+    saw_loop_voice.channel = FIELD(uint8_t, actor, 0x111a) ? 13 : 12;
+    queue_blade_sound_owned(manager, saw_loop_voice.channel, actor, bank, CB_LIVE_SAW_LOOP,
+        saw_loop_voice.position, owner);
+#ifdef RISE_CB_TRACE_FEEDBACK
+    forge_log(1, "[rise-cb] spinning axe loop 4001709644 slot %u request %u",
+        current_blade_slot(actor), CB_LIVE_SAW_LOOP);
+#endif
+}
+
+#if RISE_CB_SOURCE_PHIAL_AUDIO
+/* Runtime requests recorded in the training room. Motion keys do not
+ * contain these state checks. The per-entry mask handles hitstop, seeks
+ * into an attack, and two distinct windup clicks only three ticks apart. */
+static void update_charge_events(Word actor, unsigned slot, float frame, Word bank, bool extended)
+{
+    static Word owner;
+    static unsigned previous, played;
+    static float last;
+    if (!actor || !bank) {
+        owner = 0;
+        return;
+    }
+    if (owner != actor || previous != slot || frame + .01f < last) {
+        owner = actor;
+        previous = slot;
+        played = 0;
+    }
+    last = frame;
+    Word manager = FIELD(Word, base, 0x1896f5c);
+    if (!manager) return;
+    bool red = FIELD(Word, actor, SHIELD_CHARGE) == RED_SHIELD && FIELD(float, actor, SHIELD_TIME) > 0.f;
+    bool loaded = FIELD(uint8_t, actor, LOADED_PHIALS) != 0;
+    enum { CLICK = 1, SECOND_CLICK = 2, NO_CUE = 255 };
+    unsigned clicks = 0, cue = NO_CUE;
+    if (load_bound(actor)) {
+        if (load_phase == LOAD_NORMAL && load_committed) {
+            /* MOT 110 F40, never the dry reload or its shared tail. */
+            clicks = CLICK;
+            cue = CB_LIVE_BOTTLE;
+        } else if (load_phase == PRESSURE_START) {
+            if (frame >= 23.f) cue = CB_LIVE_EXHAUST;
+            if (red && frame >= 24.f) clicks = CLICK;
+            if (red && frame >= 85.f) cue = CB_LIVE_SWORD_CHARGED;
+        }
+    } else if (sword_active(actor)) {
+        /* The release may come from MOT 116, MOT 117, or CPP 337.
+         * Both release triggers resolve to one 398720999 container.
+         * A late cancel to 305 must leave the completed F85 sound intact. */
+        if (sword_move == SWORD_PRESSURE && pressure_burst_pending) clicks = CLICK;
+        if (extended && sword_move == SWORD_ELEMENT_ROUND && red && frame >= 43.f)
+            cue = CB_LIVE_SHIELD_READY;
+    } else if (release_active(actor) && loaded) {
+        if (release_stage == RELEASE_WINDUP || release_stage == RELEASE_SCROLL_WINDUP) {
+            if (frame >= 10.f) clicks = CLICK;
+            if (frame >= 13.f && release_stage == RELEASE_WINDUP && !(release_cancel & RELEASE_CANCEL_SHIELD))
+                clicks |= SECOND_CLICK;
+        } else if (release_stage == RELEASE_SHIELD_CUE) {
+            if (extended && frame >= 5.f) cue = CB_LIVE_SHIELD_BEGIN;
+            if (frame >= 25.f) clicks = CLICK;
+        }
+    } else if (axe_active(actor) && axe_loaded && !axe_transition) {
+        /* ED I from idle reaches F18. Entries from 306/327 start later.
+         * ED II always charges on entry, including F1, F36, F42 and F47. */
+        if ((axe_move == AXE_ELEMENT_ONE && frame >= 18.f) || axe_move == AXE_ELEMENT_TWO)
+            clicks = CLICK;
+    } else if (extended && ready_bound(actor)) {
+        if (ready_phase == READY_AXE_START || ready_phase == READY_SWORD_HOLD)
+            cue = CB_LIVE_STANCE_CAST;
+        if ((ready_phase == READY_AXE_HOLD || ready_phase == READY_SWORD_HOLD) && frame >= 19.f)
+            cue = CB_LIVE_STANCE_FLASH;
+    }
+    /* Request indices 0..27 are unique except 0/1 reserved here for
+       the two phial clicks. Keep their bits separate from recorded cues. */
+    for (unsigned bit = CLICK; bit <= SECOND_CLICK; bit <<= 1)
+        if ((clicks & bit) && !(played & bit) && play_phial_voice(actor, actor, false))
+            played |= bit;
+    if (cue == NO_CUE || (played & (4u << cue))) return;
+    unsigned channel = FIELD(uint8_t, actor, 0x111a) ? 13 : 12;
+    play_positioned_blade_sound(manager, channel, actor, bank, cue);
+    played |= 4u << cue;
+#ifdef RISE_CB_TRACE_FEEDBACK
+    forge_log(1, "[rise-cb] training event slot %u frame %.2f request %u red %u",
+        slot, (double)frame, cue, (unsigned)red);
+#endif
+}
+#endif
+
 static void update_weapon_audio(Word actor)
 {
     static Word owner;
@@ -1025,11 +1172,31 @@ static void update_weapon_audio(Word actor)
         update_sword_ready_sound(0, 0.f, 0);
         update_kamura_charge_sound(0, 0.f, 0, false);
         update_shield_sound(0, 0, 0.f, 0, 0);
+        update_saw_voice(0, 0);
+#if RISE_CB_SOURCE_PHIAL_AUDIO
+        update_charge_events(0, 0, 0.f, 0, false);
+#endif
         stop_weapon_charge_fx();
         update_scroll_feedback(0, 0, 0, 0, 0);
         update_cpp_body_feedback(0, 0, 0, 0.f, false);
         owner = 0;
         return;
+    }
+    /* Fire on the accepted skill event, never on the block animation.
+       The cue remains independent of the weapon's GP and CPP requests. */
+    if (cb_skill_level(CB_OFFENSIVE_GUARD) || cb_guard.sound_pending) {
+        Word bank = weapon_sound_request(&guard_sound);
+        if (cb_guard.actor == actor && cb_guard.sound_pending && bank && FIELD(Word, bank, 0x68) == 1) {
+            Word manager = FIELD(Word, base, 0x1896f5c);
+            if (manager) {
+                cb_guard.sound_pending = false;
+                unsigned channel = FIELD(uint8_t, actor, 0x111a) ? 13 : 12;
+                play_positioned_blade_sound(manager, channel, actor, bank, 0);
+#ifdef RISE_CB_TRACE_FEEDBACK
+                forge_log(1, "[rise-cb] Offensive Guard sound lv %u", cb_guard.level);
+#endif
+            }
+        }
     }
     Word gu_request = weapon_sound_request(&gu_blade_sound);
     Word rise_request = weapon_sound_request(&rise_blade_sound);
@@ -1046,7 +1213,8 @@ static void update_weapon_audio(Word actor)
     bool full_bank = rise_count > SHIELD_LOOP_STOP;
     bool source_feedback = rise_count > KAMURA_CHARGE_REQUEST;
     Word recorded_bank = CB_HAS_RECORDED_SOUND && source_feedback ? weapon_sound_request(&recorded_sound) : 0;
-    if (recorded_bank && FIELD(Word, recorded_bank, 0x68) != CB_RECORDED_REQUESTS)
+    bool extended = recorded_bank && FIELD(Word, recorded_bank, 0x68) == CB_LIVE_COUNT;
+    if (recorded_bank && !extended && FIELD(Word, recorded_bank, 0x68) != CB_RECORDED_REQUESTS)
         recorded_bank = 0;
     Word scroll_bank = source_feedback ? weapon_sound_request(&scroll_sound) : 0;
     if (scroll_bank && FIELD(Word, scroll_bank, 0x68) < LOCAL_SOURCE_CHARGE) scroll_bank = 0;
@@ -1071,6 +1239,10 @@ static void update_weapon_audio(Word actor)
     if (morph_gp) play_morph_gp_sound(actor, gp_bank, boosted_gp ? GP_MORPH_REQUEST : GU_GP_SOUND, frame);
     update_cpp_body_feedback(actor, gu_request, current, frame, source_feedback);
     update_shield_sound(actor, current, frame, rise_request, rise_count);
+    update_saw_voice(actor, extended ? recorded_bank : 0);
+#if RISE_CB_SOURCE_PHIAL_AUDIO
+    update_charge_events(actor, current, frame, recorded_bank, extended);
+#endif
     if (local_charge) {
         update_sword_ready_sound(0, 0.f, 0);
         update_kamura_charge_sound(actor, frame, scroll_bank, recorded_bank != 0);
@@ -1179,18 +1351,21 @@ static void update_weapon_audio(Word actor)
         Word manager = FIELD(Word, base, 0x1896f5c);
         if (!manager) continue;
         unsigned channel = FIELD(uint8_t, actor, 0x111a) ? 13 : 12;
-        if (kind == CB_RECORDED_SOUND) {
+        bool latch = recorded_bank && kind == CB_SOUND && cb_cues[cue].rise_request == CPP_OLD_CONTACT_REQUEST &&
+            (current == load_motions[LOAD_NORMAL].slot || current == load_motions[PRESSURE_START].slot ||
+             current == load_motions[LOAD_SAW_START].slot);
+        if (kind == CB_RECORDED_SOUND || latch) {
             static uint8_t previous[CB_RECORDED_REQUESTS];
             if (!recorded_bank) continue;
-            if (current == 87 && (!release_active(actor) || release_stage != RELEASE_WINDUP ||
-                    (release_cancel & RELEASE_CANCEL_SHIELD))) continue;
+            if (current == 87 && (!release_active(actor) ||
+                    (release_stage != RELEASE_WINDUP && release_stage != RELEASE_SCROLL_WINDUP))) continue;
             if (current == sword_motions[SWORD_SHIELD].slot && !red_shield) continue;
             if ((current == AXE_GUARD_SLOT || current == SWORD_GUARD_SLOT) &&
                     (actor != counter_actor || counter_phase != HOLD_GUARD)) continue;
             if (current == COUNTER_SUCCESS_SLOT &&
                     (actor != counter_actor || counter_phase != COUNTER_SUCCESS)) continue;
-            unsigned first = cb_cues[cue].rise_request;
-            unsigned request = choose_blade_request(first, cb_cues[cue].variants, &previous[first]);
+            unsigned first = latch ? CB_KAMURA_LATCH : cb_cues[cue].rise_request;
+            unsigned request = choose_blade_request(first, latch ? 2 : cb_cues[cue].variants, &previous[first]);
             play_blade_action_sound(manager, channel, actor, recorded_bank, request, boost_sword);
 #ifdef RISE_CB_TRACE_FEEDBACK
             forge_log(1, "[rise-cb] recorded sound slot %u frame %.3f request %u",
@@ -1198,6 +1373,8 @@ static void update_weapon_audio(Word actor)
 #endif
             continue;
         }
+        if (extended && kind == CB_SOUND && value == 64 &&
+                (current == READY_AXE_START_SLOT || current == READY_GUARD_SLOT)) continue;
         if (recorded_bank && kind == CB_SOUND &&
                 (current == sword_motions[SWORD_SHORT].slot ||
                  (current == sword_motions[SWORD_SHIELD].slot && cb_cues[cue].rise_request == SHIELD_PRESSURE_REQUEST) ||
@@ -1327,10 +1504,14 @@ static void update_weapon_audio(Word actor)
         }
         /* Drop numbered cue 44, GU gaxe_air, on the local weapon timeline. */
         if (!request || (recorded_bank && !source && value == 79)) continue;
-        play_blade_action_sound(manager, channel, actor, request, value, boost_sword);
+        /* Preserve the authored F12 charge gain (already on local bank 7).
+           Let the F57 blade transient read just before the phial at F59. */
+        bool emphasize=boost_sword || (source && red_shield && current==sword_motions[SWORD_PRESSURE].slot &&
+            sword_buff_active(actor) && value==30 && cb_cues[cue].frame==57.f);
+        play_blade_action_sound(manager, channel, actor, request, value, emphasize);
 #ifdef RISE_CB_TRACE_FEEDBACK
         forge_log(1, "[rise-cb] %s sound slot %u frame %.1f request %u%s", source ? "Sunbreak" : "GU",
-                  current, (double)frame, value, boost_sword ? " boosted 1.7x" : "");
+                  current, (double)frame, value, emphasize ? " boosted 1.7x" : "");
 #endif
     }
 }

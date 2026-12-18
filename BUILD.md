@@ -1,3 +1,9 @@
+# v1.5.0-Recomp
+
+使用 ARM GNU Embedded 和 Python，在工程根目录运行 python 01_plugins/rise_charge_blade/build.py --full，保留同级 rise_shared_wire。需要本地游戏数据、生成表和音效输入。仅克隆仓库无法重建安装包。下方为历史构建说明。
+
+Use ARM GNU Embedded and Python. Run python 01_plugins/rise_charge_blade/build.py --full from the project root with rise_shared_wire alongside the weapon project. Local game data, generated tables and sound inputs are required. A checkout alone cannot rebuild the ZIP. Older build notes follow.
+
 # 本地构建 · Local build
 
 ## 输入 · Inputs

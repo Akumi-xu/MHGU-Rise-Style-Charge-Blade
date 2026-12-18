@@ -49,6 +49,9 @@ static struct {
     enum DrawnGait gait, entry_gait;
     const struct RootTurnTrack *turn;
     uint16_t origin;
+#ifdef RISE_LS_ITEMS
+    int16_t entry_yaw;
+#endif
     unsigned slot;
     float step_delta[3];
     bool carry_step;
@@ -112,6 +115,16 @@ static uint16_t ls_drawn_start_heading(Word actor,enum DrawnGait gait)
     uint16_t aim=input_heading(actor);
     return aim+(gait==DRAWN_STEP_LEFT?-16384:gait==DRAWN_STEP_RIGHT?16384:0);
 }
+
+static void ls_apply_drawn_turn(Word actor,float frame)
+{
+    /* The left and right run starts assume a quarter turn. Fade the
+       residual for a rearward input instead of snapping to their basis. */
+    float progress=frame<16.f?frame/16.f:1.f;
+    float remaining=1.f-progress*progress*(3.f-2.f*progress);
+    uint16_t origin=drawn_walk.origin+(int)(drawn_walk.entry_yaw*remaining);
+    apply_root_turn(actor,drawn_walk.turn,origin,frame);
+}
 #endif
 
 static bool capture_drawn_step(Word actor, enum DrawnGait next_gait, float start);
@@ -120,6 +133,9 @@ static bool bind_drawn_walk(Word actor, enum DrawnGait gait, float start, unsign
 {
     unsigned source = drawn_walk_motions[drawn_walk.sword][gait].slot;
     if (!contains_motion_set(actor, &source, 1)) return false;
+#ifdef RISE_LS_ITEMS
+    uint16_t previous=FIELD(uint16_t,actor,HEADING);
+#endif
     bool carry = has_drawn_walk(actor) && capture_drawn_step(actor, gait, start);
     unsigned slot = private_motion_slot(actor, source);
     if (!play_blade_motion_blended(actor, slot, start, 1.f, blend)) return false;
@@ -130,7 +146,13 @@ static bool bind_drawn_walk(Word actor, enum DrawnGait gait, float start, unsign
     drawn_walk.origin = origin;
     drawn_walk.slot = slot;
     set_drawn_walk_rate(actor);
+#ifdef RISE_LS_ITEMS
+    drawn_walk.entry_yaw=(gait==DRAWN_STEP_LEFT||gait==DRAWN_STEP_RIGHT)?
+        (int16_t)(previous-origin):0;
+    ls_apply_drawn_turn(actor,start);
+#else
     apply_root_turn(actor, drawn_walk.turn, origin, start);
+#endif
     return true;
 }
 
@@ -167,6 +189,7 @@ static Word update_drawn_walk(Word actor, Word b, Word c, Word d)
             return result;
         drawn_walk.sword = sword;
 #ifdef RISE_LS_ITEMS
+        if(gait==DRAWN_STEP_LEFT||gait==DRAWN_STEP_RIGHT)face_heading(actor,heading);
         bind_drawn_walk(actor,gait,0,gait==DRAWN_STEP_FORWARD?16:10,ls_drawn_start_heading(actor,gait));
 #else
         bind_drawn_walk(actor, gait, 0, forced_entry && gait == DRAWN_STEP_FORWARD ? 20 : 10, heading);
@@ -191,7 +214,11 @@ static Word update_drawn_walk(Word actor, Word b, Word c, Word d)
         || gait==DRAWN_STEP_LEFT || gait==DRAWN_STEP_RIGHT || gait==DRAWN_EVADE_BACK
 #endif
         )) {
+#ifdef RISE_LS_ITEMS
+        ls_apply_drawn_turn(actor,frame);
+#else
         apply_root_turn(actor, drawn_walk.turn, drawn_walk.origin, frame);
+#endif
         heading = FIELD(uint16_t, actor, HEADING);
     }
     bool axe_pivot = !drawn_walk.sword && gait >= DRAWN_STEP_LEFT && gait <= DRAWN_TURN_RIGHT;

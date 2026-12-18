@@ -503,7 +503,7 @@ def source_steam_texture(decoder, cones):
 
 def build_weapon_mark_atlases(destination, local_source_feedback=False):
     host_cc = ROOT / ".tools/android-ndk-r27c/toolchains/llvm/prebuilt/windows-x86_64/bin/clang.exe"
-    astc_source = ROOT / ".cache/gu-native/runtime/nvn/astc.c"
+    astc_source = ROOT / "05_reference/MHGURecomp/runtime/nvn/astc.c"
     resources = read_dump(RISE_PAK.parent, [PIN_EFX, *PIN_TEXTURES])
     destination.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=destination) as work:

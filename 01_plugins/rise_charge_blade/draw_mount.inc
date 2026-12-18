@@ -33,7 +33,7 @@ static struct {
     float handoff_rotation[4];
     unsigned last_parent, outgoing_parent;
     bool blending, wrist_handoff, last_wrist_valid, outgoing_wrist_valid;
-    bool fixed_handoff_rotation, handoff_rotation_valid;
+    bool fixed_handoff_rotation, handoff_rotation_valid, discharge_handoff;
 } draw_mount_pose[2];
 
 static struct {
@@ -377,14 +377,17 @@ static void apply_draw_mount(Word object, Word actor, unsigned part, const struc
         ((clip == &mount_clips[READY_SUCCESS_SLOT] && ready_bound(actor)) || morph_recoil_active(actor));
     bool changed_wrist = !changed_clip && (watch_shield_handoff || (back_air && !back_air_axe_draw)) &&
         draw_mount_pose[part].last_parent != hand && draw_mount_pose[part].last_wrist_valid;
-    if (changed_clip || changed_wrist || from_ready_morph) {
-        draw_mount_pose[part].blending = same_equipment || from_ready_morph;
+    bool from_release = (morph_recoil.discharge_parts & part_bit) && morph_recoil.playing &&
+        morph_recoil_active(actor) && clip == &mount_clips[morph_recoil_motions[morph_recoil.reaction-3].slot];
+    if (changed_clip || changed_wrist || from_ready_morph || from_release) {
+        draw_mount_pose[part].blending = same_equipment || from_ready_morph || from_release;
         bool continuing_handoff = from_scroll || from_air_mount || from_shield_charge || from_axe_morph ||
-            from_advance_morph || from_morph_guard || from_ready_guard || from_ready_morph;
+            from_advance_morph || from_morph_guard || from_ready_guard || from_ready_morph || from_release;
         draw_mount_pose[part].wrist_handoff = changed_wrist || continuing_handoff;
         draw_mount_pose[part].fixed_handoff_rotation = continuing_handoff ||
             (changed_wrist && (ready_guard || shield_bridge || morph_bridge));
         draw_mount_pose[part].handoff_rotation_valid = false;
+        draw_mount_pose[part].discharge_handoff = from_release;
         draw_mount_pose[part].handoff_frame = frame;
         draw_mount_pose[part].outgoing = draw_mount_pose[part].last;
         draw_mount_pose[part].outgoing_parent = draw_mount_pose[part].last_parent;
@@ -392,12 +395,14 @@ static void apply_draw_mount(Word object, Word actor, unsigned part, const struc
         if (draw_mount_pose[part].outgoing_wrist_valid)
             for (unsigned i = 0; i < 15; ++i)
                 draw_mount_pose[part].outgoing_wrist[i] = draw_mount_pose[part].last_wrist[i];
-        if (from_ready_morph) {
-            ready_morph_mount.pending &= ~part_bit;
+        if (from_ready_morph || from_release) {
+            const float *model = from_release ? morph_recoil.discharge_model[part] : ready_morph_mount.model[part];
+            if (from_release) morph_recoil.discharge_parts &= ~part_bit;
+            else ready_morph_mount.pending &= ~part_bit;
             draw_mount_pose[part].outgoing = (struct DrawMountPose){{0.f, 0.f, 0.f}, {0.f, 0.f, 0.f, 1.f}};
             draw_mount_pose[part].outgoing_wrist_valid = true;
             for (unsigned i = 0; i < 15; ++i)
-                draw_mount_pose[part].outgoing_wrist[i] = ready_morph_mount.model[part][i];
+                draw_mount_pose[part].outgoing_wrist[i] = model[i];
         }
         draw_mount_pose[part].actor = actor;
         draw_mount_pose[part].object = object;
@@ -417,6 +422,8 @@ static void apply_draw_mount(Word object, Word actor, unsigned part, const struc
         float duration = 10.f;
         if (wrist_handoff && !pressure_morph && !neutral_morph_handoff && !ready_axe_morph)
             duration = back_air || ready_sword_morph || ready_guard ? 8.f : 6.f;
+        if (draw_mount_pose[part].discharge_handoff && morph_recoil_active(actor))
+            duration = (float)morph_recoil.blend;
         float progress = elapsed >= 0.f && elapsed < duration ? elapsed / duration : 1.f;
         previous_weight = 1.f - progress * progress * (3.f - 2.f * progress);
     }

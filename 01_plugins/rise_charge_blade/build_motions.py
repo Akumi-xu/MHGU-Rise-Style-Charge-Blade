@@ -395,9 +395,13 @@ def motion_sources(source, common, wire, include_wall=True):
     return motions if include_wall else [entry for entry in motions if entry[2] not in WALL_ONLY_SLOTS]
 
 
-def make_bank(original, source, common, wire):
+def make_bank(original, source, common, wire, *, travel_slots=None):
     stock = gu_lmt.anims(original)
-    motions = motion_sources(source, common, wire, include_wall=False)
+    motions = motion_sources(source, common, wire, include_wall=travel_slots is not None)
+    if travel_slots is not None:
+        motions = [entry for entry in motions if entry[2] in travel_slots]
+        if {entry[2] for entry in motions} != travel_slots:
+            raise ValueError("Missing source for a requested travel slot")
     slots = {slot for _, _, slot in motions}
     if (len(stock) != 256 or len(slots) != len(motions) or
             any(stock[slot] for slot in slots if slot < len(stock)) or
@@ -417,10 +421,8 @@ def make_bank(original, source, common, wire):
             split_root_rotation(clip, root_turn_angles(source, motion))
         if motion_list is wire and slot == 425:
             split_root_rotation(clip, root_turn_angles(wire, motion, starts_reversed=True))
-        if motion_list is wire and slot == 427:
-            # The wall kick controller supplies the heading. Use the authored
-            # body pose relative to its root for both takeoff and landing.
-            split_root_rotation(clip, root_turn_angles(wire, motion, starts_reversed=True), keep_root_track=False)
+        # LS v1.7.10 keeps MOT42's authored turn at slot 427. The current
+        # Charge Blade bank omits the wall slots entirely.
         if slot in WIRE_LAND_TURN_SLOTS:
             split_root_rotation(clip, root_turn_angles(motion_list, motion, starts_reversed=None))
         if slot in FIELD_GAIT_ENDS:
@@ -494,6 +496,7 @@ def main(romfs):
         motion_list = MotionList(source.data(87161))
         common = MotionList(source.data(33641))
         shield_motions = MotionList(source.data(10225))
+        saw_special = MotionList(source.data(22236))
         sword_motions = MotionList(source.data(11946))
         shield_common = MotionList(source.data(69064))
         sword_common = MotionList(source.data(35230))
@@ -513,7 +516,7 @@ def main(romfs):
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_bytes(wrapped)
     build_weapon_motions(GU_ROMFS, romfs,
-                         shield_motions, sword_motions, shield_common, sword_common)
+                         shield_motions, sword_motions, shield_common, sword_common, saw_special)
     print("Rise motion -> GU slot (source frames)")
     for motion, slot in MOTIONS + EXTENDED_MOTIONS:
         print(motion, slot, int(motion_list.motions[motion]["frames"]))

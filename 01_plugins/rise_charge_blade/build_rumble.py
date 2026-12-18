@@ -46,13 +46,13 @@ def vibration_list(data):
     return names
 
 
-def write_rumble_data(output):
-    names = {ident: f"vibration/assets/{asset}.hapvib" for ident, (_, asset) in PATTERNS.items()}
+def write_rumble_data(output, patterns=PATTERNS):
+    names = {ident: f"vibration/assets/{asset}.hapvib" for ident, (_, asset) in patterns.items()}
     ext = ".1807190270"
     resources = read_dump(RISE_PAK.parent, (LIST, *(name + ext for name in names.values())))
     mapped = vibration_list(resources[LIST])
     lines = ["/* Switch Sunbreak HID waves in the SDK layout used by GU. */"]
-    for ident, (symbol, _) in PATTERNS.items():
+    for ident, (symbol, _) in patterns.items():
         name = names[ident]
         if mapped[ident] != name:
             raise ValueError(f"Switch PadVibration {ident} no longer points to {name}")

@@ -25,6 +25,7 @@ static const struct AirMotion air_motions[] = {
         56, 122, 108, 118, 150, 100, 24, 6},
 };
 
+static bool air_is_transform;
 static bool air_silkbind_steering, air_from_back_mount, air_from_dash_morph;
 static Word air_actor, ledge_actor;
 static const struct AirMotion *air_motion;
@@ -39,6 +40,43 @@ static bool air_follow_bound(Word actor)
 {
     return actor && actor == air_actor && is_action(actor, 16, air_action) &&
         FIELD(uint16_t, actor, MAIN_MOTION) == 0x500 + air_slot;
+}
+
+/* Never infer protection from a shared motion slot alone. Axe Hopper
+   joins the ground stroke at F53 or later, with its own hit end. */
+static enum CbDischargePhase discharge_phase(Word actor)
+{
+    if (!actor || (actor != release_actor && actor != air_actor) ||
+        !cb_skill_level(CB_DISCHARGE_GUARD)) return CB_DG_NONE;
+    if (release_active(actor)) {
+        switch (release_stage) {
+        case RELEASE_AXE_CUE: case RELEASE_SWORD_CUE: case RELEASE_ED2_CUE: case RELEASE_WINDUP:
+            return CB_DG_START;
+        case RELEASE_AED: case RELEASE_SAED: {
+            bool super = release_stage == RELEASE_SAED;
+            return cb_discharge_strike(FIELD(float, actor, MAIN_FRAME),
+                super ? CB_SAED_HIT_END : CB_AED_HIT_END,
+                release_hit_live || release_phial_pending || (super && !release_slam_done));
+        }
+        case RELEASE_AED_END: case RELEASE_SAED_END:
+            return CB_DG_END;
+        default: return CB_DG_NONE; /* Shield charge / scroll bridge. */
+        }
+    }
+    if ((air_index == AIR_AED || air_index == AIR_SAED) && air_follow_bound(actor)) {
+        if (air_phase == AIR_RECOVER) return CB_DG_END;
+        if (air_phase == AIR_LAND)
+            return cb_discharge_strike(FIELD(float, actor, MAIN_FRAME),
+                air_early ? air_motion->early_end : air_motion->hit_end,
+                air_hit_live || air_shell_pending || (air_index == AIR_SAED && !air_burst_done));
+    }
+    return CB_DG_NONE;
+}
+
+static bool discharge_guard_window(Word actor)
+{
+    enum CbDischargePhase phase = discharge_phase(actor);
+    return phase == CB_DG_START || phase == CB_DG_END;
 }
 
 static bool air_follow_in_flight(Word actor)
@@ -82,6 +120,10 @@ static bool stage_air(Word actor, enum AirPhase phase, unsigned slot, unsigned s
 {
     unsigned bound = private_motion_slot(actor, slot);
     if (!play_blade_motion_blended(actor, bound, (float)start, 1.f, blend)) return false;
+    /* T5 (136 -> 122/124) and T12 (121 -> 137/138/139).
+       Same-form jumps, sword loop 123 and discharges have no tag. */
+    if (air_is_transform && !(air_index == AIR_SWORD && phase == AIR_LOOP))
+        cb_transform(actor, phase != AIR_CHANGE);
     air_slot = bound;
     air_phase = phase;
     return true;
@@ -124,7 +166,9 @@ static bool start_air_follow_from(Word actor, unsigned action, bool from_axe, bo
         bool steer_from_silkbind = from_hopper || from_airdash;
         if (from_back_mount || dash_morph) snapshot_air_equipment(actor);
         if (!is_action(actor, 16, action)) request_action(actor, 16, action);
-        unsigned blend = from_hopper ? 10 : from_back_mount || dash_morph ? 8 : 0;
+        air_is_transform = (from_axe && i == AIR_SWORD) || (!from_axe && i == AIR_AXE);
+        unsigned blend = from_hopper ? 10 :
+            from_back_mount || dash_morph || (from_airdash && i == AIR_SAED) ? 8 : 0;
         if (!is_action(actor, 16, action) ||
             !stage_air(actor, change ? AIR_CHANGE : AIR_ATTACK, slots[0], 0, blend))
             return false;
@@ -387,10 +431,16 @@ static bool air_ground_follow(Word actor, float frame, unsigned start, unsigned 
     return true;
 }
 
-static void air_landing_hit(Word actor, float frame)
+/* Run once after motion advance, AFTER ticking already spawned shells.
+ * A pre-advance parent and post-advance child could be logged as F110
+ * and F111 while both appeared on the very same rendered frame. */
+static void commit_saed_slam(Word actor)
 {
-    air_hit(actor, frame);
-    if (air_index == AIR_SAED && !air_burst_done && frame >= 108.f) {
+    if (FIELD(float, actor, MAIN_FRAME) < 110.f) return;
+    if (release_stage == RELEASE_SAED && !release_slam_done && release_active(actor)) {
+        release_slam_done = true;
+        release_phials(actor, true);
+    } else if (air_index == AIR_SAED && air_phase == AIR_LAND && !air_burst_done && air_follow_bound(actor)) {
         air_burst_done = true;
         unsigned phials = FIELD(uint8_t, actor, LOADED_PHIALS);
         if (phials) {
@@ -423,7 +473,7 @@ static bool land_air_follow(Word actor, float frame)
     if (air_from_back_mount) snapshot_air_equipment(actor);
     stop_air_motion(actor);
     if (!stage_air(actor, AIR_LAND, air_motion->land, start, blend)) return false;
-    if (start) air_landing_hit(actor, (float)start);
+    if (start) air_hit(actor, (float)start);
     return true;
 }
 
@@ -449,10 +499,10 @@ static void update_air_follow(Word actor)
             return;
         }
     } else if (air_phase == AIR_LAND) {
-        air_landing_hit(actor, frame);
+        air_hit(actor, frame);
         if (!air_motion->recover && air_ground_follow(actor, frame, 20, air_index == AIR_SWORD ? 12 : 7,
             air_index == AIR_SWORD ? AIR_SWORD_LAND : AIR_AXE_LAND, NO_LEDGE_ORDER, length)) return;
-        if (frame < length) return;
+        if (air_index == AIR_SAED ? !blade_exit_due(actor, frame, length) : frame < length) return;
         if (air_index == AIR_AXE) {
             /* FSM 4229 -> 4371 joins MOT 119 after its F66–84 hit window. */
             finish_air(actor);

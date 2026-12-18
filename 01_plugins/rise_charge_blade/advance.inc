@@ -88,10 +88,11 @@ static void finish_advance(Word actor, unsigned group, unsigned action)
     advance_actor = 0;
     if (group == 16 && action == MORPH_TO_SWORD) {
         set_blade_form(actor, 1);
-        next_sword_at_blended(actor, SWORD_ROUND, 30.f, 8);
+        next_sword_at(actor, SWORD_ROUND, 30.f);
+        if (sword_active(actor) && sword_move == SWORD_ROUND) cb_transform(actor, true);
         if (is_action(actor, 16, ENERGY_BLADE_ACTION)) request_native_morph(actor, action);
     } else if (group == 16 && action == axe_motions[AXE_ELEMENT_TWO].action) {
-        next_axe_at_blended(actor, AXE_ELEMENT_TWO, 42.f, 4);
+        next_axe_at_blended(actor, AXE_ELEMENT_TWO, 42.f, 2);
     } else if (group == 16 && action == GROUND_RELEASE_ACTION && begin_wound_release(actor)) {
         release_advance_locked = true;
         if (advance_cancel_to_aed) release_cancel |= RELEASE_CANCEL_TO_AED;
@@ -132,7 +133,7 @@ static bool update_advance(Word actor)
             if (!weapon_commands_suppressed(actor) && rear_release_pressed(actor, advance_discharge_heading))
                 advance_cancel_to_aed = true;
         }
-        if (frame >= advance_follow->length)
+        if (blade_exit_due(actor, frame, advance_follow->length))
             finish_advance(actor, advance_follow->group, advance_follow->action);
         return true;
     }
@@ -145,7 +146,7 @@ static bool update_advance(Word actor)
      * from sword F86 to axe F88. The axe start continues at F86. */
     if (!advance_recovery && in_input_window(frame, ADVANCE_PULL_END, 0, 0)) {
         bool sword_start = advance_start_slot == ADVANCE_SWORD_SLOT;
-        if (!sword_start || play_blade_motion_blended(actor, ADVANCE_AXE_SLOT, 88.f, 1.f, 4)) {
+        if (!sword_start || play_blade_motion_blended(actor, ADVANCE_AXE_SLOT, 88.f, 1.f, 6)) {
             advance_recovery = true;
             if (sword_start) frame = 88.f;
             set_main_motion_rate(actor, 1.f);
@@ -208,12 +209,16 @@ static bool update_advance(Word actor)
             set_main_motion_rate(actor, advance_recovery ? 1.f : 1.3f);
             continue;
         }
-        if (window->motion && !play_blade_motion_blended(actor, window->motion, 0.f, 1.f, 4)) break;
+        /* 4299 enters 332 from X with a shorter blend than the weapon
+           button. MOT331 first presents F1 and exits at F31 into ED II. */
+        if (window->motion && !play_blade_motion_blended(actor, window->motion, 1.f, 1.f,
+                i == ADVANCE_X ? 6 : 10)) break;
         if (window->motion) {
             advance_follow = window;
             if (i == ADVANCE_DISCHARGE)
                 face_heading(actor, advance_discharge_heading);
             set_main_motion_rate(actor, 1.f);
+            if (window->motion == ADVANCE_MORPH_SLOT) cb_transform(actor, false);
         } else {
             set_main_motion_rate(actor, 1.f);
             advance_actor = 0;

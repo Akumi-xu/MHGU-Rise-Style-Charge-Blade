@@ -27,12 +27,16 @@ SLIDE_PLAY, SLIDE_STOP = 906145917, 805350083
 SLIDE_MEDIA = (259419895, 1004003827, 1019319837, 229734874)
 
 
-def source_cues(scratch):
-    definitions = {"init", "pl_attribute", *(bank for bank, _, _, _ in EVENTS)}
-    media = {"pl_attribute_com", *(bank for _, bank, _, _ in EVENTS)}
+def source_cues(scratch, *, include_slide=True, dump=DUMP):
+    definitions = {"init", *(bank for bank, _, _, _ in EVENTS)}
+    media = {bank for _, bank, _, _ in EVENTS}
+    if include_slide:
+        definitions.add("pl_attribute")
+        media.add("pl_attribute_com")
     paths = {name: f"sound/wwise/{name}.bnk.2.nsw" for name in sorted(definitions)}
     media_paths = {name: f"sound/wwise/{name}_media.bnk.2.nsw" for name in sorted(media)}
-    blobs = read_dump(DUMP, [*paths.values(), *media_paths.values(), SWITCH_TABLE])
+    extra_paths = [SWITCH_TABLE] if include_slide else []
+    blobs = read_dump(dump, [*paths.values(), *media_paths.values(), *extra_paths])
     graphs = {name: parse_bank(blobs[path], name, scratch, WWISER) for name, path in paths.items()}
     banks = {name: bank_media(blobs[path]) for name, path in media_paths.items()}
     for definition, media_bank, event, expected in EVENTS:
@@ -43,6 +47,8 @@ def source_cues(scratch):
             raise ValueError(f"Changed scroll Wwise event {event}: {actual}")
         for leaf, wem in zip(leaves, actual, strict=True):
             yield event, wem, banks[media_bank][wem], hierarchy(graph, graphs["init"], leaf)
+    if not include_slide:
+        return
     graph = graphs["pl_attribute"]
     start, = fields(graph[SLIDE_PLAY], "ulActionID")
     stop, = fields(graph[SLIDE_STOP], "ulActionID")

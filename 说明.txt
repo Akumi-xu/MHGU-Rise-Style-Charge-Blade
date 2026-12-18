@@ -1,23 +1,46 @@
-崛起风格盾斧 v0.13-Recomp
-Rise-Style Charge Blade v0.13-Recomp
+崛起风格盾斧 v1.5.0-Recomp
 
-适用版本 / Requirements
-MHGU 1.4.0，Windows Recomp 0.21.2，Forge 2.0.0。
-MHGU 1.4.0, Windows Recomp 0.21.2, Forge 2.0.0.
+1.5 更新
+补齐大击飞后的翔虫受身。ZL 和 B 任意顺序均可，支持 7 帧预输入和受身追击转向。
+在任一替换技书按 X，进入「盾斧设置 → 显示按键提示」。关闭后保留疾替之书和翔虫槽。两书共用设置。动态提示松开 ZL 后计时，战斗引导支持中英文。
+本轮功能在 Windows Recomp 0.22.2、Forge 2.0.0 单人副本验证。安卓和联机未测。
 
-安装与设置 / Installation and setup
-退出游戏。把本地构建的 romfs 放进 Recomp 的 mods/MHGU_Rise_Style_Charge_Blade/。更新时替换该目录的 romfs。装备盾斧后，在道具箱的「更改风格・狩技」选择「崛起风格」。按 A 设置替换技，L/R 切换红蓝书。
-Close the game and put the generated romfs inside mods/MHGU_Rise_Style_Charge_Blade/. Replace the romfs there when updating. Equip a Charge Blade and select Rise Style under Change Style / Hunter Arts at the item box. Press A to configure Switch Skills and L/R to switch scrolls.
+功能
+空中冲刺可派生空中超解。拔刀状态按 ZL+X 发动，红盾下松开 ZL，在空中按 X+A。起跳后可提前输入，第二斧挥完再转超解。单按 A 仍会消耗一瓶后撤，后撤腾空时可再按 X+A 用剩余瓶超解。派生不额外耗翔虫。
+超解榴弹瓶使用 GU 原生雷电与青电主电龙的分叉电光。保留上一版的高度，电光从各自的爆点升起后在原地回落。伤害、爆点与引爆间隔不变。
+攻击守势生效或刷新时，猎人身上会亮起红光并播放一次提示音。技能关闭、过早举盾或持续防御的后续命中不会重复播放。完全充能反击的蓝光和回瓶音效独立保留。
+在任意替换技书按 X → 盾斧设置 → 盾斧技能。每个角色的红蓝书共用，最多同时开启三项。满三项可以调整等级，换技能请先关闭一项。保留每个角色的技能等级与各书操作。
+高速变形、强化持续、攻击守势可选关闭或 Lv1～3。防御打磨术可选关闭、Lv1（防御成功免耗锋利度）、Lv2（免耗并回复 1 点，不超过上限）。
+解放防御强化沿用旧版「拆盾自动 GP」的开关，新角色默认关闭。大解、超解起手和收招自动向正面防御。挥斧下砸时有霸体，受到的普通攻击伤害减半，仍可能力尽。蓝青紫虫丝在防御时亮起双股光晕，下砸时收成一股细丝，不耗翔虫。轻、中反震后可以按 X+A 接反击解放。起手防住不扣瓶，砸地后的瓶爆照常继续。没挡到沿用原收招，起手转红盾和后方向加 X 降为大解保留。
+常驻翔虫使 Lv3 和合气 Lv2，不占名额。三只翔虫常驻，受身消耗的虫冷却时间缩短，着地时回虫加快。疾替合气成功自动回避，并回复一条翔虫槽的一半。
+兼容 Build_MOD3.2.0（MHGU-DE）的瓶弹处理。超解有瓶时先砸地爆发，再按实际瓶数逐瓶引爆。
+首次确认崛起风格直接打开红书。L/R 切换两书，A 选择和确认，B 返回。按 X 进入盾斧设置，选择「冲刺与武器键」。默认原生模式下，收刀按 R 不拔斧，方向加 R 冲刺，R+X+A 拔斧，持剑 R 防御。分离模式下 R 冲刺或收刀，ZR 拔斧或防御。两书共用操作，移动斩按书设置。盾斧与太刀各自在替换技菜单设置操作，无需改 Recomp。其他风格沿用原有配置。电锯一解、二解与对应过渡跟随锯片播放旋转声。
+高压属性斩按红盾、蓄满和释放状态播放音效，反击特化变形斩防御成功进入反震，二解按前招衔接。盾斧可选崛起风格。支持剑斧连段、滑步斩、装瓶、红剑、电锯、属性解放、铁虫丝技和疾替。红剑、红盾、充能、变形与电锯使用红色电光，瓶爆跟随实际落点。翔虫和铁虫丝技共用崛起太刀的蓝青紫素材，完全充能反击成功时盾面闪蓝光，疾翔、受身、悬挂、疾替和合气使用太刀普通版的资源。使用《曙光》的部分招式音效。超解时两道亮光随盾缘旋转。有瓶时砸地先爆发，榴弹瓶从下一次更新开始依次向前炸开，前几瓶的余光和分叉闪电留在各自的落点。强属性瓶按武器属性呈现火、水、雷、龙或冰的扇形爆点。红剑拔出时剑身亮起，电锯使用《曙光》独立旋转和减速动作。可在前滚起身前再次短按 B 接下一滚。
 
-肩键 / Shoulder controls
-分离版使用 Recomp 原生分离，推荐 Dash 为 R、WeaponR 为 ZR。合并 R 版带 rise_charge_blade_shared_r.flag，使用时关闭 Recomp 的游戏动作重绑。两版任选其一。
-The split build uses Recomp's split controls. Suggested bindings are R for Dash and ZR for WeaponR. The shared-R build includes rise_charge_blade_shared_r.flag. Disable Recomp's in-game action rebinding for that build. Enable one variant at a time.
+安装
+使用 MHGU 1.4.0 和支持 ARC 差分合并的 Recomp，已在 Windows Recomp 0.22.2 和 Forge 2.0.0 上试玩。关闭游戏，移走旧版盾斧 MOD，把 romfs 文件夹放到 mods/崛起风格盾斧/ 下。确保路径是 mods/崛起风格盾斧/romfs/nativeNX。全武器通用基础移动可选。包内已含共享翔虫资源 rise_shared_wire.arc，单装即可。与崛起太刀共装时保留两边的文件。
+装备盾斧后，在道具箱的「更改风格・狩技」选择「崛起风格」，按 A 设置红蓝书替换技。要停用时先换回原版风格，关闭游戏后移走本 MOD 文件夹。
 
-独立移动用药 / Standalone mobile medicine
-盾斧使用 GU 原版道具功能。走路、奔跑用药由独立 MOD 提供。
-Charge Blade uses GU's stock item system. Walking and running while using medicine are available in the standalone mod.
-https://github.com/Akumi-xu/MHGU-Rise-Mobile-Medicine
+Rise Style Charge Blade v1.5.0-Recomp
 
-卸载 / Uninstall
-先在道具箱换回原版风格，再退出游戏并禁用或移走本 MOD。
-Switch to a stock style at the item box, close the game, then disable or remove this mod.
+Changes in 1.5
+Wirefall now works after heavy knockdowns. Press ZL and B in either order. Inputs are buffered for seven frames, and you can steer follow-up attacks.
+Press X on either scroll and open Charge Blade Settings > Button Hints. Hiding hints keeps the scroll and Wirebug gauges visible. Timed hints count down after ZL is released. Combat guides support Chinese and English.
+Gameplay tested in single-player on Windows Recomp 0.22.2 with Forge 2.0.0. Android and multiplayer are untested.
+
+Features
+Air Dash leads into an aerial SAED. With a charged shield, start Air Dash with ZL+X, release ZL and press X+A in the air. You can buffer it during ascent for a discharge after the second swing. A alone still spends one phial to recoil. Press X+A during recoil to discharge the remaining phials. The follow-up costs no extra Wirebug.
+SAED impact phials use GU lightning and Boltreaver Astalos forks at the same height as v0.20.2. The afterglow recedes at each impact point. Damage, timing and hit positions are unchanged.
+Offensive Guard now plays a single cue and a red flash on activation or refresh. No cue plays when the skill is off, the guard is too early or the same guard absorbs another hit. Counter Peak Performance retains its blue flash and phial refill sound.
+Press X on either scroll, then choose Charge Blade Settings → CB Skills. Each hunter can enable up to three of five skills across both scrolls. Levels can be adjusted when full. Turn a skill off to make room. Existing choices are retained.
+Rapid Morph, Power Prolonger and Offensive Guard offer Off and Lv1–3. Defense Grinder offers Off, Lv1 (no sharpness loss on guard) and Lv2 (also restores one point, up to maximum).
+Discharge Guard replaces Auto Recovery GP and keeps the same setting. It starts off for new hunters. AED and SAED guard frontal attacks automatically during startup and recovery. The swing grants hyper armor and halves normal incoming damage. Lethal damage can still cart you. Two glowing blue, cyan and violet threads open during guard and narrow to a single strand during the swing without spending a Wirebug. Use X+A after light or medium recoil for a counter discharge. Guarding early preserves phials. Guarding after the slam leaves the remaining blasts intact. The normal finish, early shield charge and back + X downgrade remain available.
+Wirebug Whisperer Lv3 and Redirection Lv2 are always active and take no slots. Wirefall recharges faster, grounded recovery accelerates, and successful Redirection evades automatically and restores half a Wirebug gauge.
+Supports the Build_MOD3.2.0 (MHGU-DE) shell handler. A loaded SAED creates one ground slam followed by a burst for each phial spent.
+The first Rise Style confirmation opens the Red Scroll. Use L/R to switch scrolls, A to choose and B to return. Press X for Charge Blade settings. By default, R sprints while moving, R+X+A draws the axe, and R guards in Sword Mode. In split mode R sprints or sheathes and ZR draws the axe or guards. Both scrolls share this setting. Sliding Slash is set per scroll. Charge Blade and Long Sword use their own menus independently. Other styles retain their original controls. The spinning axe now plays its rotation sound during ED I, ED II and their transitions.
+Condensed Element Slash cues depend on shield charge, buildup and release. Guarding with Counter Morph Slash triggers recoil. The previous move determines the entry into ED II.
+Adds a selectable Rise style for Charge Blade, with sword and axe combos, Sliding Slash, phial charging, sword and spinning axe power-ups, discharges, Silkbind attacks and Switch Skill Swap. Red energy marks sword and shield power-ups, charging, morphs and the spinning axe. Phial blasts follow actual impacts. Wirebugs and Silkbind moves share the cyan, blue and violet assets of Rise Long Sword. A blue flash confirms successful Counter Peak Performance. Wiredash, Wirefall, hanging, Switch Skill Swap and Redirection use the Long Sword effects. Two lights follow the spinning shield rim during SAED. Loaded SAEDs open with a single large slam. Impact phials erupt in sequence starting on the next update, leaving fading light and forked lightning at each ground contact. Element phials fan out with distinct fire, water, thunder, dragon or ice effects. The charged sword lights up on release, and the powered axe uses the Sunbreak spin and spin-down animations. Selected moves use Sunbreak audio. Tap B again as you recover from a forward roll to chain another roll.
+
+Installation
+Use MHGU 1.4.0 with a Recomp build that merges partial ARC files. Tested on Windows Recomp 0.22.2 and Forge 2.0.0. Close the game, move the old Charge Blade mod outside mods, and place romfs under mods/RiseChargeBlade/ so that mods/RiseChargeBlade/romfs/nativeNX exists. The all-weapon Base Movement mod is optional. The included rise_shared_wire.arc works without Long Sword installed. Keep both mods intact if using them together.
+Equip a Charge Blade. Choose Rise Style from the style and Hunter Arts menu at the Item Box, then press A to configure both Switch Skill scrolls. To disable the mod, select a stock style first, close the game and move this mod folder outside mods.

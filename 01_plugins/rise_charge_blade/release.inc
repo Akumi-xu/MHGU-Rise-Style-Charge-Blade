@@ -6,7 +6,7 @@ enum ReleaseStage {
 };
 enum {
     GROUND_RELEASE_ACTION = 40, GROUND_AED_ACTION = 46, GROUND_SAED_ACTION = 59,
-    SHIELD_TIME = 0x332c, DISCHARGE_FLAGS = 0x3340, DISCHARGE_PHIALS = 0x3354,
+    DISCHARGE_FLAGS = 0x3340, DISCHARGE_PHIALS = 0x3354,
     LOADED_PHIALS = 0x2b82,
     RELEASE_CANCEL_SHIELD = 1, RELEASE_CANCEL_TO_AED = 2,
     RELEASE_SHIELD_CUE_SLOT = 79,
@@ -34,7 +34,7 @@ static unsigned release_cancel, release_art;
 static uint16_t release_facing, release_aim, release_evade_heading, release_hit_id;
 static struct BladeEntryTurn release_entry_turn;
 static bool release_evade, release_hit_live, release_phial_pending, release_counter_morph;
-static bool release_advance_locked, release_rumbled, release_loaded;
+static bool release_advance_locked, release_rumbled, release_loaded, release_slam_done;
 static unsigned release_hits_started;
 
 /* ChargeAxeShell003: grounded and flying move parameters, one to six bottles. */
@@ -91,11 +91,17 @@ static bool stage_release(Word actor, enum ReleaseStage stage)
     if (!is_action(actor, 16, motion->action)) finish_release(actor, 16, motion->action);
     else close_release_hit(actor);
     unsigned slot = motion->slot;
+    float start = stage <= RELEASE_ED2_CUE || stage == RELEASE_SCROLL_BRIDGE ? 1.f : 0.f;
     unsigned blend = stage == RELEASE_SWORD_CUE || stage == RELEASE_AXE_CUE ? 8 :
-        stage == RELEASE_ED2_CUE || stage == RELEASE_SHIELD_CUE ? 6 : 0;
+        stage == RELEASE_SHIELD_CUE ? 6 : 0;
     if (stage == RELEASE_AED && from_super) blend = BLADE_ENTRY_TURN_FRAMES;
     if (!is_action(actor, 16, motion->action) || !contains_motion_set(actor, &slot, 1) ||
-        !play_blade_motion_blended(actor, slot, 0.f, 1.f, blend)) return false;
+        !play_blade_motion_blended(actor, slot, start, 1.f, blend)) return false;
+    /* T11 belongs to the sword / block entry only. T4 is a new
+       transform on shield cancel, regardless of the phial count. */
+    if (stage == RELEASE_SWORD_CUE || stage == RELEASE_SHIELD_CUE ||
+        (stage == RELEASE_WINDUP && release_actor == actor && release_stage == RELEASE_SWORD_CUE))
+        cb_transform(actor, false);
     release_actor = actor;
     release_stage = stage;
     if (stage == RELEASE_AED || stage == RELEASE_SHIELD_CUE) {
@@ -108,6 +114,7 @@ static bool stage_release(Word actor, enum ReleaseStage stage)
         face_heading(actor, heading);
     }
     release_hits_started = 0;
+    release_slam_done = false;
     release_loaded = (stage == RELEASE_AED || stage == RELEASE_SAED) && FIELD(uint8_t, actor, LOADED_PHIALS);
     release_rumbled = false;
     release_evade = false;
@@ -115,10 +122,23 @@ static bool stage_release(Word actor, enum ReleaseStage stage)
     return true;
 }
 
+static int16_t release_turn_from(Word actor, uint16_t facing)
+{
+    return (int16_t)(action_input_heading_from(actor, facing) - facing);
+}
+
+static int16_t release_input_turn(Word actor)
+{
+    if (FIELD(uint16_t, actor, STICK_MAGNITUDE) < 50) return 0;
+    int turn = release_turn_from(actor, FIELD(uint16_t, actor, HEADING));
+    if (turn >= RELEASE_REAR_INPUT || turn <= -RELEASE_REAR_INPUT) return 0;
+    return limit_blade_turn(turn, RELEASE_TURN_LIMIT);
+}
+
 static void sample_release_aim(Word actor)
 {
     if (FIELD(uint16_t, actor, STICK_MAGNITUDE) < 50 || weapon_commands_suppressed(actor)) return;
-    int turn = (int16_t)(action_input_heading_from(actor, release_facing) - release_facing);
+    int turn = release_turn_from(actor, release_facing);
     if (turn >= RELEASE_REAR_INPUT || turn <= -RELEASE_REAR_INPUT) return;
     release_aim = release_facing + limit_blade_turn(turn, RELEASE_TURN_LIMIT);
 }
@@ -137,6 +157,23 @@ static bool start_ground_release(Word actor, enum ReleaseStage cue)
     return true;
 }
 
+static bool follow_ground_release(Word actor, enum ReleaseStage cue, int16_t turn)
+{
+    if (!start_ground_release(actor, cue)) {
+        request_action(actor, 16, GROUND_RELEASE_ACTION);
+        return false;
+    }
+    /* A short direction tap belongs to the accepted discharge. Current
+     * lever input and the normal windup/SAED steering windows still win. */
+    if (FIELD(uint16_t, actor, STICK_MAGNITUDE) < 50) release_aim = release_facing + turn;
+    return true;
+}
+
+static void follow_shield_release(Word actor, int16_t turn)
+{
+    follow_ground_release(actor, RELEASE_SWORD_CUE, turn);
+}
+
 static bool begin_wound_release(Word actor)
 {
     return start_ground_release(actor, RELEASE_WINDUP);
@@ -146,7 +183,7 @@ static bool rear_release_pressed(Word actor, uint16_t facing)
 {
     if (!(FIELD(uint16_t, actor, HUNTER_PRESSED) & BUTTON_X) ||
             FIELD(uint16_t, actor, STICK_MAGNITUDE) < 50) return false;
-    int delta = (int16_t)(action_input_heading_from(actor, facing) - facing);
+    int delta = release_turn_from(actor, facing);
     return delta >= RELEASE_REAR_INPUT || delta <= -RELEASE_REAR_INPUT;
 }
 
@@ -173,7 +210,7 @@ static void charge_ground_shield(Word actor)
     unsigned phials = FIELD(uint8_t, actor, LOADED_PHIALS);
     if (phials) {
         call(0x2ad4f4, actor, -phials, 0, 0);
-        FIELD(float, actor, SHIELD_TIME) += 1800.f * phials;
+        cb_extend_shield(actor, cb_power_time(1800 * phials));
         call(0x11df970, actor, RED_SHIELD, 0, 0);
     }
     set_blade_form(actor, 1);
@@ -199,13 +236,22 @@ static void emit_saed_phials(Word actor)
 {
     while (saed_phials.next < saed_phials.count) {
         const struct SaedPhial *step = &saed_phials.path[saed_phials.next];
-        if (saed_phials.elapsed < step->delay) return;
+        /* The table's zero-delay child is created on the next shell
+           update, never on the parent call. Other times are absolute. */
+        if (saed_phials.elapsed + .001f < (step->delay ? (float)step->delay : 1.f)) return;
         const float point[] = {
             saed_phials.origin[0] + saed_phials.sine * step->forward + saed_phials.cosine * step->side,
             saed_phials.origin[1],
             saed_phials.origin[2] + saed_phials.cosine * step->forward - saed_phials.sine * step->side,
         };
-        spawn_phial_at(actor, point, saed_phials.profile);
+        bool spawned = spawn_phial_at(actor, point, saed_phials.profile);
+#ifdef RISE_CB_TRACE_FEEDBACK
+        forge_log(1,"[rise-cb] SAED bottle %u/%u elapsed %.2f slot %u F%.2f spawned %u",
+            saed_phials.next+1,saed_phials.count,(double)saed_phials.elapsed,
+            current_blade_slot(actor),(double)FIELD(float,actor,MAIN_FRAME),spawned);
+#else
+        (void)spawned;
+#endif
         ++saed_phials.next;
     }
     saed_phials.owner = 0;
@@ -224,7 +270,7 @@ static void update_saed_phials(Word actor)
 
 static void start_saed_phials(Word actor, unsigned count, enum SaedPhialPath path)
 {
-    if (!original_airdash_shell || count > sizeof(impact_phials) / sizeof(*impact_phials)) {
+    if (!observes_phial_shells() || count > sizeof(impact_phials) / sizeof(*impact_phials)) {
         spawn_area_phial(actor, count);
         return;
     }
@@ -256,7 +302,10 @@ static void start_saed_phials(Word actor, unsigned count, enum SaedPhialPath pat
         };
         spawn_phial_at(actor, slam, path == SAED_COUNTER ? PHIAL_SAED_COUNTER_SLAM : PHIAL_SAED_SLAM);
     }
-    emit_saed_phials(actor);
+#ifdef RISE_CB_TRACE_FEEDBACK
+    forge_log(1, "[rise-cb] SAED commit %u slot %u F%.2f",count,current_blade_slot(actor),
+        (double)FIELD(float,actor,MAIN_FRAME));
+#endif
 }
 
 static void release_phials(Word actor, bool super)
@@ -270,8 +319,8 @@ static void release_phials(Word actor, bool super)
 
 static void update_release_hits(Word actor, bool super, float frame)
 {
-    static const struct WeaponHit aed_hit = {58, 71, 90, 21};
-    static const struct WeaponHit saed_hits[] = {{40, 47, 15, 23}, {108, 111, 90, 24}};
+    static const struct WeaponHit aed_hit = {58, CB_AED_HIT_END, 90, 21};
+    static const struct WeaponHit saed_hits[] = {{40, 47, 15, 23}, {108, CB_SAED_HIT_END, 90, 24}};
     const struct WeaponHit *hits = super ? saed_hits : &aed_hit;
     if (!release_rumbled && release_hit_live && (!super || release_hits_started == 2) &&
             FIELD(uint16_t, actor, HIT_ID) == release_hit_id && FIELD(Word, actor, WEAPON_HIT_TARGET)) {
@@ -294,7 +343,7 @@ static void update_release_hits(Word actor, bool super, float frame)
             scale_weapon_hit_element(actor, 2, 1);
         release_hit_live = true;
     }
-    if (!super || second_saed_hit) release_phials(actor, super);
+    if (!super) release_phials(actor, false);
 }
 
 static void update_release_recovery(Word actor, bool super, float frame)
@@ -319,7 +368,7 @@ static void update_release_recovery(Word actor, bool super, float frame)
             return;
         }
     }
-    if (frame >= release_motions[release_stage].length) finish_release(actor, 1, 0);
+    if (blade_exit_due(actor, frame, release_motions[release_stage].length)) finish_release(actor, 1, 0);
 }
 
 static bool update_ground_release(Word actor)
@@ -336,7 +385,7 @@ static bool update_ground_release(Word actor)
             sample_release_aim(actor);
             release_cancel |= read_release_cancel(actor);
         }
-        if (frame >= length && stage_release(actor, RELEASE_WINDUP)) set_blade_form(actor, 0);
+        if (blade_exit_due(actor, frame, length) && stage_release(actor, RELEASE_WINDUP)) set_blade_form(actor, 0);
     } else if (release_stage == RELEASE_WINDUP) {
         sample_release_aim(actor);
         if (release_advance_locked) face_heading(actor, release_facing);
@@ -345,7 +394,7 @@ static bool update_ground_release(Word actor)
             play_blade_rumble(actor, rumble_windup);
         }
         release_cancel |= read_release_cancel(actor);
-        if (frame >= length) {
+        if (blade_exit_due(actor, frame, length)) {
             if (release_cancel & RELEASE_CANCEL_SHIELD) {
                 stage_release(actor, RELEASE_SHIELD_CUE);
             } else {
@@ -357,7 +406,7 @@ static bool update_ground_release(Word actor)
     } else if (release_stage == RELEASE_AED || release_stage == RELEASE_SAED) {
         bool super = release_stage == RELEASE_SAED;
         /* Keep the whole authored F28 open on Recomp's fractional motion clock. */
-        bool shield_window = frame < 29.f;
+        bool shield_window = frame < CB_RELEASE_COMMIT;
         bool saed_turn = super && frame >= 11.f;
         unsigned cancel = read_release_cancel(actor);
 #ifdef RISE_CB_TRACE_FEEDBACK
@@ -368,7 +417,7 @@ static bool update_ground_release(Word actor)
             sample_release_aim(actor);
             /* SAED's F11–28 FSM node only sets the turn before the shield cue. */
             stage_release(actor, RELEASE_SHIELD_CUE);
-        } else if (super && frame <= 20 && (cancel & RELEASE_CANCEL_TO_AED)) {
+        } else if (super && frame < 21.f && (cancel & RELEASE_CANCEL_TO_AED)) {
             stage_release(actor, RELEASE_AED);
         } else {
             if (saed_turn) {
@@ -380,14 +429,14 @@ static bool update_ground_release(Word actor)
                 face_heading(actor, release_facing);
             }
             update_release_hits(actor, super, frame);
-            if (frame >= length && stage_release(actor, super ? RELEASE_SAED_END : RELEASE_AED_END))
+            if (blade_exit_due(actor, frame, length) && stage_release(actor, super ? RELEASE_SAED_END : RELEASE_AED_END))
                 set_blade_form(actor, 1);
         }
     } else if (release_stage == RELEASE_AED_END || release_stage == RELEASE_SAED_END) {
         update_release_recovery(actor, release_stage == RELEASE_SAED_END, frame);
     } else {
         if (release_stage == RELEASE_SHIELD_CUE) step_blade_entry_turn(actor, &release_entry_turn, frame);
-        if (frame >= length) {
+        if (blade_exit_due(actor, frame, length)) {
             if (release_stage == RELEASE_SCROLL_BRIDGE) stage_release(actor, RELEASE_SCROLL_WINDUP);
             else if (release_stage == RELEASE_SCROLL_WINDUP) stage_release(actor, RELEASE_SHIELD_CUE);
             else charge_ground_shield(actor);

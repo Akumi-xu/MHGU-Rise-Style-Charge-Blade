@@ -111,7 +111,11 @@ static void draw_scroll_hud_editor(void)
     struct ScrollHudOptions *hud = &radial_editor.draft.hud;
     bool book = (hud->visible & SCROLL_HUD_BOOK) != 0, skills = (hud->visible & SCROLL_HUD_SKILLS) != 0;
     bool changed = igCheckbox("显示疾替之书", &book);
+#ifdef RISE_LS_ITEMS
+    if (igCheckbox("显示按键提示", &skills)) changed = true;
+#else
     if (igCheckbox("显示替换技信息", &skills)) changed = true;
+#endif
     hud->visible = (book ? SCROLL_HUD_BOOK : 0) | (skills ? SCROLL_HUD_SKILLS : 0);
     if (skills) {
         if (igRadioButton_Bool("拔刀时常显", !hud->dynamic_skills)) {
