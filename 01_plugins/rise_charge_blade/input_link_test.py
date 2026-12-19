@@ -85,6 +85,9 @@ static unsigned weapon_button(void) { return weapon; }
 static unsigned roll_actor;
 """,
         section("counter", "enum {", '#include "rumble.inc"'),
+        "#define cb_segment_step(actor) 1.f",
+        section("counter", "static bool blade_exit_due", "static bool is_action"),
+        section("cb_skills", "enum { CB_RELEASE_COMMIT", "static enum CbDischargePhase"),
         section("counter", "static bool weapon_pressed", "static bool sheathe_requested"),
         section("counter", "enum { BLADE_ENTRY_TURN_FRAMES", "static void step_blade_entry_turn"),
         section("counter", "struct CommandChord {", "static struct CommandChord counter_success_chord"),
@@ -146,6 +149,27 @@ unsigned replay(void) {
     FIELD(Word,1,4)=1; FIELD(Word,1,0x2540)=1;
     for (unsigned split=0;split<=1;++split) {
         weapon=split?HUNTER_WEAPON_R:HUNTER_R;
+        reset(SWORD_RUSH);
+        sword(34,A,A,0); sword(39,0,A,0); sword(43,0,A,0);
+        CHECK(!out && !sword_buffer);
+        sword(44,0,A,0); CHECK(out==100+SWORD_CHARGE_START);
+        reset(SWORD_RUSH);
+        sword(30,0,A,0); sword(44,0,0,0); CHECK(!out);
+        sword(45,0,X|A,0); sword(46,0,A|weapon,0); CHECK(!out);
+        sword(47,0,A,16384); CHECK(!out);
+        sword(48,0,A,0); CHECK(out==100+SWORD_CHARGE_START);
+        reset(SWORD_RUSH); slides=false;
+        sword(44,0,A,16384); CHECK(out==100+SWORD_CHARGE_START);
+        reset(SWORD_RUSH); capture=true;
+        sword(44,0,A,0); CHECK(!out);
+        capture=false; sword(81,0,A,0); CHECK(!out);
+        reset(SWORD_RUSH);
+        sword(44,A,A,0); CHECK(!out);
+        sword(46,X,X|A,0); CHECK(out==100+SWORD_TO_SHIELD);
+        reset(SWORD_RUSH);
+        sword(44,B,B|A,0); CHECK(out==100000);
+        reset(SWORD_VERTICAL);
+        sword(36,0,A,0); CHECK(!out);
         for (unsigned reverse=0;reverse<=1;++reverse) {
             unsigned first=reverse?A:X, second=reverse?X:A;
             reset(SWORD_VERTICAL);

@@ -415,6 +415,13 @@ static void read_sword_commands(Word actor, const struct SwordMotion *motion, fl
             sword_buffer |= 1u << SWORD_A;
         }
     }
+    /* Both moving draw and X+A enter MOT 103. A held through the draw
+     * or the hit can predate F39. Accept that hold only when the follow-up
+     * opens, without synthesizing an edge for shield thrust or load. */
+    if (sword_move == SWORD_RUSH && !sword_buffer && !fresh && frame >= motion->follow_start &&
+        (held & (chord | weapon | BUTTON_B | BUTTON_Y)) == BUTTON_A &&
+        (!book_slide_enabled(actor) || FIELD(uint16_t, actor, STICK_MAGNITUDE) < 50))
+        sword_buffer |= 1u << SWORD_A;
     link_single(&sword_link, fresh, sword_buffer & ~before);
 }
 

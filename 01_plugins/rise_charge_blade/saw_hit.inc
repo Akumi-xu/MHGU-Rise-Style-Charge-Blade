@@ -112,7 +112,11 @@ static bool saw_teeth_visible(Word actor)
 
 static void update_saw_hit(Word actor, uint16_t parent, bool live, unsigned row, unsigned buttons, bool airdash)
 {
-    bool held = (FIELD(uint16_t, actor, HUNTER_HELD) & buttons) && !weapon_commands_suppressed(actor);
+    /* blade_input consumes the initiating ZL+X until X is released. Read
+     * only the hold here, never replay a press into Air Dash follow-ups. */
+    Word pad = airdash ? gameplay_pad() : 0;
+    bool held = pad ? (FIELD(Word, pad, PAD_HELD) & PAD_X) && !radial_owns_input(actor) :
+        (FIELD(uint16_t, actor, HUNTER_HELD) & buttons) && !weapon_commands_suppressed(actor);
     if (!saw_buff_active(actor) || !held || (saw_attack_actor == actor && saw_parent_hit != parent)) {
         close_saw_attack(actor);
         return;

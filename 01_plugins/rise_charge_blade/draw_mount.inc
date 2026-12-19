@@ -19,6 +19,15 @@ static const struct DrawMountClip *draw_mount_clip(Word actor)
     return mount_clips[slot].end ? &mount_clips[slot] : 0;
 }
 
+/* These weapon clips change the shield pivot on the WeaponHold key.
+ * The equipment offset and the wrist must switch on the same update. */
+static bool morph_pivot_switch(const struct DrawMountClip *clip)
+{
+    return clip == &mount_clips[MORPH_NORMAL_AXE_START] || clip == &mount_clips[MORPH_AXE_START_SLOT] ||
+        clip == &mount_clips[MORPH_PRESSURE] || clip == &mount_clips[MORPH_SWORD_MAIN_SLOT] ||
+        clip == &mount_clips[MORPH_SWORD_START];
+}
+
 static unsigned mount_frame_index(const struct DrawMountClip *clip, float frame)
 {
     return !(frame > 0.f) ? 0 : frame >= clip->end ? clip->end : (unsigned)frame;
@@ -356,8 +365,7 @@ static void apply_draw_mount(Word object, Word actor, unsigned part, const struc
         sword_active(actor) && sword_move == SWORD_ELEMENT_ROUND;
     /* These morph clips release the shield shortly before the cut. */
     bool from_axe_morph = part == 1 && same_equipment && changed_clip && morph_active(actor) &&
-        (((draw_mount_pose[part].clip == &mount_clips[MORPH_ED2_NORMAL] ||
-           draw_mount_pose[part].clip == &mount_clips[MORPH_SWORD_START]) && morph_slot == MORPH_NORMAL_SWORD) ||
+        ((draw_mount_pose[part].clip == &mount_clips[MORPH_ED2_NORMAL] && morph_slot == MORPH_NORMAL_SWORD) ||
          (draw_mount_pose[part].clip == &mount_clips[MORPH_ED2_COUNTER] && morph_slot == MORPH_SWORD_MAIN_SLOT));
     const struct DrawMountClip *outgoing_clip = draw_mount_pose[part].clip;
     bool from_advance_morph = same_equipment && changed_clip &&
@@ -375,7 +383,9 @@ static void apply_draw_mount(Word object, Word actor, unsigned part, const struc
         (draw_mount_pose[part].last_parent != hand ||
          (draw_mount_pose[part].wrist_handoff && draw_mount_pose[part].blending)) &&
         ((clip == &mount_clips[READY_SUCCESS_SLOT] && ready_bound(actor)) || morph_recoil_active(actor));
-    bool changed_wrist = !changed_clip && (watch_shield_handoff || (back_air && !back_air_axe_draw)) &&
+    /* Never add the outgoing wrist to the new equipment pivot. */
+    bool changed_wrist = !changed_clip && !(part == 1 && morph_pivot_switch(clip)) &&
+        (watch_shield_handoff || (back_air && !back_air_axe_draw)) &&
         draw_mount_pose[part].last_parent != hand && draw_mount_pose[part].last_wrist_valid;
     bool from_release = (morph_recoil.discharge_parts & part_bit) && morph_recoil.playing &&
         morph_recoil_active(actor) && clip == &mount_clips[morph_recoil_motions[morph_recoil.reaction-3].slot];

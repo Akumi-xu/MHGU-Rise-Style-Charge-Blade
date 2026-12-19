@@ -178,6 +178,14 @@ static Word morph_weapon_call(Call next, Word object, Word actor, Word c, Word d
             call(0x953b10, object, draw->weapon_slot, 0, 0)) {
         weapon_motion = 0x500 + draw->weapon_slot;
         weapon_frame = draw->weapon_slot == SWORD_STANDING_WEAPON_SLOT ? 0.f : frame;
+        if (shield && morph_pivot_switch(draw)) {
+            /* Rapid Morph can sample between the last key on one wrist and
+             * the first on the other. Never interpolate across those spaces. */
+            unsigned index = mount_frame_index(draw, frame);
+            const struct MountFrame *key = &mount_frames[draw->offset + index];
+            if (index < draw->end && key->parent[1] != key[1].parent[1])
+                weapon_frame = (float)index;
+        }
     }
     FIELD(uint16_t, actor, MAIN_MOTION) = weapon_motion;
     FIELD(float, actor, MAIN_FRAME) = weapon_frame;

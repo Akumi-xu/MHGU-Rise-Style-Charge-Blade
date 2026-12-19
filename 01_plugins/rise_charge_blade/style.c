@@ -404,7 +404,7 @@ static void install(void)
         }
     }
     installed = true;
-    forge_log(1, "[rise-cb] equipment style ready / 1.5.0");
+    forge_log(1, "[rise-cb] equipment style ready / 1.5.2");
 }
 
 EXPORT void forge_onInit(void)

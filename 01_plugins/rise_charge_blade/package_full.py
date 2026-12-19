@@ -6,6 +6,15 @@ from zipfile import ZipFile, ZIP_DEFLATED
 from package_v015 import NAME, OUT, ROOT, PLUGIN
 
 
+def full_notes(notes):
+    notes = notes.replace("使用 MHGU 1.4.0 和支持 ARC 差分合并的 Recomp，已在 Windows Recomp 0.22.2 和 Forge 2.0.0 上试玩。",
+                          "完整版已还原原版 ARC，无需运行时差分合并。与裁剪版二选一。使用 MHGU 1.4.0 和支持 Forge 的 Recomp。")
+    notes = notes.replace("Use MHGU 1.4.0 with a Recomp build that merges partial ARC files. Tested on Windows Recomp 0.22.2 and Forge 2.0.0.",
+                          "Full edition. No runtime ARC merging required. Install only one edition. Use MHGU 1.4.0 and Forge-enabled Recomp.")
+    version = Path(NAME).stem.rsplit("_", 1)[-1]
+    return notes.replace(version, version + "-Full")
+
+
 def full(run):
     stock = ROOT / "04_assets/MHGU_romfs/romfs"
     delta, merged = run / "delta", run / "merged"
@@ -36,11 +45,7 @@ def full(run):
         raise ValueError("Missing plugin or stock deltas")
     subprocess.run([sys.executable, "-B", ROOT / ".tools/arcBarber-1.3/arctool.py",
                     "merge", stock, delta, "--out", merged, "--jobs", "4"], check=True)
-    notes = notes.replace("使用 MHGU 1.4.0 和支持 ARC 差分合并的 Recomp，已在 Windows Recomp 0.22.2 和 Forge 2.0.0 上试玩。",
-                          "完整版已还原原版 ARC，无需运行时差分合并。与裁剪版二选一。使用 MHGU 1.4.0 和支持 Forge 的 Recomp。")
-    notes = notes.replace("Use MHGU 1.4.0 with a Recomp build that merges partial ARC files. Tested on Windows Recomp 0.22.2 and Forge 2.0.0.",
-                          "Full edition. No runtime ARC merging required. Install only one edition. Use MHGU 1.4.0 and Forge-enabled Recomp.")
-    notes = notes.replace("v1.5.0-Recomp\r\n","v1.5.0-Recomp-Full\r\n")
+    notes = full_notes(notes)
     with ZipFile(run / dest.name, "x", ZIP_DEFLATED, compresslevel=8) as z:
         z.writestr("说明.txt", notes.encode("utf-8-sig"))
         for name, data in assets.items():

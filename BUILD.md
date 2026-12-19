@@ -1,8 +1,16 @@
-# v1.5.0-Recomp
+# v1.5.2-Recomp
 
-使用 ARM GNU Embedded 和 Python，在工程根目录运行 python 01_plugins/rise_charge_blade/build.py --full，保留同级 rise_shared_wire。需要本地游戏数据、生成表和音效输入。仅克隆仓库无法重建安装包。下方为历史构建说明。
+本版只更新插件，沿用 v1.5.0 的 ARC 差分、音效和特效。使用 Python 3.13 和 Arm GNU 工具链，保留同级 `rise_shared_wire`。生成头文件和私有资源需要自己的 MHGU 1.4.0 RomFS、《曙光》转储、Steam 游戏目录和配套本地构建输入。仅克隆仓库无法生成安装包。
 
-Use ARM GNU Embedded and Python. Run python 01_plugins/rise_charge_blade/build.py --full from the project root with rise_shared_wire alongside the weapon project. Local game data, generated tables and sound inputs are required. A checkout alone cannot rebuild the ZIP. Older build notes follow.
+This update changes the plugin and reuses the ARC deltas, audio and effects from v1.5.0. Use Python 3.13 and Arm GNU with the sibling `rise_shared_wire` directory. Generating headers and private assets requires your own MHGU 1.4.0 RomFS, Sunbreak dumps, Steam installation and matching local build inputs. A checkout alone cannot produce the installer.
+
+```powershell
+python -B 01_plugins/rise_charge_blade/build.py --full --local-source-feedback --recorded-audio-steam "$env:RISE_STEAM" --output build/cb
+```
+
+将 `RISE_STEAM` 设为本地游戏目录。已有配套生成表时，可在 `01_plugins/rise_charge_blade` 中调用 `build.compile_plugin`，传入含生成头文件的目录路径对象。安装时把输出的 `rise_charge_blade.nro` 放到同版资源的 `romfs/nativeNX/plugins/`。地面输入模拟使用 `python -B 01_plugins/rise_charge_blade/input_link_test.py`，另需 Unicorn 和 pyelftools。下方旧版脚本的版本号和肩键选项仅适用于历史版本。
+
+Set `RISE_STEAM` to the local game directory. If the matching generated headers are available, call `build.compile_plugin` from `01_plugins/rise_charge_blade` with a Path to that directory. Place the resulting `rise_charge_blade.nro` in `romfs/nativeNX/plugins/` alongside the matching resources. For ground input simulation, run `python -B 01_plugins/rise_charge_blade/input_link_test.py` with Unicorn and pyelftools installed. Version numbers and shoulder options in the legacy scripts below apply to older releases.
 
 # 本地构建 · Local build
 
