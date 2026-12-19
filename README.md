@@ -1,6 +1,6 @@
 # 崛起风格盾斧 / Rise-Style Charge Blade v1.5.2-Recomp
 
-[下载裁剪版 / Download ARC Trimmed](https://github.com/Akumi-xu/MHGU-Rise-Style-Charge-Blade/releases/download/v1.5.2-Recomp/Rise-Style-Charge-Blade_v1.5.2-Recomp-ARC-Trimmed.zip) · [发布页 / Release](https://github.com/Akumi-xu/MHGU-Rise-Style-Charge-Blade/releases/tag/v1.5.2-Recomp)
+[下载完整版 / Download Full](https://github.com/Akumi-xu/MHGU-Rise-Style-Charge-Blade/releases/download/v1.5.2-Recomp/Rise-Style-Charge-Blade_v1.5.2-Recomp-Full.zip) · [下载裁剪版 / Download ARC Trimmed](https://github.com/Akumi-xu/MHGU-Rise-Style-Charge-Blade/releases/download/v1.5.2-Recomp/Rise-Style-Charge-Blade_v1.5.2-Recomp-ARC-Trimmed.zip) · [发布页 / Release](https://github.com/Akumi-xu/MHGU-Rise-Style-Charge-Blade/releases/tag/v1.5.2-Recomp)
 
 支持替换技、疾替、翔虫受身和五选三的盾斧技能。
 
@@ -16,7 +16,7 @@ Includes Switch Skills, Switch Skill Swap, Wirefall and a choice of three out of
 
 ### 安装、设置与卸载
 
-使用 MHGU 1.4.0 和支持 Forge、ARC 差分合并的 Recomp。关闭游戏，备份存档，把旧版盾斧和冲突的盾斧动作 MOD 移出 mods。只启用一份盾斧。解压后路径应为 `mods/RiseChargeBlade/romfs/nativeNX/`。包内含共用翔虫资源，可单装。若运行环境不支持 ARC 合并，请用 [arcBarber](https://gamebanana.com/tools/24820) 的 [4 REGROW](https://gamebanana.com/tuts/20475)，依次选择自己的原版 RomFS、裁剪包和新的输出目录，仅安装本地还原版。
+使用 MHGU 1.4.0 和支持 Forge 的 Recomp。两个版本仅选一个。完整版无需运行时合并，裁剪版需要支持 ARC 差分合并。不确定时选择完整版。关闭游戏，备份存档，把旧版盾斧和冲突的盾斧动作 MOD 移出 mods。只启用一份盾斧。解压后路径应为 `mods/RiseChargeBlade/romfs/nativeNX/`。包内含共用翔虫资源，可单装。
 
 装备盾斧，在道具箱「更改风格・狩技」选择崛起风格，按 A 配置替换技。书页按 X 可设置肩键、移动斩、按键提示和技能。卸载前先切回原版风格，退出游戏后移除 MOD。
 
@@ -32,7 +32,7 @@ Includes Switch Skills, Switch Skill Swap, Wirefall and a choice of three out of
 
 ### Installation, settings and removal
 
-Use MHGU 1.4.0 with Forge and runtime ARC merging in Recomp. Close the game, back up your save and move older versions and conflicting Charge Blade movesets outside mods. Install one copy only. Extract so the path is `mods/RiseChargeBlade/romfs/nativeNX/`. Shared Wirebug assets are included. If your build lacks ARC merging, use [arcBarber](https://gamebanana.com/tools/24820) and select [4 REGROW](https://gamebanana.com/tuts/20475). Choose your original RomFS, the trimmed ZIP and a new output directory, then install only the locally rebuilt copy.
+Use MHGU 1.4.0 and Forge-enabled Recomp. Choose one edition. Full works without runtime ARC merging. ARC Trimmed requires it. Choose Full if unsure. Close the game, back up your save and move older versions and conflicting Charge Blade movesets outside mods. Install one copy only. Extract so the path is `mods/RiseChargeBlade/romfs/nativeNX/`. Shared Wirebug assets are included.
 
 Equip a Charge Blade, select Rise Style under Change Style/Arts at the Item Box and press A to configure Switch Skills. Press X on either scroll for shoulder controls, Sliding Slash, button hints and skills. To uninstall, switch to a stock style, close the game and remove the mod.
 
