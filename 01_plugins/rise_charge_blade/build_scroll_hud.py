@@ -94,7 +94,7 @@ def scroll_fly_glyph():
     return sprite
 
 
-def write_scroll_hud(output, *, guide_back=False, item_wheel=True):
+def write_scroll_hud(output, *, guide_back=False, item_wheel=True, charge_blade=False):
     layout = "gui/04_quest/hud/hud_weapontechniquemyset.gui.430033"
     bases = ("cmn_icon_mr", "start_window_mr")
     sequences = {name: f"gui/70_uvsequence/{name}.uvs.7" for name in bases}
@@ -230,6 +230,9 @@ def write_scroll_hud(output, *, guide_back=False, item_wheel=True):
     lines.append("};")
     if item_wheel:
         lines.extend(write_wheel(RISE_PAK.parent, sheet))
+    if charge_blade:
+        from build_charge_hud import embedded_icons
+        lines.extend(embedded_icons(sheet))
     lines.append("static const unsigned char scroll_pixels[] = {")
     raw = sheet.tobytes()
     lines.extend(",".join(str(v) for v in raw[i:i + 64]) + "," for i in range(0, len(raw), 64))

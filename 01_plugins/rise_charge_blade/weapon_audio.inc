@@ -413,7 +413,7 @@ static void start_pin_mark_sound(Word actor, struct FiringPin *pin)
     if (!manager || !bank || FIELD(Word, bank, 0x68) != PHIAL_SOURCE_SOUND_COUNT) return;
     unsigned channel = FIELD(uint8_t, actor, 0x111a) ? 13 : 12;
     pin->sound_manager = manager;
-    pin_world_position(pin, pin->local, pin->sound_position);
+    if (!pin_world_position(pin, pin->sound_position)) return;
     pin->sound_position[3] = 0.f;
     queue_blade_sound_owned(manager, channel, actor, bank, PHIAL_PIN_MARK_SOUND,
         pin->sound_position, (Word)(uintptr_t)pin);

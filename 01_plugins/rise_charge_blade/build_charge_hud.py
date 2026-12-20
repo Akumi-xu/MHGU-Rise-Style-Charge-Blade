@@ -1,4 +1,4 @@
-"""Build the local native Charge Blade weapon HUD from GU and Sunbreak assets."""
+"""Embed the Sunbreak gauge in the plugin. Keep the pre-1.5.4 native builder for older releases."""
 import argparse
 from pathlib import Path
 import struct
@@ -37,6 +37,60 @@ def crop(atlas, pattern):
 def cell(index):
     x, y = index % 5 * CELL + 2, index // 5 * CELL + 2
     return x, y, x + CELL - 4, y + CELL - 4
+
+
+def embedded_icons(sheet):
+    """Use the uncompressed Switch sprites and their authored FOCUS/TIMEUP tracks."""
+    from rise_sharpness_fx import sample
+    resources = read_dump(RISE_PAK.parent, [GUI, UVS, TEX])
+    layout = RiseGui(resources[GUI])
+    uv = UvsFile()
+    uv.read(resources[UVS], 7)
+    source = decode_rise_texture(resources[TEX])
+    if uv.textures[0].path.lower() + ".28" != TEX:
+        raise ValueError("Unexpected Charge Blade atlas")
+    sprites, flash, warnings = [], [], []
+    x, y = 112, 108
+    def values(row):
+        return "{" + ",".join(f"{v:.8f}f" for v in row) + "}"
+    for panel, name, first in (("pnl_Sword", "tex_Sword", 0), ("pnl_Shield", "pnl_Shield", 2),
+                                ("pnl_Chainsaw", "tex_Chainsaw", 4)):
+        nodes = layout.children(panel)
+        focus = layout.clip(panel, "FOCUS", 15)
+        warning = layout.clip(panel, "TIMEUP", 30)[name + "_Powerup"]
+        warnings.append([round(sample(warning, "Color.a", f, 255)) for f in range(30)])
+        for suffix in ("", "_Powerup", "_Effect", "_FlashEffect"):
+            label = name + suffix
+            if label not in nodes:
+                if suffix != "_FlashEffect" or first == 2:
+                    raise ValueError(label)
+                continue
+            node = nodes[label]
+            pattern = node.get("UVPatternNo", first)
+            art = crop(source, uv.sequences[node["UVSequenceNo"]].patterns[pattern])
+            right, bottom = x + art.width, y + art.height
+            if right >= sheet.width or bottom >= sheet.height or sheet.crop((x-1,y-1,right+1,bottom+1)).getbbox():
+                raise ValueError("Charge Blade icon overlaps the scroll atlas")
+            sheet.paste(art, (x, y))
+            sprites.append(values((x/sheet.width,y/sheet.height,right/sheet.width,bottom/sheet.height,
+                                   *layout.position(node),*layout.size(node))))
+            x = right + 2
+            if suffix.endswith("Effect"):
+                track = focus[label]
+                w, h = layout.size(node)
+                flash.append("{" + ",".join(values((sample(track,"Size.w",f,w),
+                    sample(track,"Size.h",f,h),sample(track,"Color.a",f,0))) for f in range(16)) + "}")
+        if first == 2:
+            shield = focus[name]
+            shield_keys = [(int(sample(shield,"UVPatternNo",f,3)),sample(shield,"Position.x",f,0))
+                           for f in range(16)]
+            if shield_keys != [(2,0)]*10 + [(3,-1)]*6:
+                raise ValueError("Unexpected shield flash transition")
+    if not warnings[0] == warnings[1] == warnings[2]:
+        raise ValueError("TIMEUP tracks differ")
+    return ["static const float cb_icon_uv[10][8] = {" + ",".join(sprites) + "};",
+            "static const float cb_focus[4][16][3] = {" + ",".join(flash) + "};",
+            "static const unsigned char cb_timeup[30] = {" + ",".join(map(str,warnings[0])) + "};"]
 
 
 def make_atlas():

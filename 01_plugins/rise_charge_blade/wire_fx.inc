@@ -320,7 +320,7 @@ static void draw_wirebug_glow(Word generator, Word render, Word pass, Word outpu
     float guard_scale[2] = {1.f, 1.f};
     float original_scale[2][2];
     if (resource && (resource == pin_mark_resource[0] || resource == pin_mark_resource[1])) {
-        if (!pin_mark_position(effect, resource, mark)) return;
+        if (!pin_mark_position(effect, resource, mark, guard_scale)) return;
         point = mark;
     } else if (resource && (resource == source_body_resources[BODY_SRC_AED_PHIAL_BUILDUP] ||
                            resource == source_body_resources[BODY_SRC_AED_ELEMENT_BUILDUP])) {

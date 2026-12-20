@@ -11,7 +11,6 @@ ROOT = PROJECT.parents[1]
 NRO_SUPPORT = ROOT / "01_plugins/native_mod_menu"
 sys.path.insert(0, str(NRO_SUPPORT))
 from nro import convert
-from build_charge_hud import build as build_charge_hud
 from build_book_menu import build as build_book_menu
 from build_draw_mounts import write_draw_mounts
 from build_motions import GU_ROMFS, main as build_motions
@@ -40,7 +39,7 @@ def main(output, full=False, local_source_feedback=False, trace_feedback=False, 
     write_root_turns(output / "root_turn_data.h")
     write_field_slope_data(output / "field_slope_data.h")
     write_wire_wait_data(output / "wire_wait_data.h")
-    write_scroll_hud(output / "scroll_hud_data.h", guide_back=True, item_wheel=False)
+    write_scroll_hud(output / "scroll_hud_data.h", guide_back=True, item_wheel=False, charge_blade=True)
     write_rumble_data(output / "rumble_data.h")
     build_weapon_audio(output, local_source_feedback, recorded_audio_steam is not None)
     aiki_ribbon, saw_ribbon = build_wire_fx(output, local_source_feedback)
@@ -52,7 +51,6 @@ def main(output, full=False, local_source_feedback=False, trace_feedback=False, 
     build_guard_fx(wire, wire)
     from build_guard_audio import build_guard_audio
     build_guard_audio(wire.with_name('rise_cb_guard_audio.arc'))
-    build_charge_hud(romfs / "nativeNX")
     build_book_menu(romfs / "nativeNX")
     if full:
         audio = output / "rise_cb_audio.arc"

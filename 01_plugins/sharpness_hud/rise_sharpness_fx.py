@@ -115,7 +115,7 @@ class RiseGui:
                 for child in range(first, first + count):
                     yield from property_curves(child, name + ".")
                 return
-            fmt = {1: "<B", 3: "<B", 4: "<H", 10: "<d"}[kind]
+            fmt = {1: "<B", 3: "<B", 4: "<H", 7: "<I", 10: "<d"}[kind]
             if first + count > keys:
                 raise ValueError(f"CLIP key range for {name} exceeds the key table")
             samples = []

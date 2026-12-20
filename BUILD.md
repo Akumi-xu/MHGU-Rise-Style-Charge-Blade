@@ -1,8 +1,8 @@
-# v1.5.2-Recomp
+# v1.5.5-Recomp
 
-本版只更新插件，沿用 v1.5.0 的 ARC 差分、音效和特效。使用 Python 3.13 和 Arm GNU 工具链，保留同级 `rise_shared_wire`。生成头文件和私有资源需要自己的 MHGU 1.4.0 RomFS、《曙光》转储、Steam 游戏目录和配套本地构建输入。仅克隆仓库无法生成安装包。
+沿用 v1.5.4 的资源。使用新版 build.py 生成包含剑盾斧图标的头文件，不再需要旧版任务 HUD ARC 和外置图集。使用 Python 3.13 和 Arm GNU 工具链，保留同级 `rise_shared_wire`。生成头文件和私有资源需要自己的 MHGU 1.4.0 RomFS、《曙光》转储、Steam 游戏目录和配套本地构建输入。仅克隆仓库无法生成安装包。
 
-This update changes the plugin and reuses the ARC deltas, audio and effects from v1.5.0. Use Python 3.13 and Arm GNU with the sibling `rise_shared_wire` directory. Generating headers and private assets requires your own MHGU 1.4.0 RomFS, Sunbreak dumps, Steam installation and matching local build inputs. A checkout alone cannot produce the installer.
+Use the v1.5.4 resources and regenerate the embedded weapon HUD headers with the current build.py. Omit legacy quest HUD archives and the external icon atlas. Use Python 3.13 and Arm GNU with the sibling `rise_shared_wire` directory. Generating headers and private assets requires your own MHGU 1.4.0 RomFS, Sunbreak dumps, Steam installation and matching local build inputs. A checkout alone cannot produce the installer.
 
 ```powershell
 python -B 01_plugins/rise_charge_blade/build.py --full --local-source-feedback --recorded-audio-steam "$env:RISE_STEAM" --output build/cb

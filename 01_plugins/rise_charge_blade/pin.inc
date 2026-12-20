@@ -9,11 +9,10 @@ enum {
 struct FiringPin {
     Word target, fx_manager, fx_proof, fx_effect, fx_resource;
     Word sound_manager;
-    uint16_t joint;
-    float local[3], remaining, delay;
+    uint16_t joint, joint_b;
+    float local[3], local_b[3], blend, radius, remaining, delay;
     uint8_t charges;
     bool ignited;
-    float visual_local[3];
     float sound_position[4];
 };
 static void finish_pin_mark(struct FiringPin *pin);
@@ -62,21 +61,114 @@ static Word pin_joint_matrix(Word target, uint16_t joint)
     return joint_matrix(target, joint == 0xff ? (Word)-1 : joint, 0, 0);
 }
 
-static void pin_world_position(const struct FiringPin *pin, const float local[3], float world[3])
+static float pin_transform(Word matrix, const float local[3], unsigned axis)
 {
-    Word matrix = pin_joint_matrix(pin->target, pin->joint);
+    return FIELD(float, matrix, 48 + 4 * axis) + FIELD(float, matrix, 4 * axis) * local[0] +
+        FIELD(float, matrix, 16 + 4 * axis) * local[1] + FIELD(float, matrix, 32 + 4 * axis) * local[2];
+}
+
+static bool pin_local_point(Word matrix, const float point[3], float local[3])
+{
     for (unsigned i = 0; i < 3; ++i) {
-        world[i] = FIELD(float, pin->target, 0x40 + 4 * i) + local[i];
-        if (matrix)
-            world[i] = FIELD(float, matrix, 48 + 4 * i) + FIELD(float, matrix, 4 * i) * local[0] +
-                FIELD(float, matrix, 16 + 4 * i) * local[1] + FIELD(float, matrix, 32 + 4 * i) * local[2];
+        float projection = 0.f, length_squared = 0.f;
+        for (unsigned j = 0; j < 3; ++j) {
+            float axis = FIELD(float, matrix, 16 * i + 4 * j);
+            projection += (point[j] - FIELD(float, matrix, 48 + 4 * j)) * axis;
+            length_squared += axis * axis;
+        }
+        if (!(length_squared > .0001f)) return false;
+        local[i] = projection / length_squared;
     }
+    return true;
+}
+
+static float pin_length(float squared)
+{
+    float length;
+    __asm__("vsqrt.f32 %0, %1" : "=t"(length) : "t"(squared));
+    return length;
+}
+
+/* BDD sphere, single-joint capsule, or capsule spanning two animated joints.
+   Keep the contact on its struck side but seat it inside the hurt volume.
+   For a spanning capsule, blend the endpoints, not two copies of the hit
+   rotated about distant origins. Only the short radial offset rotates. */
+static bool bind_pin(struct FiringPin *pin, Word target, Word shape, Word contact)
+{
+    unsigned type = FIELD(uint16_t, shape, 4);
+    pin->joint = FIELD(uint16_t, shape, 0);
+    pin->blend = 0.f;
+    pin->radius = 0.f;
+    Word a = pin_joint_matrix(target, pin->joint);
+    if (!a) {
+        pin->joint = 0xff;
+        a = pin_joint_matrix(target, pin->joint);
+        if (!a) return false;
+        type = 0xffff;
+    }
+    Word b = a;
+    if (type == 2) {
+        pin->joint_b = FIELD(uint16_t, shape, 2);
+        b = pin_joint_matrix(target, pin->joint_b);
+        if (!b) type = 0xffff;
+    }
+    float point[3];
+    for (unsigned i = 0; i < 3; ++i) point[i] = FIELD(float, contact, 4 * i);
+    float radius = FIELD(float, shape, 0x10);
+    if (type > 2 || !(radius > 0.f)) return pin_local_point(a, point, pin->local);
+    float start[3], end[3], span[3], length2 = 0.f, dot = 0.f, scale2 = 0.f;
+    for (unsigned i = 0; i < 3; ++i) {
+        start[i] = FIELD(float, shape, 0x14 + 4 * i);
+        end[i] = FIELD(float, shape, 0x20 + 4 * i);
+        float v = FIELD(float, a, 4 * i);
+        scale2 += v * v;
+    }
+    pin->radius = radius * pin_length(scale2);
+    for (unsigned i = 0; i < 3; ++i) {
+        float origin = pin_transform(a, start, i);
+        span[i] = type ? pin_transform(b, end, i) - origin : 0.f;
+        point[i] -= origin;
+        length2 += span[i] * span[i];
+        dot += point[i] * span[i];
+    }
+    float t = length2 > .0001f ? dot / length2 : 0.f;
+    t = t < 0.f ? 0.f : t > 1.f ? 1.f : t;
+    float d2 = 0.f;
+    for (unsigned i = 0; i < 3; ++i) {
+        point[i] -= t * span[i];
+        d2 += point[i] * point[i];
+    }
+    float inset = .62f * pin->radius;
+    float factor = d2 > inset * inset ? inset / pin_length(d2) : 1.f;
+    float first[3], second[3];
+    for (unsigned i = 0; i < 3; ++i) {
+        first[i] = pin_transform(a, start, i) + factor * point[i];
+        if (type == 2) second[i] = first[i] + span[i];
+        else first[i] += t * span[i];
+    }
+    if (type == 2 && t > 0.f) {
+        if (!pin_local_point(b, second, pin->local_b)) return false;
+        pin->blend = t;
+    }
+    return pin_local_point(a, first, pin->local);
+}
+
+static bool pin_world_position(const struct FiringPin *pin, float world[3])
+{
+    Word a = pin_joint_matrix(pin->target, pin->joint);
+    Word b = pin->blend > 0.f ? pin_joint_matrix(pin->target, pin->joint_b) : 0;
+    if (!a || (pin->blend > 0.f && !b)) return false;
+    for (unsigned i = 0; i < 3; ++i) {
+        world[i] = pin_transform(a, pin->local, i);
+        if (b) world[i] += pin->blend * (pin_transform(b, pin->local_b, i) - world[i]);
+    }
+    return true;
 }
 
 static float pin_distance_squared(const struct FiringPin *pin, Word contact)
 {
     float center[3], distance = 0.f;
-    pin_world_position(pin, pin->local, center);
+    if (!pin_world_position(pin, center)) return PIN_MERGE_DISTANCE * PIN_MERGE_DISTANCE + 1.f;
     for (unsigned axis = 0; axis < 3; ++axis) {
         float delta = center[axis] - FIELD(float, contact, axis * 4);
         distance += delta * delta;
@@ -119,41 +211,12 @@ static bool resolve_sword_phial(Word actor)
     if (!pin) return true;
     stop_pin_mark_sound(pin);
     finish_pin_mark(pin);
+    pin->target = 0;
+    if (!bind_pin(pin, target, shape, actor + PIN_CONTACT_POINT)) return false;
     pin->target = target;
-    pin->joint = FIELD(uint16_t, shape, 0);
     pin->remaining = PIN_LIFETIME;
     pin->charges = 1;
     pin->ignited = false;
-    Word matrix = pin_joint_matrix(target, pin->joint);
-    float delta[3], surface[3] = {0.f, 6.f, 0.f};
-    for (unsigned i = 0; i < 3; ++i)
-        delta[i] = FIELD(float, actor, PIN_CONTACT_POINT + 4 * i) -
-            (matrix ? FIELD(float, matrix, 48 + 4 * i) : FIELD(float, target, 0x40 + 4 * i));
-    /* Bias the effect toward the side hit by the hunter so the monster's
-       render mesh cannot obscure a contact just inside its collision shape. */
-    float dx = FIELD(float, actor, 0x40) - FIELD(float, actor, PIN_CONTACT_POINT);
-    float dz = FIELD(float, actor, 0x48) - FIELD(float, actor, PIN_CONTACT_POINT + 8);
-    float squared = dx * dx + dz * dz;
-    if (squared > 1.f) {
-        float length;
-        __asm__("vsqrt.f32 %0, %1" : "=t"(length) : "t"(squared));
-        surface[0] = dx * (36.f / length);
-        surface[2] = dz * (36.f / length);
-    }
-    for (unsigned i = 0; i < 3; ++i) {
-        float projection = 0.f, visual_projection = 0.f, length_squared = 0.f;
-        if (matrix) {
-            for (unsigned j = 0; j < 3; ++j) {
-                float axis = FIELD(float, matrix, 16 * i + 4 * j);
-                projection += delta[j] * axis;
-                visual_projection += surface[j] * axis;
-                length_squared += axis * axis;
-            }
-        }
-        pin->local[i] = length_squared > 0.0001f ? projection / length_squared : delta[i];
-        pin->visual_local[i] = pin->local[i] +
-            (length_squared > 0.0001f ? visual_projection / length_squared : surface[i]);
-    }
     forge_log(1, "[rise-cb] Firing Pin marked %08x joint %u", target, pin->joint);
     start_pin_mark_sound(actor, pin);
     return true;
@@ -183,6 +246,7 @@ static void ignite_pins(Word actor, unsigned work)
         if (pin_distance_squared(pin, actor + PIN_CONTACT_POINT + offset) > PIN_MERGE_DISTANCE * PIN_MERGE_DISTANCE)
             continue;
         pin->ignited = true;
+        pin->remaining = PIN_LIFETIME;
         pin->delay = 0.f;
         queued += pin->charges;
     }
@@ -192,7 +256,7 @@ static void ignite_pins(Word actor, unsigned work)
 static bool spawn_pin(Word actor, const struct FiringPin *pin)
 {
     float world[3];
-    pin_world_position(pin, pin->local, world);
+    if (!pin_world_position(pin, world)) return false;
     Word equip = FIELD(Word, actor, EQUIP_RECORD);
     if (!equip || !spawn_phial_at(actor, world, FIELD(int16_t, equip, 0x356) ? PHIAL_PIN_ELEMENT : PHIAL_PIN_IMPACT))
         return false;
@@ -211,7 +275,7 @@ static void update_pins(Word actor)
     for (unsigned i = 0; i < PIN_STACK_SLOTS; ++i) {
         struct FiringPin *pin = &pins[i];
         if (!pin->target) continue;
-        if (!pin_target_alive(pin->target) || (!pin->ignited && (pin->remaining -= tick) <= 0.f)) {
+        if (!pin_target_alive(pin->target) || (pin->remaining -= tick) <= 0.f) {
             stop_pin_mark_sound(pin);
             finish_pin_mark(pin);
             pin->target = 0;
@@ -224,7 +288,7 @@ static void update_pins(Word actor)
                 else pin->target = 0;
             }
         } else {
-            if (pin->sound_manager) pin_world_position(pin, pin->local, pin->sound_position);
+            if (pin->sound_manager) pin_world_position(pin, pin->sound_position);
             update_pin_mark(actor, pin);
         }
     }

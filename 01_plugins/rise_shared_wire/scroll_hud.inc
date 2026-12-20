@@ -256,7 +256,7 @@ static void draw_scroll_icon(void *draw, void *font, const Viewport *view)
 #ifdef RISE_LS_ITEMS
 #include "radial_overlay.inc"
 #endif
-#ifndef RISE_LS_ITEMS
+#if !defined(RISE_LS_ITEMS) && !defined(RISE_CB_METER)
 EXPORT void forge_onImGuiFreeRender(void)
 {
     if (!scroll_hud) return;

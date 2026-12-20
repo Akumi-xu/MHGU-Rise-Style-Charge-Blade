@@ -2,13 +2,13 @@
 enum {
     SAW_HIT_STRIDE = 0xb8, WEAPON_HIT_DELAY = 0x307c,
     WEAPON_CONTACT_FLAGS = 0x3020 + 0x30, CONTACT_APPLIES_HITSTOP = 0x08,
-    SAW_HIT_INTERVAL = 6, SAW_HIT_TIME = 4, SAW_MAX_TICKS = 5, SAW_REFILL_INTERVAL = 70,
+    SAW_HIT_INTERVAL = 6, SAW_HIT_TIME = 4, SAW_MAX_TICKS = 5, SAW_HITS_PER_PHIAL = 5,
 };
 
 static Word saw_buff_actor, saw_attack_actor;
-static unsigned saw_ticks;
+static unsigned saw_ticks, saw_refill_hits;
 static uint16_t saw_parent_hit, saw_extra_hit, saw_motion;
-static float saw_charge, saw_elapsed, saw_normal_rate;
+static float saw_elapsed, saw_normal_rate;
 enum { SAW_LOOP = 38, SAW_COAST = 39 };
 static unsigned saw_rotor_clip;
 static float saw_visual_frame;
@@ -49,7 +49,7 @@ static void set_saw_buff(Word actor)
 {
     if (actor != saw_buff_actor) {
         saw_buff_actor = actor;
-        saw_charge = 0.f;
+        saw_refill_hits = 0;
         saw_visual_frame = 0.f;
         saw_rotor_clip = 0;
     }
@@ -112,6 +112,18 @@ static bool saw_teeth_visible(Word actor)
 
 static void update_saw_hit(Word actor, uint16_t parent, bool live, unsigned row, unsigned buttons, bool airdash)
 {
+    /* Settle an already landed tooth before release closes its window.
+       Each secondary hit ID counts once, independently of hitstop or hit rate. */
+    unsigned extra = SAW_HIT_STRIDE;
+    if (saw_attack_actor == actor && saw_buff_actor == actor && saw_extra_live && !saw_extra_counted &&
+        FIELD(uint16_t, actor, HIT_ID + extra) == saw_extra_hit && FIELD(Word, actor, WEAPON_HIT_TARGET + extra)) {
+        saw_extra_counted = true;
+        if (++saw_refill_hits == SAW_HITS_PER_PHIAL) {
+            saw_refill_hits = 0;
+            call(0x2ad4f4, actor, 1, 0, 0);
+        }
+        play_blade_rumble(actor, rumble_guard_saw);
+    }
     /* blade_input consumes the initiating ZL+X until X is released. Read
      * only the hold here, never replay a press into Air Dash follow-ups. */
     Word pad = airdash ? gameplay_pad() : 0;
@@ -132,16 +144,6 @@ static void update_saw_hit(Word actor, uint16_t parent, bool live, unsigned row,
         saw_ticks = 0;
     }
 
-    unsigned extra = SAW_HIT_STRIDE;
-    if (saw_extra_live && !saw_extra_counted && FIELD(Word, actor, WEAPON_HIT_TARGET + extra)) {
-        saw_charge += SAW_HIT_INTERVAL;
-        if (saw_charge >= SAW_REFILL_INTERVAL) {
-            call(0x2ad4f4, actor, 1, 0, 0);
-            saw_charge -= SAW_REFILL_INTERVAL;
-        }
-        saw_extra_counted = true;
-        play_blade_rumble(actor, rumble_guard_saw);
-    }
     if (saw_elapsed >= SAW_MAX_TICKS * SAW_HIT_INTERVAL + SAW_HIT_TIME) {
         close_saw_attack(actor);
         return;

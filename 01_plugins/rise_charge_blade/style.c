@@ -310,6 +310,9 @@ typedef struct { float x, y; } Vec2;
 #include "../rise_shared_wire/hint_settings.inc"
 #include "book_menu.inc"
 #include "../rise_shared_wire/scroll_hud.inc"
+#ifdef RISE_CB_METER
+#include "charge_hud_draw.inc"
+#endif
 #ifdef RISE_LS_ITEMS
 #include "rise_item_runtime.inc"
 #else
@@ -404,7 +407,7 @@ static void install(void)
         }
     }
     installed = true;
-    forge_log(1, "[rise-cb] equipment style ready / 1.5.2");
+    forge_log(1, "[rise-cb] equipment style ready / 1.5.5");
 }
 
 EXPORT void forge_onInit(void)

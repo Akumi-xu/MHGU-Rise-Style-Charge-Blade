@@ -72,18 +72,27 @@ static bool airdash_in_flight(Word actor)
 
 static Word airdash_monster_body_push(Word manager, Word actor, Word monster, Word d)
 {
-    bool startup = airdash_phase == AIRDASH_START || airdash_phase == AIRDASH_COMBO_START;
-    if (!airdash_bound(actor) ||
-        (airdash_phase != AIRDASH_JUMP && (!startup || FIELD(float, actor, MAIN_FRAME) < 30.f)))
+    /* Both entries can be pinned before F30. Keep the same isolation across
+       the second swing, hitstop, glide and recoil until landing or handoff. */
+    if (!airdash_bound(actor) || airdash_phase == AIRDASH_LAND_STOP)
         return original_monster_body_push(manager, actor, monster, d);
+    float weight = 0.f;
+    if (airdash_phase >= AIRDASH_LAND) {
+        /* Restore separation progressively when touching down inside a body.
+           Never restart this ramp on the secondary stop animation. */
+        float frame = FIELD(float, actor, MAIN_FRAME);
+        float duration = airdash_phase == AIRDASH_LAND_SMALL ? 8.f : 14.f;
+        if (frame >= duration) return original_monster_body_push(manager, actor, monster, d);
+        if (frame > 0.f) weight = frame / duration;
+    }
 
-    /* Keep other contacts and terrain resolution; discard this monster's horizontal push. */
+    /* Keep other contacts and terrain resolution; filter only this monster's horizontal push. */
     enum { BODY_PUSH_X = 0x1040, BODY_PUSH_Z = 0x1048 };
     float x = FIELD(float, actor, BODY_PUSH_X);
     float z = FIELD(float, actor, BODY_PUSH_Z);
     Word result = original_monster_body_push(manager, actor, monster, d);
-    FIELD(float, actor, BODY_PUSH_X) = x;
-    FIELD(float, actor, BODY_PUSH_Z) = z;
+    FIELD(float, actor, BODY_PUSH_X) = x + weight * (FIELD(float, actor, BODY_PUSH_X) - x);
+    FIELD(float, actor, BODY_PUSH_Z) = z + weight * (FIELD(float, actor, BODY_PUSH_Z) - z);
     return result;
 }
 

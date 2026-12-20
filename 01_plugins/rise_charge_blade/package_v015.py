@@ -6,14 +6,17 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT/'02_build/成品MOD/盾斧崛起风格'
-NAME = '崛起风格盾斧_v1.5.2-Recomp.zip'
+NAME = '崛起风格盾斧_v1.5.5-Recomp.zip'
 PLUGIN = Path('romfs/nativeNX/plugins/rise_charge_blade.nro')
 WEAPON = Path('romfs/nativeNX/arc/weapon/w14/g00.arc')
 PRIVATE = Path('romfs/nativeNX/arc/forge')
 EFFECTS = ('rise_cb_guard_audio.arc', 'rise_cb_recorded_audio.arc', 'rise_cb_line.arc', 'rise_cb_wire.arc', 'rise_shared_wire.arc')
-README = """崛起风格盾斧 v1.5.2-Recomp
+README = """崛起风格盾斧 v1.5.5-Recomp
 
 功能
+电锯模式下，地面斧击和空中冲刺共用回瓶计数。每 5 次追加锯击实际命中回复 1 瓶，主斧和挥空不计。回剑或收刀解除电锯后重新累计。空中冲刺从起手至落地或派生前过滤怪物身体的水平推挤。
+斩味条下从左到右显示剑、盾和斧。强化时对应图标闪亮并变红，红剑和红盾在最后 5 秒闪烁。电锯停止后斧图标恢复。图标独立于按键提示。
+选择撞针后，红盾盾突或红剑命中会在受击部位留下标记。榴弹瓶为红色，强属性瓶为蓝色。标记随部位移动，叠层时逐渐变大，用斧击命中附近即可引爆。
 大击飞后可翔虫受身。ZL 和 B 任意顺序均可，支持 7 帧预输入和受身追击转向。
 在任一替换技书按 X，进入「盾斧设置 → 显示按键提示」。关闭后保留疾替之书和翔虫槽。两书共用设置。动态提示松开 ZL 后计时，战斗引导支持中英文。
 拔刀突进斩或持剑突进斩后，松开 X、摇杆回中并按住 A，看到蓄力闪光后松开 A 接二连斩。
@@ -33,9 +36,12 @@ README = """崛起风格盾斧 v1.5.2-Recomp
 使用 MHGU 1.4.0 和支持 ARC 差分合并的 Recomp，已在 Windows Recomp 0.22.2 和 Forge 2.0.0 上试玩。关闭游戏，移走旧版盾斧 MOD，把 romfs 文件夹放到 mods/崛起风格盾斧/ 下。确保路径是 mods/崛起风格盾斧/romfs/nativeNX。「崛起风格猎人动作」可选。包内已含共享翔虫资源 rise_shared_wire.arc，单装即可。与崛起太刀共装时保留两边的文件。
 装备盾斧后，在道具箱的「更改风格・狩技」选择「崛起风格」，按 A 设置红蓝书替换技。要停用时先换回原版风格，关闭游戏后移走本 MOD 文件夹。
 
-Rise Style Charge Blade v1.5.2-Recomp
+Rise Style Charge Blade v1.5.5-Recomp
 
 Features
+Every five extra spinning axe hits restore one phial. Ground attacks and Air Dash share the count. Primary swings and misses do not count. Returning to sword mode or sheathing resets the count. Air Dash ignores horizontal monster body push from startup until landing or a follow-up.
+The sword, shield and axe icons below sharpness light up red when powered. Sword and shield blink during the last five seconds. The axe returns to normal when the spinning axe deactivates. Hiding button hints keeps these icons visible.
+With Firing Pin equipped, a charged shield thrust or a charged sword hit leaves a red impact or blue element mark. It follows the struck part and grows with each stack. Hit nearby with the axe to detonate it.
 Wirefall works after heavy knockdowns. Press ZL and B in either order. Inputs are buffered for seven frames, and you can steer follow-up attacks.
 Press X on either scroll and open Charge Blade Settings > Button Hints. Hiding hints keeps the scroll and Wirebug gauges visible. Timed hints count down after ZL is released. Combat guides support Chinese and English.
 After a moving sword draw or Forward Slash, release X, center the stick and hold A. Release A at the charge flash for Charged Double Slash.
@@ -58,6 +64,12 @@ Equip a Charge Blade. Choose Rise Style from the style and Hunter Arts menu at t
 """
 
 
+def legacy_meter(rel):
+    # v1.5.5 embeds the icons. Do not reintroduce the seven older hud14 overrides.
+    return (rel.as_posix() == "romfs/nativeNX/GUI/99_texture/RiseChargeBlade.tex" or
+            rel.match("romfs/nativeNX/*/arc/quest_*.arc"))
+
+
 def stage(run, source):
     """Retain all original-game deltas, including the v0.16.2 rotor clips."""
     trim=run/'trim'
@@ -67,7 +79,7 @@ def stage(run, source):
             if not info.filename.startswith('romfs/nativeNX/') or info.is_dir():
                 continue
             rel=Path(info.filename)
-            if rel == PLUGIN or (rel.parent==PRIVATE and rel.name in EFFECTS):
+            if legacy_meter(rel) or rel == PLUGIN or (rel.parent==PRIVATE and rel.name in EFFECTS):
                 continue
             dest=(trim/rel).resolve()
             if not dest.is_relative_to(trim/'romfs/nativeNX'):
@@ -89,10 +101,10 @@ def combine(run, build, target):
 def pack(run, dest, stage_name='release', notes=README):
     src = run/stage_name
     nro = (src/PLUGIN).read_bytes()
-    if b'equipment style ready / 1.5.2' not in nro or b'pose join slot=' in nro:
-        raise ValueError('Expected v1.5.2 without diagnostic tracing')
+    if b'equipment style ready / 1.5.5' not in nro or b'pose join slot=' in nro:
+        raise ValueError('Expected v1.5.5 without diagnostic tracing')
     files = sorted(p for p in (src/'romfs').rglob('*') if p.is_file())
-    if len(files)!=32 or not (src/WEAPON).is_file() or not all((src/PRIVATE/name).is_file() for name in EFFECTS):
+    if len(files)!=24 or any(legacy_meter(f.relative_to(src)) for f in files) or not (src/WEAPON).is_file() or not all((src/PRIVATE/name).is_file() for name in EFFECTS):
         raise ValueError('Expected the isolated flat stage')
     dest.parent.mkdir(exist_ok=True,parents=True)
     with ZipFile(dest,'x',ZIP_DEFLATED,compresslevel=8) as z:
