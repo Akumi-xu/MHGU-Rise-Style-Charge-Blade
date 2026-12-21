@@ -144,7 +144,8 @@ def make_sword_clips(original, source):
     return built
 
 
-def build_weapon_motions(romfs, output, shield_source, sword_source, shield_common, sword_common, saw_special):
+def build_weapon_motions(romfs, output, shield_source, sword_source, shield_common, sword_common, saw_special,
+                         *, extra_weapons=None):
     version, entries = arc_pack.parse(romfs / ARC)
     if version != 17:
         raise ValueError("Unexpected weapon ARC version")
@@ -167,6 +168,10 @@ def build_weapon_motions(romfs, output, shield_source, sword_source, shield_comm
                                                               *SILKBIND_CLIPS, *GROUND_CLIPS, *SAW_CLIPS)))
         clips.extend(make_draw_clips(original, shield_common if shield else sword_common, shield,
                                      (*STANDING_CLIPS, *SHEATHE_CLIPS)))
+        if extra_weapons:
+            clips.extend(extra_weapons(original, shield))
+            if len({slot for slot, _, _ in clips}) != len(clips):
+                raise ValueError(f"Duplicate equipment slot in {name}")
         bank = lmt.write_bank(clips)
         lmt.verify_readback(bank, clips)
         changed = lmt.append_preview_bank(original, bank)

@@ -109,6 +109,19 @@ def stroke(mask):
         a = (.83*bell(u,.20)+.32*bell(u,.55)+.31*bell(u-.56,.085))*(.62+.38*crest)
     elif mask=='seam':
         a = (.35*bell(u,.64)+.88*bell(u,.21))*crest**.45
+    elif mask in ('veil_lip','veil_sword','veil_axe'):
+        # v runs from the oldest pose to the current blade. Use the same
+        # moving crest on both cards so the lip stays inside the veil.
+        axe = mask=='veil_axe'
+        taper = crest**.65
+        if mask=='veil_lip':
+            a = (.73*bell(u,.23)+.24*bell(u,.57))*crest**.68
+        else:
+            width = (.10+.9*taper)*(.67 if axe else 1.)
+            d = u/width
+            silk = .85+.10*np.cos(21*d+2*v)+.05*np.cos(35*d-4*v)
+            a = (.79*bell(d-.19,.52)+.24*bell(d-.50,.32))*silk
+            a *= crest**(.86 if axe else .56)*np.clip((1-abs(u))*6,0,1)
     else:
         a = bell(u,.48)*crest**.36
     a = np.clip(a,0,1)

@@ -704,13 +704,15 @@ static void update_shield_sound(Word actor, unsigned slot, float frame, Word ban
     /* Sub MOT has no loop keys for ED I / ED II. Their teeth use the
      * runtime MOT 701 rotor. Join entering bridges without a second voice
      * and release it as the rotor starts coasting, including hitstop. */
-    bool powered = actor && saw_buff_active(actor);
+    bool powered = actor && saw_driven(actor);
     /* MOT 129 stops 1218285078 at F104 in all seven training samples.
      * MOT 333 also leads to an upswing, which has no discharge voice. */
     bool bridge = slot == 39 && axe_transition && axe_transition->target == AXE_ELEMENT_TWO;
     bool discharge = powered && saw_rotor_clip == SAW_LOOP &&
         (slot == 114 || (slot == 101 && frame < 104.f) || bridge || slot == 97 ||
-         slot == 98 || slot == 102 || slot == 74 || slot == 230);
+         slot == 98 || slot == 102 || slot == 74 || slot == 230 ||
+         (saw_extra_rotation(slot,frame) && expansion_enabled(actor)) ||
+         (expansion_bound(actor) && (ex_move_kind(ex.mot) || ex.mot == 646)));
     bool active = actor && manager && bank && count > SHIELD_LOOP_STOP && (authored || discharge);
     if (owner && (!active || owner != actor || manager != sound_manager || bank != playing_bank)) {
         if (manager && manager == sound_manager) {
@@ -1160,6 +1162,54 @@ static void update_charge_events(Word actor, unsigned slot, float frame, Word ba
 }
 #endif
 
+#include "expansion_audio.inc"
+
+static void expansion_audio(Word actor, Word bank, unsigned count, float frame)
+{
+    static Word owner;
+    static unsigned mot;
+    static float last;
+    if (!expansion_bound(actor)) {
+#ifdef CB_EXPANSION_MOUNTS
+        expansion_source_audio(actor,0,frame,0.f);
+#endif
+        owner = 0;
+        return;
+    }
+    if (actor != owner || mot != ex.mot || frame < last) {
+        owner = actor;
+        mot = ex.mot;
+        last = frame <= 2.f ? -1.f : frame-1.f;
+    }
+    bool source=false;
+#ifdef CB_EXPANSION_MOUNTS
+    source=expansion_source_audio(actor,mot,frame,last);
+#endif
+    Word manager = FIELD(Word,base,0x1896f5c);
+    if (!manager || !bank || count <= 81) return;
+    unsigned channel = FIELD(uint8_t,actor,0x111a) ? 13 : 12;
+    unsigned kind = ex_move_kind(mot);
+    if (kind) {
+        float at = kind == 1 ? 54.f : 24.f;
+        if (last < at && frame >= at) play_positioned_blade_sound(manager,channel,actor,bank,10);
+    }
+    if (!source && ex.sounded<ex.spent) {
+        ex.sounded=ex.spent;
+        play_positioned_blade_sound(manager,channel,actor,bank,36);
+    }
+    static const struct { uint16_t motion; uint8_t frame, request; } cues[] = {
+        {630,1,25},{409,1,25},{631,43,10},{631,63,33},{641,14,30},{641,24,38},
+        {643,11,30},{643,27,30},{644,14,30},{646,37,10},{646,65,10},
+        {657,27,10},{657,86,10},{657,104,33},{659,68,81}
+    };
+    for (unsigned i=0;i<sizeof(cues)/sizeof(*cues);++i) {
+        if (source && mot!=630 && mot!=646) break;
+        if (cues[i].motion == (mot == 658 ? 657 : mot) && last < cues[i].frame && frame >= cues[i].frame)
+            play_positioned_blade_sound(manager,channel,actor,bank,cues[i].request);
+    }
+    last = frame;
+}
+
 static void update_weapon_audio(Word actor)
 {
     static Word owner;
@@ -1169,6 +1219,7 @@ static void update_weapon_audio(Word actor)
 #if RISE_CB_SOURCE_PHIAL_AUDIO && defined(RISE_LS_ITEMS)
         wall_sound_surface.actor = 0;
 #endif
+        expansion_audio(0,0,0,0.f);
         update_sword_ready_sound(0, 0.f, 0);
         update_kamura_charge_sound(0, 0.f, 0, false);
         update_shield_sound(0, 0, 0.f, 0, 0);
@@ -1238,6 +1289,7 @@ static void update_weapon_audio(Word actor)
     bool morph_gp = !source_feedback && gp_bank && morph_active(actor) && morph_guard_window(actor);
     if (morph_gp) play_morph_gp_sound(actor, gp_bank, boosted_gp ? GP_MORPH_REQUEST : GU_GP_SOUND, frame);
     update_cpp_body_feedback(actor, gu_request, current, frame, source_feedback);
+    expansion_audio(actor,rise_request,rise_count,frame);
     update_shield_sound(actor, current, frame, rise_request, rise_count);
     update_saw_voice(actor, extended ? recorded_bank : 0);
 #if RISE_CB_SOURCE_PHIAL_AUDIO

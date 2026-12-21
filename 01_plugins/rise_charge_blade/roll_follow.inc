@@ -19,6 +19,7 @@ static int16_t roll_release_turn;
 static enum SwordMove roll_slide;
 static bool roll_rush;
 static uint16_t roll_attack_heading;
+static unsigned roll_ed_direction;
 static enum RollDraw roll_draw_input;
 
 static const struct RollFollowWindows *roll_follow_windows(Word actor)
@@ -97,6 +98,7 @@ static void read_roll_commands(Word actor, const struct RollFollowWindows *windo
             roll_slide = sword_slide_move(actor);
             roll_commands |= 1u << ROLL_SLIDE;
         } else if (roll_input_open(frame, windows->charge)) {
+            if (!sword) roll_ed_direction = expansion_direction(actor);
             roll_commands |= 1u << ROLL_A;
         }
     } else if ((pressed & BUTTON_X) && attack_open) {
@@ -168,7 +170,8 @@ static bool commit_roll_follow(Word actor, const struct RollFollowWindows *windo
         case ROLL_SLIDE: roll_follow_sword(actor, roll_slide); break;
         case ROLL_A:
             if (sword) roll_follow_sword(actor, SWORD_CHARGE_START);
-            else roll_follow_axe(actor, AXE_RUSH_CUE);
+            else if (!expansion_move(actor, 0, frame, roll_ed_direction))
+                roll_follow_axe(actor, book_slide_enabled(actor) ? AXE_RUSH_CUE : AXE_ELEMENT_ONE);
             break;
         case ROLL_MORPH: request_action(actor, 16, sword ? MORPH_TO_AXE : MORPH_TO_SWORD); break;
         case ROLL_X:

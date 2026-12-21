@@ -12,7 +12,7 @@ static struct {
 
 static void stop_discharge_wire(Word actor)
 {
-    for (unsigned i = WIRE_LINE_DISCHARGE; i < WIRE_LINE_COUNT; ++i)
+    for (unsigned i = WIRE_LINE_DISCHARGE; i < WIRE_LINE_SWING; ++i)
         clear_wire_line((enum WireLineSlot)i, actor);
     discharge_wire.actor = 0;
 }

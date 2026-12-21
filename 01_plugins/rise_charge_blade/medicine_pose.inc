@@ -311,7 +311,12 @@ static Word evaluate_drink_pose(Call native, Word actor, Word b, Word c, Word d)
     struct FieldSlopeRow pose[DRINK_POSE_TRACKS] = {0};
     Word cursors[DRINK_POSE_TRACKS] = {0};
     struct FieldTrackCursor original[DRINK_POSE_TRACKS];
-    if (drinking) build_drink_pose(actor, pose);
+    if (drinking) {
+        build_drink_pose(actor, pose);
+#ifdef MOBILE_ITEM_RENDERER
+        adjust_item_pose(actor, pose);
+#endif
+    }
     for (unsigned joint = 0; joint < joints; ++joint) {
         for (unsigned usage = 0; usage < 2; ++usage) {
             Word cursor = cache + joint * FIELD_JOINT_CACHE_SIZE + usage * 0x10;

@@ -15,6 +15,9 @@ unsigned writes, reject;
 bool forge_fs_mountSaveData(void) { return !reject; }
 void forge_fs_unmountSaveData(void) {}
 '''+s[s.index("static Word current_box("):s.index("static uint16_t set_selected(")]+s[s.index("static void set_text("):s.index("static bool shows_rise(")]+skills[skills.index("enum SilkSkill {"):skills.index("static enum SilkSkill active_silk;")]+b[:b.index("static bool book_slide_enabled(")]+r'''
+static Word scroll_book_actor;
+static bool scroll_blue;
+'''+b[b.index("static bool book_slide_enabled("):b.index("static void update_book_arts(")]+r'''
 static unsigned hints=1;
 static unsigned rise_button_hints(void){return hints;}
 static unsigned rise_set_button_hints(unsigned v){if(reject)return 0;hints=v;return 1;}
@@ -251,6 +254,15 @@ __attribute__((section(".entry"))) unsigned test(void){
         ASSERT(name==book_rows[option].choices[!old] && edit_book==page && oldtag==TAG);
         ASSERT(book_selection(0,BOOK_SPLIT)==!page && book_selection(1,BOOK_SPLIT)==!page);
         ASSERT(book_selection(1-page,BOOK_SLOTS)==page && book_selection(page,BOOK_SLOTS)==slot);
+        scroll_book_actor=LOCAL;
+        scroll_blue=page;
+        book_session.actor=0;
+        ASSERT(book_slide_enabled(LOCAL)==!slot);
+        book_session.actor=LOCAL;
+        book_session.character=CHARACTER;
+        ASSERT(book_slide_enabled(LOCAL)==!slot);
+        scroll_blue=!page;
+        ASSERT(book_slide_enabled(LOCAL)==!page);
         KEY(0x40);
       }
       ASSERT(ROW==2 && name==book_rows[BOOK_HINTS].choices[hints]);

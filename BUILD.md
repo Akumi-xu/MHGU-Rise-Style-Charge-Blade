@@ -1,3 +1,24 @@
+# v1.6.4-Recomp
+
+在已配置的 MHGU 工作区运行以下命令。旧版 build.ps1 仅供历史参考。需要 Python 3.13、Arm GNU、自己的 MHGU 与曙光转储、Steam 安装及本地音画工具。将动作扩展的三份 MOTLIST 和两份 BNK 放在同一目录。仓库不分发这些输入。
+
+Run in a configured MHGU workspace. The root build.ps1 is for older builds. Supply Python 3.13, Arm GNU, your own MHGU and Sunbreak dumps, Steam installation and local media tools. Place these five expansion inputs together. They are not distributed here.
+
+- plw_chargeaxe_100.motlist.528
+- wpg_chargeaxe_main_00_unique_001.motlist.528
+- wpg_chargeaxe_sub_00_unique_001.motlist.528
+- pl_com.bnk.2.x64
+- pl_wp_c_axe_com.bnk.2.x64
+
+```powershell
+python -B 01_plugins/rise_charge_blade/build.py --full --expansion "$env:CB_EXPANSION" --local-source-feedback --recorded-audio-steam "$env:RISE_STEAM" --output "$run/build"
+```
+
+使用本地 work.ps1 生成的任务目录。将已验收的 v1.6.3 差分目录复制到 ship，替换插件和 rise_cb_line.arc，实测后用 package_expansion.py 传入任务目录打包。
+
+Use a task directory from the local work.ps1 helper. Stage the validated v1.6.3 ARC-Trimmed tree under ship, replace the plugin and rise_cb_line.arc, playtest and pass the task directory to package_expansion.py.
+
+## 历史版本 / Earlier releases
 # v1.5.6-Recomp
 
 沿用 v1.5.5 资源与插件启动标识。使用本次提交的源码重新编译插件。

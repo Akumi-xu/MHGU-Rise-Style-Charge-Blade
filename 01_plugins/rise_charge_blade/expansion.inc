@@ -1,0 +1,742 @@
+/* Bank 100 additions in the PC action expansion. The GU carrier is
+ * 16:8, with the full slot resolved through the existing alias table. */
+enum { EXP_CARRIER = 8, EXP_XA = BUTTON_X | BUTTON_A };
+struct ExpansionState {
+    Word actor;
+    unsigned mot, slot, end, hit_index, art, keys, direction;
+    unsigned spent, checkpoint, sounded;
+    uint16_t hit, heading, entry_yaw;
+    unsigned refilled;
+    float charged, last_frame, jet_left;
+    float impact[3];
+    bool ring;
+    bool live, loaded, pending, fired, early, hold_used, charged_once;
+    struct CommandChord chord;
+};
+static struct ExpansionState ex;
+static struct { Word actor; unsigned slot; float frame; } clash;
+static struct { Word actor; float left; bool cue, placed; float point[3]; } clash_flash;
+static unsigned ex_slot(unsigned mot) { return mot == 409 ? 462 : mot - 198; }
+
+static bool expansion_enabled(Word actor)
+{
+#ifdef CB_EXPANSION_MOUNTS
+    static const unsigned slots[] = {432, 433, 443, 459, 462};
+    return actor && contains_motion_set(actor, slots, sizeof(slots)/sizeof(*slots));
+#else
+    (void)actor;
+    return false;
+#endif
+}
+
+static bool expansion_bound(Word actor)
+{
+    return actor && actor == ex.actor && is_action(actor, 16, EXP_CARRIER) &&
+        current_blade_slot(actor) == ex.slot;
+}
+
+static void ex_close_hit(Word actor)
+{
+    if (ex.live && FIELD(uint16_t, actor, HIT_ID) == ex.hit)
+        FIELD(uint8_t, actor, HIT_ENABLE) = 0;
+    close_saw_attack(actor);
+    ex.live = ex.pending = false;
+}
+
+static void ex_leave(Word actor)
+{
+    if (ex.actor == actor) ex_close_hit(actor);
+    ex.actor = 0;
+}
+
+static bool ex_play(Word actor, unsigned mot, float start, unsigned blend)
+{
+    unsigned slot = ex_slot(mot);
+    if (!contains_motion_set(actor, &slot, 1)) return false;
+    ex_close_hit(actor);
+    if (!play_blade_motion_blended(actor, private_motion_slot(actor, slot), start, 1.f, blend)) {
+        ex.actor = 0;
+        request_action(actor, 1, 0);
+        return false;
+    }
+    ex.actor = actor;
+    ex.mot = mot;
+    ex.slot = slot;
+    ex.end = slot < sizeof(mount_clips)/sizeof(*mount_clips) ? mount_clips[slot].end : 0;
+    ex.art = NO_ART_SLOT;
+    ex.hit_index = ex.keys = ex.direction = 0;
+    ex.chord = (struct CommandChord){0};
+    ex.fired = false;
+    ex.last_frame = start;
+    bool sword = mot == 630 || (mot >= 641 && mot <= 645);
+    if (!!FIELD(Word, actor, CB_FORM) != sword) set_blade_form(actor, sword);
+    if (mot == 643 || mot == 644) {
+        static const unsigned seconds[] = {0,0,10,20,40,60};
+        if (FIELD(Word, actor, SHIELD_CHARGE) == RED_SHIELD) {
+            sword_buff_actor = actor;
+            sword_buff_left = cb_power_time(SWORD_BUFF_LENGTH);
+        }
+        recovery.time += 60.f * seconds[ex.spent];
+        if (recovery.time > 3600.f) recovery.time = 3600.f;
+        if (ex.spent == 5) recovery.boosted = true;
+    }
+#ifdef RISE_CB_TRACE_FEEDBACK
+    forge_log(1,"[rise-cb] Expansion MOT%u F%.1f bottles %u/%u spent %u timer %.1f",
+        mot,(double)start,expansion_count(actor),expansion_capacity(actor),ex.spent,(double)recovery.time);
+#endif
+    return true;
+}
+
+static bool expansion_start(Word actor, unsigned mot)
+{
+    if (!expansion_enabled(actor) || FIELD(uint8_t, actor, PHYSICS_MODE) ||
+        !(FIELD(uint8_t, actor, DRAWN) & 1)) return false;
+    if (axe_actor == actor) { close_axe_hit(actor); axe_actor = 0; }
+    if (release_actor == actor) { close_release_hit(actor); release_actor = 0; }
+    if (air_actor == actor) finish_air(actor);
+    if (morph_actor == actor) { close_morph_hit(actor); morph_actor = 0; }
+    if (actor == load_actor) load_actor = 0;
+    if (actor == ready_actor) ready_actor = 0;
+    if (actor == morph_recoil.actor) morph_recoil.actor = 0;
+    ex_leave(actor);
+    ex = (struct ExpansionState){0};
+    if (!is_action(actor,16,EXP_CARRIER)) request_action(actor,16,EXP_CARRIER);
+    if (!is_action(actor,16,EXP_CARRIER)) return false;
+    if (!ex_play(actor, mot, 0.f, mot == 630 ? 4 : 8)) return false;
+    ex.entry_yaw = FIELD(uint16_t,actor,HEADING);
+    if (mot == 631 || (mot >= 632 && mot <= 635) || (mot >= 649 && mot <= 656) || mot == 646) {
+        ex.loaded = expansion_count(actor) != 0;
+        if (ex.loaded) change_phials(actor, -1);
+    }
+    return true;
+}
+
+static bool expansion_red(Word actor)
+{
+    return FIELD(Word, actor, SHIELD_CHARGE) == RED_SHIELD && FIELD(float, actor, SHIELD_TIME) > 0.f;
+}
+
+static void ex_gauge(Word actor, float value)
+{
+    unsigned current = FIELD(Word, actor, SWORD_GAUGE);
+    if (current >= 100) return;
+    recovery.gauge_fraction += value;
+    unsigned amount = (unsigned)(recovery.gauge_fraction+.0001f);
+    if (!amount) return;
+    recovery.gauge_fraction -= amount;
+    if (recovery.gauge_fraction < 0.f) recovery.gauge_fraction = 0.f;
+    FIELD(Word, actor, SWORD_GAUGE) = current+amount > 100 ? 100 : current+amount;
+}
+
+static void expansion_tick(Word actor)
+{
+    if (ex.actor && !expansion_bound(actor)) {
+        if (ex.actor == actor) ex_close_hit(actor);
+        ex.actor = 0;
+    }
+    if (actor != recovery.actor) {
+        if (recovery.extended) {
+            Word manager = FIELD(Word,base,PLAYER_MANAGER);
+            Word local = manager ? call(LOCAL_ACTOR,manager,0,0,0) : 0;
+            if (local && local == recovery.actor && FIELD(Word,local,0) == base+CHARGE_BLADE_VTABLE)
+                expansion_set_capacity(local,false);
+        }
+        recovery = (__typeof__(recovery)){.actor=actor};
+        clash_flash = (__typeof__(clash_flash)){0};
+        clash.actor = ex_bonus.actor = 0;
+        __atomic_store_n(&expansion_meter, 0, __ATOMIC_RELEASE);
+    }
+    if (!actor) return;
+    float step = cb_passive_step(actor);
+    if (ex.actor == actor && ex.jet_left > 0.f) ex.jet_left -= step;
+    if (clash_flash.actor == actor && (clash_flash.left -= step) <= 0.f)
+        clash_flash = (__typeof__(clash_flash)){0};
+    if (recovery.extended && recovery.original_time > 0.f)
+        recovery.original_time -= cb_passive_step(actor);
+    if (clash.actor && (current_blade_slot(actor) != clash.slot || FIELD(float,actor,MAIN_FRAME) < clash.frame))
+        clash.actor = 0;
+    if (ex_bonus.actor && current_blade_slot(actor) != ex_bonus.slot) ex_bonus.actor = 0;
+    if (recovery.time > 0.f) {
+        if (step > recovery.time) step = recovery.time;
+        unsigned gauge = FIELD(Word, actor, SWORD_GAUGE);
+        if (recovery.had_sword_hit && gauge > recovery.sword_gauge)
+            ex_gauge(actor,(gauge-recovery.sword_gauge)*.1f);
+        ex_gauge(actor,step*.05f);
+        recovery.sword_gauge = FIELD(Word,actor,SWORD_GAUGE);
+        recovery.had_sword_hit = sword_active(actor) && sword_hit_live;
+        recovery.time -= step;
+        if (recovery.time <= 0.f) {
+            recovery.boosted = recovery.had_sword_hit = false;
+            recovery.gauge_fraction = 0.f;
+        }
+    }
+    bool full = ex.actor == actor && ex.spent == 5 && (ex.mot == 641 || ex.mot == 642);
+    if (full || recovery.extended || recovery.boosted)
+        expansion_set_capacity(actor, full || recovery.boosted);
+    __atomic_store_n(&expansion_meter, (unsigned)((recovery.time + 59.99f)/60.f), __ATOMIC_RELEASE);
+}
+
+/* Scale only the three release rows. Spare energy and phial hit data
+ * are independent of the contact power of the blade. */
+static void ex_hits(Word actor, float frame, const struct WeaponHit *hits, unsigned count, unsigned mode)
+{
+    if (ex.live && FIELD(uint16_t, actor, HIT_ID) == ex.hit) {
+        if (ex.pending && FIELD(uint8_t, actor, HIT_ENABLE)) {
+            bool done = ex.mot == 631 ? resolve_aed_phial(actor,false) :
+                mode == 0 ? resolve_sword_phial(actor) : resolve_axe_phial(actor);
+            if (done) ex.pending = false;
+        }
+        const struct WeaponHit *prior = &hits[ex.hit_index-1];
+        if (mode == 3 || ex.mot == 631) update_saw_hit(actor,ex.hit,true,prior->row,BUTTON_A,false);
+        if (frame >= prior->end) ex_close_hit(actor);
+    }
+    if (ex.hit_index >= count) return;
+    const struct WeaponHit *hit = &hits[ex.hit_index];
+    if (frame < hit->start) return;
+    ++ex.hit_index;
+    if (frame >= hit->end) return;
+    if (ex.live) ex_close_hit(actor);
+    ex.hit = start_weapon_hit(actor,hit,mode,frame);
+    ex.live = true;
+    ex.pending = mode == 0 ? sword_buff_active(actor) && ex.mot != 641 : ex.loaded;
+    if (ex.mot == 643 || ex.mot == 644)
+        FIELD(uint16_t,actor,HIT_MOTION_VALUE) = (hit->power*(100+5*ex.spent)+50)/100;
+    if ((ex.mot == 657 || ex.mot == 658) && ex.hit_index == 1) scale_weapon_hit_element(actor,1,5);
+#ifdef RISE_CB_TRACE_FEEDBACK
+    forge_log(1,"[rise-cb] Expansion hit MOT%u F%.2f power %u bottles %u",ex.mot,(double)frame,
+        FIELD(uint16_t,actor,HIT_MOTION_VALUE),expansion_count(actor));
+#endif
+}
+
+static void ex_charge(Word actor, float frame)
+{
+    static const unsigned at[] = {49,69,89,109,129};
+    float previous = ex.charged;
+    if (ex.mot == 641) ex.charged = blade_exit_due(actor,frame,109) ? 109.f : frame;
+    else {
+        float delta = frame-ex.last_frame;
+        ex.charged += delta < 0.f ? delta+10.f : delta;
+    }
+    ex.last_frame = frame;
+    while (ex.checkpoint < 5 && ex.charged >= at[ex.checkpoint]) {
+        unsigned threshold = at[ex.checkpoint++];
+        if (previous >= threshold || !expansion_red(actor) || !expansion_count(actor)) continue;
+        unsigned before = expansion_count(actor);
+        change_phials(actor,-1);
+        if (expansion_count(actor)+1 != before) continue;
+        ++ex.spent;
+        ex.jet_left = 12.f;
+        play_blade_rumble(actor, rumble_windup);
+        if (ex.spent == 5) expansion_set_capacity(actor,true);
+    }
+    if (!(FIELD(uint16_t,actor,HUNTER_HELD) & BUTTON_X)) {
+        ex.early = ex.charged < 26.f;
+        ex_play(actor,ex.charged < 33.f ? 645 : 643,0.f,4);
+    } else if (ex.mot == 641 && blade_exit_due(actor,frame,109)) {
+        ex_play(actor,642,0.f,0);
+    }
+}
+
+static bool expansion_armor(Word actor, float frame)
+{
+    return expansion_bound(actor) && ((ex.mot == 643 && frame < 41.f) || (ex.mot == 644 && frame < 27.f));
+}
+
+static bool expansion_counter(Word actor, float frame)
+{
+    if (actor == clash.actor || !(frame >= 0.f && frame <= 80.f)) return false;
+    bool possible = (actor == axe_actor && axe_move == AXE_UP && !axe_transition && frame >= 30.f && axe_active(actor)) ||
+        (actor == release_actor && release_stage == RELEASE_AED && frame >= 40.f && release_active(actor)) ||
+        (actor == ex.actor && ((ex.mot == 631 && frame >= 43.f && frame <= 78.f) ||
+            (ex.mot == 643 && frame <= 36.f)) && expansion_bound(actor));
+    return possible && combat_active(actor) && expansion_enabled(actor);
+}
+
+/* Only match the actual collision owner against the current area list.
+   Never substitute a nearby enemy for a projectile, roar or stale owner. */
+static Word ex_body_owner(Word actor, Word source)
+{
+    Word enemies = FIELD(Word,base,PIN_ENEMIES);
+    if (!enemies || !source) return 0;
+    for (unsigned i=0;i<10;i++) {
+        if (FIELD(Word,enemies,0x1c+4*i) != source) continue;
+        if (FIELD(uint8_t,source,ROLL_AREA) != FIELD(uint8_t,actor,ROLL_AREA) ||
+            FIELD(int32_t,source,0x17b0)<=0) return 0;
+        return source;
+    }
+    return 0;
+}
+
+static void ex_clash_reaction(Word actor, Word enemy, bool up)
+{
+    Word info=FIELD(Word,enemy,0x1428);
+    Word players=FIELD(Word,base,PLAYER_MANAGER), quest=FIELD(Word,base,0x188ae38);
+    if (!info || !players || (quest && FIELD(Word,quest,0xd750)>1)) return;
+    for (unsigned i=0;i<4;++i) {
+        Word p=FIELD(Word,players,0x1c+4*i);
+        if (p && p!=actor) return;
+    }
+    float dist=0.f;
+    for (unsigned i=0;i<3;++i) {
+        float d=FIELD(float,enemy,0x40+4*i)-FIELD(float,actor,0x40+4*i);
+        dist+=d*d;
+    }
+    unsigned group=FIELD(uint8_t,enemy,0x73e0);
+    /* Native category 3 -> common short reaction. Keep GU's state,
+       direction and action request logic without exhausting a break part. */
+    if ((up && !(dist<=1000.f*1000.f)) || group>=10 ||
+        !(FIELD(Word,info,0x3a8)&2) || FIELD(uint8_t,info,0x1ba)>3 ||
+        call(0x81fe0,enemy,0,0,0) || FIELD(Word,base,0x9e5e4)!=0xe92d4830) return;
+    uint16_t old=FIELD(uint16_t,info,0x486);
+    FIELD(uint16_t,info,0x486)=FIELD(uint16_t,actor,HEADING);
+    /* The short-reaction dispatcher ORs the direction into a fresh action
+       parameter. Leave that new direction available for the requested move. */
+    FIELD(uint8_t,info,0x5ccb)=0;
+    call(0x9e5e4,enemy,0,0,0);
+    FIELD(uint16_t,info,0x486)=old;
+#ifdef RISE_CB_TRACE_FEEDBACK
+    forge_log(1,"[rise-cb] clash reaction %x group %u -> %x",enemy,group,FIELD(uint16_t,enemy,0x73e0));
+#endif
+}
+
+static void expansion_contact(Word actor, Word attack)
+{
+    if (!hunter_contact_can_evade(actor,FIELD(uint8_t,actor,0x3216))) return;
+    bool up=axe_active(actor) && axe_move==AXE_UP;
+    /* Projectiles can retain the monster in the secondary owner field.
+       Only the upswing accepts them. Other windows require its actual body. */
+    Word body=FIELD(uint8_t,attack,0x10)==1 ? FIELD(Word,attack,0x0c) : 0;
+    Word enemy=ex_body_owner(actor,body);
+    if (!enemy && up && FIELD(uint8_t,attack,0x6e)==1)
+        enemy=ex_body_owner(actor,FIELD(Word,attack,0x70));
+#ifdef RISE_CB_TRACE_FEEDBACK
+    forge_log(1,"[rise-cb] clash body %x owner %x enemy %x kind %u/%u at %.1f %.1f %.1f",
+        body,FIELD(Word,attack,0x70),enemy,FIELD(uint8_t,attack,0x10),FIELD(uint8_t,attack,0x6e),
+        (double)FIELD(float,attack,0x20),(double)FIELD(float,attack,0x24),(double)FIELD(float,attack,0x28));
+#endif
+    if (!up && !enemy) return;
+    FIELD(uint8_t,actor,0x31e0) = 0;
+    clash.actor = actor;
+    clash.slot = current_blade_slot(actor);
+    clash.frame = FIELD(float,actor,MAIN_FRAME);
+    clash_flash = (__typeof__(clash_flash)){.actor=actor,.left=11.f,.cue=true};
+    float distance=0.f;
+    for (unsigned i=0;i<3;++i) {
+        float v=FIELD(float,attack,0x20+i*4);
+        clash_flash.point[i]=v;
+        float dx=v-FIELD(float,actor,0x40+i*4);
+        distance+=dx*dx;
+    }
+    clash_flash.placed=distance<310.f*310.f && clash_flash.point[1]>FIELD(float,actor,0x44)+10.f;
+    if (enemy) ex_clash_reaction(actor,enemy,up);
+    if (up && expansion_start(actor,409)) {
+        change_phials(actor,1);
+        spawn_guard_phial(actor,FIELD(uint16_t,actor,HEADING),0);
+    }
+    set_saw_buff(actor);
+    play_blade_rumble(actor,rumble_discharge);
+    forge_log(1,"[rise-cb] Expansion clash slot %u F%.1f",clash.slot,(double)clash.frame);
+}
+/* Direction indices match the four RCOL move rows 67..70. */
+static unsigned ex_direction_from(Word actor, uint16_t heading)
+{
+    int delta = (int16_t)(heading - FIELD(uint16_t,actor,HEADING));
+    if (delta >= 24576 || delta <= -24576) return 2;
+    if (delta <= -8192) return 3;
+    if (delta >= 8192) return 4;
+    return 1;
+}
+
+static unsigned expansion_direction(Word actor)
+{
+    return FIELD(uint16_t,actor,STICK_MAGNITUDE) >= 50 ? ex_direction_from(actor,action_input_heading(actor)) : 0;
+}
+
+static bool expansion_step(Word actor, uint16_t desired)
+{
+    static const unsigned steps[] = {636,639,638,637};
+    if (FIELD(float,actor,ROLL_STAMINA)<150.f ||
+        !expansion_start(actor,steps[ex_direction_from(actor,desired)-1])) return false;
+    FIELD(float,actor,ROLL_STAMINA) -= 150.f;
+    FIELD(float,actor,ROLL_INVULNERABILITY) = rise_roll_invulnerability;
+    return true;
+}
+
+static bool expansion_move(Word actor, unsigned from, float frame, unsigned direction)
+{
+    static const unsigned moves[][4] = {
+        {632,633,634,635},{649,650,651,635},{632,652,653,654},{632,655,634,656}
+    };
+    if (!direction || direction>4 || !book_slide_enabled(actor)) return false;
+    unsigned row = from == 126 && frame < 120.f ? 1 : from == 129 || from == 646 ? 2 :
+        from == 631 && frame < 156.f ? 3 : 0;
+    return expansion_start(actor,moves[row][direction-1]);
+}
+
+static unsigned ex_move_kind(unsigned mot)
+{
+    static const unsigned variants[] = {1,2,3,2,3,4,2,4};
+    return mot >= 632 && mot <= 635 ? mot-631 : mot >= 649 && mot <= 656 ? variants[mot-649] : 0;
+}
+
+static bool expansion_axe_input(Word actor, float frame)
+{
+    if (!axe_move_direction || !(axe_commands & (1u<<AXE_A)) ||
+        (axe_commands & ((1u<<AXE_EVADE)|(1u<<AXE_AED))) || axe_art_slot != NO_ART_SLOT ||
+        frame < (axe_move == AXE_ELEMENT_TWO ? 120 : axe_motions[axe_move].follow_start) ||
+        link_waiting(actor,&axe_link,axe_commands) || !expansion_enabled(actor)) return false;
+    if (axe_commands & (1u<<AXE_MORPH)) {
+        if (!book_slide_enabled(actor)) return false;
+        close_axe_hit(actor);
+        axe_actor = 0;
+        set_blade_form(actor,1);
+        next_sword_at_blended(actor,sword_slide_move(actor),0.f,8);
+        return true;
+    }
+    return expansion_move(actor,axe_move == AXE_UP ? 126 : axe_move == AXE_ELEMENT_TWO ? 129 : 0,
+        frame,axe_move_direction);
+}
+
+static bool expansion_aed_input(Word actor, float frame)
+{
+    if (frame < 85.f || !expansion_enabled(actor)) return false;
+    if (!weapon_commands_suppressed(actor) && FIELD(uint16_t,actor,HUNTER_PRESSED) & BUTTON_A)
+        release_extra_buffer = true;
+    return release_extra_buffer && frame >= 95.f && expansion_start(actor,631);
+}
+
+static void ex_end_release(Word actor)
+{
+    if (air_actor == actor) finish_air(actor);
+    if (release_actor == actor) { close_release_hit(actor); release_actor = 0; }
+    set_blade_form(actor,1);
+}
+
+static void ex_turn_short(Word actor,uint16_t target)
+{
+    uint16_t yaw=FIELD(uint16_t,actor,HEADING);
+    face_heading(actor,yaw+limit_blade_turn((int16_t)(target-yaw),5461));
+}
+
+static void ex_turn_art(Word actor,const struct HunterArtAction *art)
+{
+    /* Dash, hopper and advance use the raw camera heading at startup. */
+    if (!art->swap && (art->skill==SILK_COUNTER || art->skill==SILK_READY))
+        face_heading(actor,action_input_heading(actor));
+}
+
+static bool expansion_release_input(Word actor, bool super, float frame)
+{
+    if (!expansion_enabled(actor)) return false;
+    unsigned press = FIELD(uint16_t,actor,HUNTER_PRESSED);
+    unsigned held = FIELD(uint16_t,actor,HUNTER_HELD);
+    unsigned cancel = super ? 20 : 30;
+    if (frame >= cancel-10) buffer_hunter_art(actor,&release_art);
+    struct HunterArtAction art = {0};
+    if (frame >= cancel && prepare_hunter_art(actor,&release_art,&art)) {
+        ex_end_release(actor);
+        ex_turn_art(actor,&art);
+        perform_hunter_art(actor,&art);
+        return true;
+    }
+    if (weapon_commands_suppressed(actor)) return false;
+    if (!super && release_actor == actor && frame <= 20.f && (press & BUTTON_A) &&
+        !(held & weapon_button()))
+        return expansion_start(actor,631);
+    if (super && !release_from_full && frame <= 97.f && (press & EXP_XA) && (held & EXP_XA) == EXP_XA)
+        return expansion_start(actor,frame <= 70.f ? 657 : 658);
+    if (frame >= 10.f && (press & BUTTON_B) && FIELD(float,actor,ROLL_STAMINA) >= 150.f) {
+        if (super && frame < 20.f) {
+            release_evade = true;
+            release_evade_heading = action_input_heading(actor);
+            return false;
+        }
+        uint16_t target = action_input_heading(actor);
+        ex_end_release(actor);
+        if (!super) set_blade_form(actor,0);
+        request_rise_roll(actor,target);
+        return true;
+    }
+    if (super && release_evade && frame >= 20.f && FIELD(float,actor,ROLL_STAMINA) >= 150.f) {
+        release_evade = false;
+        ex_end_release(actor);
+        request_rise_roll(actor,release_evade_heading);
+        return true;
+    }
+    /* MOT132 and 134 accept ten frames of advance input. Preserve a
+       one-tick stick tap, with the original 30 degree turn on both exits. */
+    if (frame>=10.f && (press & BUTTON_X) && !(held & BUTTON_A)) {
+        release_follow=BUTTON_X | (held & weapon_button());
+        release_follow_heading=action_input_heading(actor);
+    }
+    if (frame>=cancel-10 && (press & BUTTON_A) && (held & weapon_button())) {
+        release_follow=BUTTON_A;
+        release_follow_heading=action_input_heading(actor);
+    }
+    if (frame >= 20.f && (release_follow & BUTTON_X)) {
+        ex_end_release(actor);
+        ex_turn_short(actor,release_follow_heading);
+        if (release_follow & weapon_button()) request_action(actor,16,MORPH_TO_AXE);
+        else next_sword_at_blended(actor,SWORD_ROUND,0.f,8);
+        return true;
+    }
+    if (frame >= cancel && release_follow==BUTTON_A) {
+        ex_end_release(actor);
+        ex_turn_short(actor,release_follow_heading);
+        request_action(actor,16,sword_load_action(actor));
+        return true;
+    }
+    return false;
+}
+
+static void ex_double(Word actor, uint16_t aim)
+{
+    face_heading(actor,aim);
+    next_sword_at_blended(actor,SWORD_DOUBLE,0.f,6);
+    ex_bonus = (__typeof__(ex_bonus)){actor,167,3};
+}
+
+static bool expansion_recoil_input(Word actor, float frame)
+{
+    if (frame < 5.f || weapon_commands_suppressed(actor) || !expansion_enabled(actor)) return false;
+    unsigned press = FIELD(uint16_t,actor,HUNTER_PRESSED);
+    unsigned held = FIELD(uint16_t,actor,HUNTER_HELD);
+    if ((press & BUTTON_A) && !(held & (BUTTON_X|weapon_button()))) {
+        morph_recoil.actor = 0;
+        ex_double(actor,action_input_heading(actor));
+        return true;
+    }
+    if (morph_recoil.reaction == 5 && frame >= 10.f && (press & EXP_XA) && (held & BUTTON_X)) {
+        morph_recoil.actor = 0;
+        if (held & BUTTON_A) {
+            face_heading(actor,action_input_heading(actor));
+            follow_shield_release(actor,0);
+        }
+        else { set_blade_form(actor,0); next_axe_turning(actor,AXE_UP,action_input_heading(actor)); }
+        return true;
+    }
+    return false;
+}
+
+static void ex_commands(Word actor, float frame, unsigned start, unsigned pre)
+{
+    if (frame < (int)start-(int)pre) return;
+    recent_chord_press(actor,&ex.chord,ex.keys);
+    buffer_hunter_art(actor,&ex.art);
+    if (weapon_commands_suppressed(actor)) return;
+    unsigned press = FIELD(uint16_t,actor,HUNTER_PRESSED);
+    unsigned held = FIELD(uint16_t,actor,HUNTER_HELD);
+    if (press & (EXP_XA|BUTTON_B|weapon_button())) {
+        if ((press & EXP_XA) && (held & EXP_XA) == EXP_XA) ex.keys |= EXP_XA;
+        else ex.keys |= press & (EXP_XA|BUTTON_B|weapon_button());
+        if ((held & weapon_button()) && (press & BUTTON_A)) ex.keys |= weapon_button();
+        ex.direction = expansion_direction(actor);
+        ex.heading = action_input_heading(actor);
+        remember_chord_press(&ex.chord,press & EXP_XA);
+    }
+}
+
+static bool ex_follow(Word actor, float frame)
+{
+    unsigned mot = ex.mot, move = ex_move_kind(mot);
+    bool step = mot >= 636 && mot <= 639;
+    bool sword = mot == 630 || mot == 643 || mot == 644;
+    unsigned start = mot == 630 ? 24 : mot == 409 ? 10 : mot == 631 ? 105 :
+        mot == 643 ? 60 : mot == 644 ? 53 : mot == 646 ? 120 : step ? 30 : 93;
+    unsigned pre = mot == 631 || mot == 630 ? 20 : mot == 646 ? 36 : mot == 409 ? 0 : 10;
+    ex_commands(actor,frame,start,pre);
+    unsigned keys = ex.keys;
+    if (mot == 630 && frame >= 5.f && (keys & (EXP_XA|weapon_button())) == BUTTON_A &&
+        !waiting_for_chord(actor,&ex.chord)) {
+        ex_leave(actor);
+        ex_double(actor,ex.heading);
+        return true;
+    }
+    if (frame < start) return false;
+    struct HunterArtAction art = {0};
+    if (frame >= (step ? 36.f : mot == 409 ? 20.f : 0.f) && prepare_hunter_art(actor,&ex.art,&art)) {
+        ex_leave(actor);
+        if (mot==409) ex_turn_art(actor,&art);
+        perform_hunter_art(actor,&art);
+        return true;
+    }
+    if (keys & BUTTON_B && FIELD(float,actor,ROLL_STAMINA) >= 150.f) {
+        if (step && mot != 636 && frame < 36.f) return false;
+        if (!step && !sword && mot != 409) return expansion_step(actor,ex.heading);
+        ex_leave(actor);
+        request_rise_roll(actor,ex.heading);
+        return true;
+    }
+    if ((keys & EXP_XA) != EXP_XA && waiting_for_chord(actor,&ex.chord)) return false;
+    if (sword) {
+        if (keys & weapon_button() && (keys & EXP_XA)) {
+            ex_leave(actor);
+            request_action(actor,16,keys & BUTTON_A ? sword_load_action(actor) : MORPH_TO_AXE);
+        } else if ((keys & EXP_XA) == EXP_XA) {
+            ex_leave(actor);
+            if (mot == 630) follow_shield_release(actor,release_input_turn(actor));
+            else next_sword_at_blended(actor,SWORD_SHIELD,0.f,6);
+        } else if (keys & BUTTON_X) {
+            ex_leave(actor);
+            if (mot == 630) request_action(actor,16,MORPH_TO_AXE);
+            else next_sword_at_blended(actor,SWORD_ROUND,0.f,8);
+        } else if (keys & BUTTON_A) {
+            ex_leave(actor);
+            next_sword_at_blended(actor,SWORD_CHARGE_START,0.f,6);
+        } else if (frame >= 60 && !weapon_commands_suppressed(actor) && (FIELD(uint16_t,actor,HUNTER_HELD)&weapon_button())) {
+            ex_leave(actor);
+            request_action(actor,32,0);
+        } else return false;
+        return true;
+    }
+    if ((keys & EXP_XA) == EXP_XA) {
+        if (mot == 409) face_heading(actor,ex.heading);
+        if (mot == 646) {
+            ex_leave(actor);
+            follow_ground_release(actor,RELEASE_ED2_CUE,release_input_turn(actor));
+            return true;
+        }
+        if (mot == 631 && expansion_red(actor)) return ex_play(actor,640,0,8);
+        ex_leave(actor);
+        follow_ground_release(actor,RELEASE_AXE_CUE,release_input_turn(actor));
+    } else if (keys & weapon_button()) {
+        ex_leave(actor);
+        if ((keys & BUTTON_A) && ex.direction && book_slide_enabled(actor)) {
+            set_blade_form(actor,1);
+            next_sword_at_blended(actor,sword_slide_move(actor),0,8);
+        } else request_action(actor,16,MORPH_TO_SWORD);
+    } else if (keys & BUTTON_X) {
+        if (move == 2) return ex_play(actor,frame < 110 ? 647 : 648,0,6);
+        ex_leave(actor);
+        if (mot == 409) {
+            face_heading(actor,ex.heading);
+            next_axe_at_blended(actor,AXE_SAW_CUT,21.f,8);
+            ex_bonus = (__typeof__(ex_bonus)){actor,40,3};
+            sword_buff_actor = actor;
+            sword_buff_left += 3600.f;
+        } else if (move) {
+            static const struct AxeTransition up = {AXE_UP,99,41,46,10,10};
+            axe_actor = actor;
+            axe_move = AXE_UP;
+            axe_turn.delta = 0;
+            follow_axe(actor,&up);
+        } else next_axe_turning(actor,AXE_UP,ex.heading);
+    } else if (keys & BUTTON_A) {
+        if (mot == 646 && !ex.direction) {
+            ex_leave(actor);
+            follow_ground_release(actor,RELEASE_ED2_CUE,release_input_turn(actor));
+            return true;
+        }
+        if ((step || mot == 631 || mot == 646) && expansion_move(actor,mot,frame,ex.direction)) return true;
+        if (move == 1 && frame <= 150.f && book_slide_enabled(actor)) return expansion_start(actor,646);
+        ex_leave(actor);
+        if (step) next_axe_at_blended(actor,AXE_ELEMENT_ONE,0.f,8);
+        else next_axe_at_blended(actor,AXE_ELEMENT_TWO,move > 1 ? 15.f : 0.f,8);
+        if (mot == 409) ex_bonus = (__typeof__(ex_bonus)){actor,101,2};
+    } else return false;
+    return true;
+}
+static Word expansion_update(Word actor)
+{
+    unsigned mot = ex.mot, kind = ex_move_kind(mot);
+    float frame = FIELD(float,actor,MAIN_FRAME);
+    bool end = blade_exit_due(actor,frame,ex.end);
+    bool held = !weapon_commands_suppressed(actor) && (FIELD(uint16_t,actor,HUNTER_HELD)&weapon_button());
+    if (mot == 641 || mot == 642) {
+        static const struct WeaponHit windup = {17,37,40,6};
+        if (mot == 641) ex_hits(actor,frame,&windup,1,0);
+        ex_charge(actor,frame);
+        return 0;
+    }
+    if (mot == 645) {
+        if (end) ex_play(actor,ex.early ? 644 : 643,0,0);
+        return 0;
+    }
+    if (mot == 643 || mot == 644) {
+        static const struct WeaponHit full[] = {{16,21,45,6},{30,36,70,7}};
+        static const struct WeaponHit early = {18,27,26,6};
+        ex_hits(actor,frame,mot == 643 ? full : &early,mot == 643 ? 2 : 1,0);
+        if (!ex.fired && frame >= (mot == 643 ? 30 : 18)) {
+            ex.fired = true;
+            if (expansion_red(actor)) spawn_positioned_phial(actor,100.f,150.f,PHIAL_HIGH_PRESSURE);
+            play_blade_rumble(actor,rumble_condensed);
+        }
+    } else if (mot == 631) {
+        if (!ex.hold_used && frame >= 10.f && frame < 12.f && held) {
+            ex.hold_used = true;
+            ex_play(actor,659,8.f,4);
+            return 0;
+        }
+        static const struct WeaponHit slash = {55,73,90,21};
+        ex_hits(actor,frame,&slash,1,6);
+    } else if (mot == 659) {
+        if (!held || end) ex_play(actor,631,frame < 16 ? 16 : frame < 21 ? 21 : frame < 84 ? 36 : 40,4);
+        return 0;
+    } else if (mot == 640) {
+        if (end) {
+            ex_leave(actor);
+            if (start_ground_release(actor,RELEASE_SAED)) {
+                play_blade_motion(actor,84,33.f,1.f);
+                release_hits_started = 0;
+            } else request_action(actor,1,0);
+        }
+        return 0;
+    } else if (kind) {
+        static const struct WeaponHit front = {67,78,21,18}, other = {37,48,21,18};
+        ex_hits(actor,frame,kind == 1 ? &front : &other,1,3);
+    } else if (mot == 646) {
+        ex_hits(actor,frame,axe_motions[AXE_ELEMENT_TWO].hits,2,3);
+    } else if (mot == 647 || mot == 648) {
+        if (end) {
+            ex_leave(actor);
+            next_axe_at_blended(actor,AXE_UP,46.f,8);
+        }
+        return 0;
+    } else if (mot == 657 || mot == 658) {
+        /* 5130/5132 stay steerable until the F104 handoff to 5131/5133.
+           Reference Type 2 input to the entry yaw so a held direction
+           does not turn the hunter in a continuous circle. */
+        if (frame < 104.f && FIELD(uint16_t,actor,STICK_MAGNITUDE) >= 50 &&
+            !weapon_commands_suppressed(actor)) {
+            uint16_t goal = action_input_heading_from(actor,ex.entry_yaw);
+            uint16_t facing = FIELD(uint16_t,actor,HEADING);
+            int speed = (int)(cb_passive_step(actor)*(32768.f/60.f)+.5f);
+            face_heading(actor,facing+limit_blade_turn((int16_t)(goal-facing),speed));
+        }
+        static const struct WeaponHit cuts[] = {{36,53,18,23},{94,101,32,24},{100,106,43,24}};
+        ex_hits(actor,frame,cuts,3,6);
+        if (!ex.charged_once && frame >= 67.f) {
+            ex.charged_once = true;
+            ex.refilled = full_release_load(actor);
+        }
+        if (!ex.fired && frame >= 104.f) {
+            ex.fired = true;
+            unsigned count = expansion_count(actor);
+            if (count) {
+                change_phials(actor,-(int)count);
+                start_saed_phials(actor,count,SAED_FULL);
+                uint16_t face=FIELD(uint16_t,actor,HEADING);
+                ex.impact[0]=FIELD(float,actor,0x40)+215.f*hopper_sine(face);
+                ex.impact[1]=FIELD(float,actor,FLOOR_Y)+54.f;
+                ex.impact[2]=FIELD(float,actor,0x48)+215.f*hopper_sine(face+16384u);
+                ex.ring = true;
+            }
+            play_blade_rumble(actor,rumble_discharge);
+        }
+        if (end) {
+            ex_leave(actor);
+            if (stage_release(actor,RELEASE_SAED_END)) {
+                play_blade_motion_blended(actor,83,34.f,1.f,8);
+                release_from_full = true;
+                set_blade_form(actor,1);
+            } else request_action(actor,1,0);
+        }
+        return 0;
+    }
+    if (ex_follow(actor,frame)) return 0;
+    if (end) {
+        ex_leave(actor);
+        request_action(actor,1,0);
+    }
+    return 0;
+}

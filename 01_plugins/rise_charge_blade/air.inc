@@ -244,7 +244,7 @@ static void air_hit(Word actor, float frame)
     air_hit_live = air_hit_started = true;
     air_shell_pending = air_index == AIR_SWORD && sword_buff_active(actor);
     if (air_index == AIR_AED && air_has_phials && FIELD(uint8_t, actor, LOADED_PHIALS)) {
-        call(0x2ad4f4, actor, (Word)-1, 0, 0);
+        change_phials(actor, -1);
         air_shell_pending = true;
     }
 }
@@ -308,7 +308,7 @@ static void read_air_commands(Word actor, float frame, unsigned start, unsigned 
         bool rush = landing == AIR_AXE_LAND ? forward_attack_heading(actor, air_attack_heading) : direction;
         air_commands |= 1u << (!sword && rush ? AIR_RUSH : AIR_X);
     } else if (pressed & BUTTON_A) {
-        if (landing == LEDGE_AXE_LAND && direction) {
+        if (landing == LEDGE_AXE_LAND && direction && book_slide_enabled(actor)) {
             air_discharge_heading = input_heading(actor);
             air_commands |= 1u << AIR_ADVANCING_ED;
         } else {
@@ -426,7 +426,8 @@ static bool air_ground_follow(Word actor, float frame, unsigned start, unsigned 
         else next_axe_at_blended(actor, landing == LEDGE_AXE_LAND ? AXE_ELEMENT_ONE : AXE_ELEMENT_TWO, 0.f, 8);
     } else if (commands & (1u << AIR_ADVANCING_ED)) {
         finish_air(actor);
-        next_axe_turning(actor, AXE_RUSH_CUE, air_discharge_heading);
+        if (!expansion_move(actor,0,frame,ex_direction_from(actor,air_discharge_heading)))
+            next_axe_turning(actor, AXE_RUSH_CUE, air_discharge_heading);
     } else return false;
     return true;
 }
@@ -442,9 +443,9 @@ static void commit_saed_slam(Word actor)
         release_phials(actor, true);
     } else if (air_index == AIR_SAED && air_phase == AIR_LAND && !air_burst_done && air_follow_bound(actor)) {
         air_burst_done = true;
-        unsigned phials = FIELD(uint8_t, actor, LOADED_PHIALS);
+        unsigned phials = expansion_count(actor);
         if (phials) {
-            call(0x2ad4f4, actor, -phials, 0, 0);
+            change_phials(actor, -(int)phials);
             start_saed_phials(actor, phials, SAED_AIR);
         }
     }
@@ -511,10 +512,15 @@ static void update_air_follow(Word actor)
         }
         unsigned blend = air_index == AIR_AED && air_has_phials && !air_early ? 10 : 0;
         if (air_motion->recover && stage_air(actor, AIR_RECOVER, air_motion->recover, 0, blend)) {
+            release_from_full = release_extra_buffer = false;
+            release_follow = 0;
+            release_art = NO_ART_SLOT;
+            release_evade = false;
             set_blade_form(actor, 1);
             return;
         }
-    } else if (air_ground_follow(actor, frame, air_index == AIR_SAED ? 106 : 80, 10, AIR_RELEASE_LAND, NO_LEDGE_ORDER, length) ||
+    } else if (expansion_release_input(actor, air_index == AIR_SAED, frame) ||
+        air_ground_follow(actor, frame, air_index == AIR_SAED ? 106 : 80, 10, AIR_RELEASE_LAND, NO_LEDGE_ORDER, length) ||
         frame < length) return;
     finish_air(actor);
     request_action(actor, 1, 0);

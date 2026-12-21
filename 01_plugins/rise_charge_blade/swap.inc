@@ -376,8 +376,11 @@ static bool scroll_follow(Word actor, const struct ScrollMotion *motion, float f
     } else {
         if (!(commands & ((1u << SCROLL_X) | (1u << SCROLL_A)))) return false;
         scroll_actor = 0;
-        if (scroll_directional) face_heading(actor, scroll_attack_heading);
         bool x = commands & (1u << SCROLL_X);
+        if (!x && !book_slide_enabled(actor)) scroll_directional=false;
+        if (!x && scroll_directional &&
+            expansion_move(actor,0,frame,ex_direction_from(actor,scroll_attack_heading))) return true;
+        if (scroll_directional) face_heading(actor, scroll_attack_heading);
         if (scroll_pose == SCROLL_EVADE_AXE && frame <= 76.f && (scroll_directional || !x)) {
             begin_scroll_axe_transition(actor, scroll_directional ?
                 (x ? &scroll_axe_rush_strike : &scroll_axe_rush_element) : &scroll_axe_element);

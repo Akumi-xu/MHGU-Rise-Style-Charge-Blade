@@ -37,6 +37,7 @@ static struct InputLink axe_link;
 static int16_t axe_release_turn;
 static const struct AxeTransition *axe_transition;
 static unsigned axe_slot, axe_commands, axe_art_slot, axe_next_hit;
+static unsigned axe_move_direction;
 static uint16_t axe_hit_id, axe_evade_heading, axe_rush_heading;
 static struct BladeEntryTurn axe_turn;
 static bool axe_hit_live, axe_loaded, axe_phial_pending, axe_jump_recovery;
@@ -88,6 +89,7 @@ static bool bind_axe_blended(Word actor, enum AxeMove move, float start, unsigne
     axe_slot = slot;
     axe_transition = 0;
     axe_commands = axe_next_hit = 0;
+    axe_move_direction = 0;
     axe_link = (struct InputLink){0};
     axe_release_turn = 0;
     axe_art_slot = NO_ART_SLOT;
@@ -95,7 +97,7 @@ static bool bind_axe_blended(Word actor, enum AxeMove move, float start, unsigne
     axe_jump_recovery = move == AXE_SMASH && start == AXE_JUMP_RECOVERY_START;
     axe_loaded = (move == AXE_ELEMENT_ONE || move == AXE_ELEMENT_TWO) &&
         FIELD(uint8_t, actor, 0x2b82) != 0;
-    if (axe_loaded) call(0x2ad4f4, actor, (Word)-1, 0, 0);
+    if (axe_loaded) change_phials(actor, -1);
     if (axe_move == AXE_SAW_CUT) {
         if (FIELD(Word, actor, CB_FORM)) set_blade_form(actor, 0);
         set_saw_buff(actor);
@@ -231,6 +233,7 @@ static void read_axe_commands(Word actor, const struct AxeMotion *motion, float 
     unsigned held = FIELD(uint16_t, actor, HUNTER_HELD);
     unsigned pressed = FIELD(uint16_t, actor, HUNTER_PRESSED);
     unsigned chord = BUTTON_X | BUTTON_A;
+    if (pressed & BUTTON_A) axe_move_direction = expansion_direction(actor);
 
     if (in_input_window(frame, recovery_start, 0, recovery_pre)) {
         if (pressed & BUTTON_B) {
@@ -291,6 +294,7 @@ static bool commit_axe_command(Word actor, const struct AxeMotion *motion, float
     if (commands & (1u << AXE_EVADE)) {
         axe_commands &= ~(1u << AXE_EVADE);
         if (FIELD(float, actor, ROLL_STAMINA) >= 150.f) {
+            if (expansion_step(actor, axe_evade_heading)) return true;
             close_axe_hit(actor);
             axe_actor = 0;
             request_rise_roll(actor, axe_evade_heading);
@@ -348,6 +352,14 @@ static bool update_axe(Word actor)
         if (FIELD(Word, actor, CB_FORM) || FIELD(uint8_t, actor, PHYSICS_MODE) != 0 ||
             !(FIELD(uint8_t, actor, DRAWN) & 1)) return false;
         unsigned action = FIELD(uint16_t, actor, ACTION_NO);
+        /* GU already chooses the advancing carrier on direction+A. Bypass
+           its rush cue as well as the expansion's directional discharge. */
+        if (action == 39 && !book_slide_enabled(actor) && !weapon_commands_suppressed(actor)) {
+            next_axe_at_blended(actor,AXE_ELEMENT_ONE,0.f,8);
+            return true;
+        }
+        if ((action == 20 || action == 39) && !weapon_commands_suppressed(actor) &&
+            expansion_move(actor,0,0.f,expansion_direction(actor))) return true;
         for (unsigned i = 0; i < AXE_RELEASE; ++i) {
             if (action == axe_motions[i].action) {
                 if (i == AXE_RUSH || i == AXE_RUSH_CUE) face_heading(actor, input_heading(actor));
@@ -373,6 +385,7 @@ static bool update_axe(Word actor)
     }
     update_axe_hit(actor, motion, frame);
     read_axe_commands(actor, motion, frame);
+    if (expansion_axe_input(actor, frame)) return true;
     if (!commit_axe_command(actor, motion, frame) &&
         (axe_move == AXE_ELEMENT_TWO ? blade_exit_due(actor, frame, motion->length) : frame >= motion->length))
         finish_axe(actor, 1, 0);

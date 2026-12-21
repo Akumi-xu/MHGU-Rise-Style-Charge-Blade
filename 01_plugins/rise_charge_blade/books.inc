@@ -179,8 +179,9 @@ static bool write_book_selection(unsigned page, unsigned slot, unsigned value)
 
 static bool book_slide_enabled(Word actor)
 {
-    return actor != book_session.actor ||
-        !(skill_save.options & (1u << (2 * book_session.character + book_session.page)));
+    unsigned page = actor && actor == scroll_book_actor && scroll_blue ? 1u : 0u;
+    if (!actor || actor != book_session.actor) return !book_selection(page, BOOK_SLOTS);
+    return !(skill_save.options & (1u << (2 * book_session.character + page)));
 }
 
 static void update_book_arts(Word actor)

@@ -8,7 +8,9 @@ struct ChargeGlow {
 };
 enum ChargeGlowIndex {
     SHIELD_SPARK, SWORD_CHARGE_SPARK, SWORD_POWER, SHIELD_POWER, SAW_POWER, MORPH_LOCK, SWORD_IGNITE,
-    ROTOR_HOT, ROTOR_RED, SHIELD_PHIAL,
+    ROTOR_HOT, ROTOR_RED, EX_FLAME, EX_EMBER, EX_CORE, EX_CHARGE, EX_JET, EX_PULSE,
+    EX_CLASH, EX_RING, EX_WAVE, EX_SWITCH, EX_RELEASE, EX_STAGE0, EX_STAGE1, EX_STAGE2,
+    EX_STAGE3, EX_STAGE4, EX_STAGE5, EX_STAGE3_RELEASE, SHIELD_PHIAL,
     CHARGE_GLOW_COUNT = SHIELD_PHIAL + SHIELD_PHIAL_EFFECTS };
 static struct ChargeGlow charge_glows[CHARGE_GLOW_COUNT];
 static Word charge_glow_actor, charge_glow_manager;
@@ -121,6 +123,24 @@ static const struct {
     [MORPH_LOCK] = {&lock_flash_resource, LOCK_FLASH_UID},
     [SHIELD_SPARK] = {&shield_spark_resource, SHIELD_SPARK_UID},
     [SWORD_CHARGE_SPARK] = {&sword_charge_spark_resource, SWORD_CHARGE_SPARK_UID},
+    [EX_FLAME] = {&expansion_lights[0],0x3f20},
+    [EX_EMBER] = {&expansion_lights[1],0x3f21},
+    [EX_CORE] = {&expansion_lights[2],0x3f22},
+    [EX_CHARGE] = {&expansion_lights[3],0x3f23},
+    [EX_JET] = {&expansion_lights[4],0x3f24},
+    [EX_PULSE] = {&expansion_lights[5],0x3f25},
+    [EX_CLASH] = {&expansion_lights[6],0x3f26},
+    [EX_RING] = {&expansion_lights[7],0x3f27},
+    [EX_WAVE] = {&expansion_lights[8],0x3f28},
+    [EX_SWITCH] = {&expansion_lights[9],0x3f29},
+    [EX_RELEASE] = {&expansion_lights[10],0x3f2a},
+    [EX_STAGE0] = {&expansion_lights[11],0x3f2b},
+    [EX_STAGE1] = {&expansion_lights[12],0x3f2c},
+    [EX_STAGE2] = {&expansion_lights[13],0x3f2d},
+    [EX_STAGE3] = {&expansion_lights[14],0x3f2e},
+    [EX_STAGE4] = {&expansion_lights[15],0x3f2f},
+    [EX_STAGE5] = {&expansion_lights[16],0x3f30},
+    [EX_STAGE3_RELEASE] = {&expansion_lights[17],0x3f31},
 };
 
 static bool source_sword_charge_spark_ready(void)
@@ -200,9 +220,11 @@ static Word shield_effect_joint(Word model, unsigned bone)
 }
 
 #include "discharge_rotor.inc"
+#include "expansion_fx.inc"
 
 static bool charge_light_point(Word actor, unsigned index, float at[3])
 {
+    if (index>=EX_FLAME && index<SHIELD_PHIAL) return ex_light_position(actor,index,at);
     Word model = FIELD(Word, actor, index == SWORD_CHARGE_SPARK || index == SWORD_POWER || index == SWORD_IGNITE ? 0x23a0 : 0x23a4);
     if (!model || FIELD(Word, model, 0x30) != actor) return false;
     if (index == ROTOR_HOT || index == ROTOR_RED)
@@ -257,13 +279,23 @@ static bool charge_light_point(Word actor, unsigned index, float at[3])
     return false;
 }
 
-static bool charge_glow_position(Word effect, Word resource, float at[3])
+static bool charge_glow_position(Word effect, Word resource, float at[3], float scale[2])
 {
     if (!charge_glow_actor || charge_glow_manager != FIELD(Word, base, 0x18509e8)) return false;
     for (unsigned i = 0; i < CHARGE_GLOW_COUNT; ++i) {
         struct ChargeGlow *glow = &charge_glows[i];
         if (charge_glow_resource(i) != resource || charge_glow_child(glow, resource) != effect) continue;
         bool visible = charge_light_point(charge_glow_actor, i, at);
+        if (visible && i>=EX_FLAME && i<SHIELD_PHIAL) {
+            ex_light_scale(charge_glow_actor,i,scale);
+#ifdef RISE_CB_TRACE_FEEDBACK
+            if (!glow->drawn) {
+                forge_log(1,"[rise-cb] expansion light %u drawn slot %u F%.1f",i-EX_FLAME,
+                    current_blade_slot(charge_glow_actor),(double)FIELD(float,charge_glow_actor,MAIN_FRAME));
+                glow->drawn=true;
+            }
+#endif
+        }
         if (visible && i == SAW_POWER) {
             /* Edge-on, keep only the two rotating 3D tooth strips. A full
                camera-facing ring would float above the flat of the axe. */
@@ -331,8 +363,9 @@ static void update_charge_glows(Word actor)
         !(sword_active(actor) && sword_move==SWORD_PRESSURE && f<SWORD_ATTACH_END);
     bool release_spin = drawn && discharge_rotor_active(actor);
     enabled[ROTOR_HOT]=enabled[ROTOR_RED]=release_spin;
-    enabled[SAW_POWER] = drawn && !sword && !release_spin && saw_buff_active(actor) && saw_teeth_visible(actor);
+    enabled[SAW_POWER] = drawn && !sword && !release_spin && saw_driven(actor) && saw_teeth_visible(actor);
     enabled[SHIELD_POWER] = (sword && red && !loading) || (compress && f>=19.f && f<42.f) || loading;
+    if (drawn) ex_light_windows(actor,f,red,enabled);
     int phial = drawn ? shield_phial_layer(actor, red) : -1;
     if (phial >= 0) enabled[phial] = true;
     for (unsigned i = 0; i < CHARGE_GLOW_COUNT; ++i) {
@@ -557,7 +590,23 @@ static bool show_phial_visual(Word actor, const float at[3], enum PhialProfile p
         ground[1]=phial_floor(actor,at[0],at[1],at[2]);
         at=ground;
     }
-    if (!saed_impact_resource || !wire_handle || wire_manager != FIELD(Word, base, 0x18509e8)) return false;
+    if (!wire_handle || wire_manager != FIELD(Word, base, 0x18509e8)) return false;
+#ifdef CB_EXPANSION_MOUNTS
+    /* Every discharge uses the new bolt, including elemental and counter
+       rows. Visual selection must not change the shell's combat profile. */
+    bool slam=profile==PHIAL_SAED_SLAM || profile==PHIAL_SAED_COUNTER_SLAM;
+    if (slam || (profile>=PHIAL_SAED_IMPACT && profile<=PHIAL_SAED_COUNTER_ELEMENT)) {
+        float center[3]={at[0],slam ? phial_floor(actor,at[0],at[1],at[2])+65.f : at[1]+35.f,at[2]};
+        emit_phial_visual(actor,center,0x3f32,profile);
+        if (!slam) {
+            add_impact_wave(actor,at,profile,0);
+            center[1]=at[1]+14.f;
+            schedule_phial_visual(actor,center,0x3f33,SAED_FLASH_LEAD,profile);
+        }
+        return true;
+    }
+#endif
+    if (!saed_impact_resource) return false;
     if (profile==PHIAL_SAED_SLAM || profile==PHIAL_SAED_COUNTER_SLAM) {
         float hit[3]={at[0],phial_floor(actor,at[0],at[1],at[2])+65.f,at[2]};
         bool burst=emit_phial_visual(actor,hit,SAED_SLAM_UID,profile);

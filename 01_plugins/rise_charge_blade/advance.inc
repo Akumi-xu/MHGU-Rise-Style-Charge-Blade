@@ -209,6 +209,11 @@ static bool update_advance(Word actor)
             set_main_motion_rate(actor, advance_recovery ? 1.f : 1.3f);
             continue;
         }
+        if (i == ADVANCE_A && expansion_direction(actor) && expansion_enabled(actor) && book_slide_enabled(actor)) {
+            set_main_motion_rate(actor,1.f);
+            advance_actor = 0;
+            return expansion_move(actor,0,frame,expansion_direction(actor));
+        }
         /* 4299 enters 332 from X with a shorter blend than the weapon
            button. MOT331 first presents F1 and exits at F31 into ED II. */
         if (window->motion && !play_blade_motion_blended(actor, window->motion, 1.f, 1.f,

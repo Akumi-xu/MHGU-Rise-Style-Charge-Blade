@@ -19,7 +19,7 @@ def c_pose(position, rotation):
     return "{{" + c_values(position) + "}, {" + c_values(rotation) + "}}"
 
 
-def write_draw_mounts(output):
+def write_draw_mounts(output, expansion=None):
     source = Pak(RISE_PAK)
     try:
         data = source.data(87161)
@@ -36,7 +36,19 @@ def write_draw_mounts(output):
     holds = {s.motion_id: weapon_hold_properties(s.payload.value) for s in document.slots if s.payload}
     poses, samples, clips = {}, [], []
     weapon_slots = equipment_slot_map()
-    for motion, slot in MOTIONS + EXTENDED_MOTIONS:
+    jobs = [(motion, slot, body, holds) for motion, slot in MOTIONS + EXTENDED_MOTIONS]
+    if expansion:
+        from build_expansion_motions import ExpansionBody, BODY_SLOTS, WEAPON_SLOTS
+        raw = (expansion / "plw_chargeaxe_100.motlist.528").read_bytes()
+        pc = ExpansionBody(raw)
+        doc = MHR_MOTION_FORMAT_CODEC.parse(raw, label="plw_ChargeAxe_100.motlist.528")
+        pc_holds = {s.motion_id: weapon_hold_properties(s.payload.value)
+                    for s in doc.slots if s.payload and s.motion_id in BODY_SLOTS}
+        weapon_slots.update(WEAPON_SLOTS)
+        weapon_slots[658] = WEAPON_SLOTS[657]
+        jobs.extend((motion, slot, pc, pc_holds) for motion, slot in BODY_SLOTS.items())
+        lines.append("#define CB_EXPANSION_MOUNTS 1")
+    for motion, slot, body, holds in jobs:
         meta = body.motions[motion]
         frames = int(meta["frames"])
         if meta["fps"] != 60 or frames != meta["frames"]:

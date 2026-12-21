@@ -1,0 +1,83 @@
+static struct {
+    Word actor;
+    float time, gauge_fraction;
+    unsigned original_capacity, original_level, sword_gauge;
+    float original_time;
+    bool extended, had_sword_hit, boosted;
+} recovery;
+static Word expansion_meter;
+
+static bool saw_buff_active(Word actor);
+static void close_saw_attack(Word actor);
+static void update_saw_hit(Word actor, uint16_t parent, bool live, unsigned row, unsigned buttons, bool airdash);
+static bool expansion_start(Word actor, unsigned mot);
+static bool expansion_bound(Word actor);
+static bool expansion_release_input(Word actor, bool super, float frame);
+static bool expansion_aed_input(Word actor, float frame);
+static bool expansion_axe_input(Word actor, float frame);
+static bool expansion_recoil_input(Word actor, float frame);
+static bool expansion_armor(Word actor, float frame);
+static bool expansion_counter(Word actor, float frame);
+static unsigned expansion_direction(Word actor);
+static unsigned ex_direction_from(Word actor, uint16_t heading);
+static bool expansion_move(Word actor, unsigned from, float frame, unsigned direction);
+static bool expansion_step(Word actor, uint16_t desired);
+/* Original Limit Break III (13D5954). GU recomputes the cap during its
+ * own update, so use all three fields and preserve an earlier active art. */
+enum { LIMIT_LEVEL = 0x334c, LIMIT_TIMER = 0x3330 };
+static unsigned expansion_capacity(Word actor)
+{
+    return FIELD(uint8_t, actor, PHIAL_CAPACITY);
+}
+
+static unsigned expansion_count(Word actor)
+{
+    return FIELD(uint8_t, actor, 0x2b82);
+}
+
+static void change_phials(Word actor, int delta)
+{
+    if (delta) call(0x2ad4f4, actor, (Word)delta, 0, 0);
+}
+
+static void expansion_set_capacity(Word actor, bool ten)
+{
+    if (!actor || recovery.actor != actor) return;
+    unsigned current = expansion_capacity(actor);
+    if (ten) {
+        if (!current || current > 10) return;
+        if (!recovery.extended) {
+            recovery.original_capacity = current;
+            recovery.original_level = FIELD(Word, actor, LIMIT_LEVEL);
+            recovery.original_time = FIELD(float, actor, LIMIT_TIMER);
+        }
+        FIELD(uint8_t, actor, PHIAL_CAPACITY) = 10;
+        FIELD(Word, actor, LIMIT_LEVEL) = 3;
+        FIELD(float, actor, LIMIT_TIMER) = recovery.time > 30.f ? recovery.time + 2.f : 32.f;
+    } else if (recovery.extended && FIELD(Word, actor, LIMIT_LEVEL) == 3) {
+        bool expired = recovery.original_level && recovery.original_time <= 0.f;
+        unsigned cap = expired ? 5 : recovery.original_capacity;
+        FIELD(Word, actor, LIMIT_LEVEL) = expired ? 0 : recovery.original_level;
+        FIELD(float, actor, LIMIT_TIMER) = expired ? 0.f : recovery.original_time;
+        FIELD(uint8_t, actor, PHIAL_CAPACITY) = cap;
+        if (expansion_count(actor) > cap) change_phials(actor, (int)cap - (int)expansion_count(actor));
+    }
+    recovery.extended = ten;
+}
+
+static void expansion_charge(Word actor, bool large)
+{
+    change_phials(actor, large ? (int)expansion_capacity(actor) : 3);
+    FIELD(Word, actor, SWORD_GAUGE) = 0;
+}
+
+/* Both full-release FSMs select the normal small/large load. A dry
+   action and an already-full magazine must leave the gauge untouched. */
+static unsigned full_release_load(Word actor)
+{
+    unsigned count = expansion_count(actor);
+    unsigned load = sword_load_action(actor);
+    if (count >= expansion_capacity(actor) || (load != 35 && load != 3)) return 0;
+    expansion_charge(actor, load == 35);
+    return expansion_count(actor) - count;
+}

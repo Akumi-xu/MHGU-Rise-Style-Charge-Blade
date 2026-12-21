@@ -61,6 +61,21 @@ static bool saw_buff_active(Word actor)
         (FIELD(uint8_t, actor, DRAWN) & 1);
 }
 
+/* MOT659 turns the shield even without a spinning axe buff. Only visual
+ * and sound consumers use this predicate. Tooth damage still requires the buff. */
+static bool saw_driven(Word actor)
+{
+    return saw_buff_active(actor) || (actor && current_blade_slot(actor)==461 &&
+        expansion_bound(actor) && FIELD(float,actor,MAIN_FRAME)>=68.f);
+}
+
+static bool saw_extra_rotation(unsigned slot, float frame)
+{
+    return (slot==86 && frame>=25.f && frame<=112.f) || (slot==117 && frame<=100.f) ||
+        (slot==226 && frame<=150.f) || (slot==433 && frame>=18.f && frame<=140.f) ||
+        (slot==461 && frame>=68.f);
+}
+
 /* The special sub-weapon MOTs run on game ticks. The saw hit slows the
    hunter's swing, not the teeth. The activation and silkbind equipment
    clips have their own pivot, which must not be replaced by a static pose. */
@@ -69,7 +84,8 @@ static void update_saw_rotor(Word actor)
     unsigned slot = actor ? current_blade_slot(actor) : 0;
     /* A release owns a dedicated weapon assembly from its first cue.
        Do not let 702 from the previous axe swing override it until F31. */
-    if (!saw_buff_active(actor) || release_active(actor) || slot==SAED_AIR_ATTACK_SLOT || slot==SAED_AIR_LOOP_SLOT ||
+    bool extra_aed = slot == 86 && expansion_enabled(actor);
+    if (!saw_driven(actor) || (release_active(actor) && !extra_aed) || slot==SAED_AIR_ATTACK_SLOT || slot==SAED_AIR_LOOP_SLOT ||
             slot==40 || slot==41 || slot==42 ||
             slot==SAW_PREP_SLOT || SHIELD_WINDOW(actor,saw_ribbon_windows)) {
         saw_rotor_clip=0;
@@ -77,6 +93,12 @@ static void update_saw_rotor(Word actor)
         return;
     }
     bool run=SHIELD_WINDOW(actor,saw_run_windows) || actor==saw_attack_actor;
+    if (saw_extra_rotation(slot,FIELD(float,actor,MAIN_FRAME)) && expansion_enabled(actor)) run = true;
+    if ((slot >= 434 && slot <= 437) || slot == 448 ||
+        (slot >= 451 && slot <= 458)) {
+        float frame = FIELD(float,actor,MAIN_FRAME);
+        run |= frame >= 17.f && frame <= 105.f;
+    }
     float dt=FIELD(float,actor,0x1c);
     if (!(dt>0.f && dt<=4.f)) return;
     if (run && saw_rotor_clip!=SAW_LOOP) {
@@ -105,7 +127,7 @@ static void update_saw_rotor(Word actor)
 static bool saw_teeth_visible(Word actor)
 {
     if (SHIELD_WINDOW(actor,saw_ribbon_windows)) return true;
-    if (!saw_buff_active(actor)) return false;
+    if (!saw_driven(actor)) return false;
     if (current_blade_slot(actor)==40) return FIELD(float,actor,MAIN_FRAME)<98.f;
     return saw_rotor_clip==SAW_LOOP || (saw_rotor_clip==SAW_COAST && saw_visual_frame<45.f);
 }
@@ -120,7 +142,7 @@ static void update_saw_hit(Word actor, uint16_t parent, bool live, unsigned row,
         saw_extra_counted = true;
         if (++saw_refill_hits == SAW_HITS_PER_PHIAL) {
             saw_refill_hits = 0;
-            call(0x2ad4f4, actor, 1, 0, 0);
+            change_phials(actor, 1);
         }
         play_blade_rumble(actor, rumble_guard_saw);
     }
@@ -153,6 +175,13 @@ static void update_saw_hit(Word actor, uint16_t parent, bool live, unsigned row,
         call(0x2b7240, actor, 1, row, 3);
         /* Air Dash must leave each swing without another hitstop from its teeth. */
         if (airdash) FIELD(Word, actor, WEAPON_CONTACT_FLAGS + extra) &= ~CONTACT_APPLIES_HITSTOP;
+        else if (expansion_enabled(actor)) {
+            /* 36DB68 dispatches slow contact (0x400) to +7F4.
+               GU doubles the HDP time. Never change the parent hit. */
+            FIELD(uint8_t, actor, WEAPON_CONTACT_FLAGS + extra) |= CONTACT_APPLIES_HITSTOP;
+            FIELD(uint16_t, actor, 0x3020 + extra + 0x36) |= 0x400;
+            FIELD(uint8_t, actor, 0x3020 + extra + 0x6c) = 3;
+        }
         arm_pin_axe_hit(actor, 1);
         FIELD(float, actor, WEAPON_HIT_DELAY + extra) = 0.f;
         FIELD(uint16_t, actor, HIT_MOTION_VALUE + extra) = 7;

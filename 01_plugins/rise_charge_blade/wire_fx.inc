@@ -95,6 +95,17 @@ enum { READY_FLASH_UID=SW_UID_CAST, READY_LIGHT_UID=SW_UID_CAST_GLOW,
 static Word rotor_tip_resource[2];
 enum { ROTOR_HOT_UID=0x3eda, ROTOR_RED_UID=0x3edb };
 static Word red_shield_resource, lock_flash_resource;
+static const char *const expansion_light_files[] = {
+    "effect/rise_cb/ex_flame","effect/rise_cb/ex_ember","effect/rise_cb/ex_core",
+    "effect/rise_cb/ex_charge","effect/rise_cb/ex_jet","effect/rise_cb/ex_pulse",
+    "effect/rise_cb/ex_clash","effect/rise_cb/ex_ring","effect/rise_cb/ex_wave",
+    "effect/rise_cb/ex_switch","effect/rise_cb/ex_release",
+    "effect/rise_cb/ex_4740","effect/rise_cb/ex_4741","effect/rise_cb/ex_4742",
+    "effect/rise_cb/ex_4731","effect/rise_cb/ex_4743","effect/rise_cb/ex_4739",
+    "effect/rise_cb/ex_4733"
+};
+enum { EX_LIGHT_COUNT=sizeof(expansion_light_files)/sizeof(*expansion_light_files) };
+static Word expansion_lights[EX_LIGHT_COUNT];
 enum { RED_SHIELD_UID=0x3ed4, LOCK_FLASH_UID=0x3ed5 };
 static Word saw_rim_resource, vent_plume_resource, red_sword_resource, saed_impact_resource;
 static Word saed_gu_core_resource, saed_gu_electric_resource;
@@ -139,6 +150,7 @@ static bool load_wire_fx(void)
     unsigned count = FIELD(Word, wire_archive, 0x68);
     if (!objects || !count) return false;
     Word pel = 0;
+    for (unsigned j=0;j<EX_LIGHT_COUNT;++j) expansion_lights[j]=0;
     for (unsigned i = 0; i < count; ++i) {
         Word object = FIELD(Word, objects, 4 * i);
         if (!object) return false;
@@ -151,6 +163,8 @@ static bool load_wire_fx(void)
         if (!(child & 1)) return false;
         if (wire_path_matches(object, "effect/rise_cb/shield_power")) red_shield_resource = object;
         if (wire_path_matches(object, "effect/rise_cb/lock_flash")) lock_flash_resource = object;
+        for (unsigned j=0;j<EX_LIGHT_COUNT;++j)
+            if (wire_path_matches(object,expansion_light_files[j])) expansion_lights[j]=object;
         for (unsigned layer = 0; layer < SOURCE_BODY_COUNT; ++layer)
             if (wire_path_matches(object, source_body_fx[layer].path)) source_body_resources[layer] = object;
         for (unsigned flash = 0; flash < TORSO_COUNT; ++flash)
@@ -329,7 +343,7 @@ static void draw_wirebug_glow(Word generator, Word render, Word pass, Word outpu
     } else if (resource && body_feedback_position(effect, resource, mark, guard_scale)) {
         point = mark;
     } else if (resource && is_equipment_light(resource)) {
-        if (!charge_glow_position(effect, resource, mark)) return;
+        if (!charge_glow_position(effect, resource, mark, guard_scale)) return;
         point = mark;
     } else if (wirebug_glow.kind == travel_wire.kind && wirebug_child_matches(effect, wirebug_glow.resource) &&
             wirebug_glow_child() == effect) {

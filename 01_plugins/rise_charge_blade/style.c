@@ -284,6 +284,7 @@ static unsigned cb_skill_level(enum CbSkill skill);
 #include "counter.inc"
 #include "books.inc"
 #include "redirection.inc"
+#include "expansion_camera.inc"
 #ifdef RISE_LS_ITEMS
 #include "rise_item_bindings.inc"
 #endif
@@ -415,7 +416,12 @@ static void install(void)
         }
     }
     installed = true;
+#ifdef CB_EXPANSION_MOUNTS
+    cb_install_lens();
+    forge_log(1, "[rise-cb] equipment style ready / 1.6.4 expansion");
+#else
     forge_log(1, "[rise-cb] equipment style ready / 1.5.5");
+#endif
 }
 
 EXPORT void forge_onInit(void)
@@ -426,11 +432,27 @@ EXPORT void forge_onInit(void)
 static void cb_passive_timers(Word actor, bool pause_wire)
 {
     float step = cb_passive_step(actor);
-    if (actor != sword_buff_actor || sword_buff_left <= step) {
+    float sword_step = step;
+#ifdef CB_EXPANSION_MOUNTS
+    /* Preserve sword time only while the powered axe is actually drawn.
+       Changing books in the same form must not continually grant the saw. */
+    static Word shared_axe;
+    bool axe = actor && !FIELD(Word, actor, CB_FORM) && (FIELD(uint8_t,actor,DRAWN)&1);
+    if (axe && actor == sword_buff_actor && sword_buff_left > 0.f && expansion_enabled(actor)) {
+        if (shared_axe != actor) set_saw_buff(actor);
+        sword_step = 0.f;
+    }
+#ifdef RISE_CB_TRACE_FEEDBACK
+    if (actor && shared_axe != (axe ? actor : 0) && sword_buff_active(actor))
+        forge_log(1,"[rise-cb] linked form axe=%u saw=%u sword=%.1f",axe,saw_buff_active(actor),(double)sword_buff_left);
+#endif
+    shared_axe = axe ? actor : 0;
+#endif
+    if (actor != sword_buff_actor || sword_buff_left <= sword_step) {
         sword_buff_left = 0.f;
         sword_buff_actor = 0;
     } else {
-        sword_buff_left -= step;
+        sword_buff_left -= sword_step;
     }
     if (!pause_wire && book_session.actor == actor) tick_wirebugs(step);
 }
@@ -485,6 +507,10 @@ EXPORT void forge_onUpdate(float dt)
     if (!is_rise_tag(current_tag())) {
         cb_update_skills(0);
         update_cb_hud(0);
+        expansion_tick(0);
+#ifdef CB_EXPANSION_MOUNTS
+        cb_update_lens(0);
+#endif
         update_scroll_hud(0, 0.f);
         stop_wirefall_recovery_clock(0);
         update_weapon_audio(0);
@@ -536,6 +562,10 @@ EXPORT void forge_onUpdate(float dt)
     Word manager = FIELD(Word, base, PLAYER_MANAGER);
     Word actor = manager ? call(LOCAL_ACTOR, manager, 0, 0, 0) : 0;
     if (!combat_active(actor)) {
+        expansion_tick(0);
+#ifdef CB_EXPANSION_MOUNTS
+        cb_update_lens(0);
+#endif
         cb_update_skills(0);
         update_cb_hud(0);
         update_scroll_hud(0, 0.f);
@@ -615,6 +645,10 @@ EXPORT void forge_onUpdate(float dt)
     update_sheathe_follow(actor, false);
 #endif
     cb_passive_timers(actor, scroll_menu_open() || (dash_bound(actor) && wiredash.phase == DASH_HANG));
+    expansion_tick(actor);
+#ifdef CB_EXPANSION_MOUNTS
+    cb_update_lens(actor);
+#endif
     /* The style can become active after GU has already bound its standing loop. */
     if (is_action(actor, 1, 0) && (FIELD(uint8_t, actor, DRAWN) & 1)) {
         unsigned slot = standing_motion(actor);

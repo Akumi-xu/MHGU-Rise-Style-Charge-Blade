@@ -23,6 +23,7 @@ static unsigned load_action, load_buffer, load_art_slot;
 static struct InputLink load_link;
 static uint16_t load_heading;
 static bool load_committed;
+static bool load_manual_saw;
 
 static unsigned sword_load_action(Word actor)
 {
@@ -99,6 +100,7 @@ static bool load_x_follow(Word actor, bool held)
         return true;
     }
     if (!stage_load(actor, LOAD_SAW_START)) return false;
+    load_manual_saw=false;
     set_blade_form(actor, 0);
     return true;
 }
@@ -171,6 +173,12 @@ static bool update_loading_commands(Word actor, float frame)
             load_actor = 0;
             perform_hunter_art(actor, &art);
         } else if (load_buffer & (1u << SWORD_COMBO)) {
+            /* 110 -> 309 redirected to 4252 on sustained X+A. A buffered
+             * tap retains the existing shield-thrust branch. */
+            if (load_phase == LOAD_NORMAL && (held & chord) == chord && expansion_enabled(actor)) {
+                load_actor = 0;
+                return begin_wound_release(actor);
+            }
             return stage_load(actor, LOAD_TO_SHIELD);
         } else if (!failed && (load_buffer & ((1u << SWORD_X) | (1u << SWORD_A))) &&
                    link_waiting(actor, &load_link, load_buffer) &&
@@ -209,9 +217,7 @@ static bool update_load(Word actor)
     float frame = FIELD(float, actor, MAIN_FRAME);
     bool x_held = FIELD(uint16_t, actor, HUNTER_HELD) & BUTTON_X;
     if (load_phase == LOAD_NORMAL && !load_committed && blade_exit_due(actor, frame, 40)) {
-        unsigned count = load_action == 35 ? FIELD(uint8_t, actor, PHIAL_CAPACITY) : 3;
-        call(0x2ad4f4, actor, count, 0, 0);
-        FIELD(Word, actor, SWORD_GAUGE) = 0;
+        expansion_charge(actor, load_action == 35);
         load_committed = true;
     }
     if (load_phase == LOAD_DRY_START) {
@@ -219,6 +225,21 @@ static bool update_load(Word actor)
         if (frame >= LOAD_DRY_START_END && (load_buffer & (1u << SWORD_X)))
             return load_x_follow(actor, x_held);
     }
+    /* MOT116's early guard shortcut owns simultaneous guard+A. The
+       spinning axe windup and hold must never enter the sword finisher. */
+    if (load_phase == PRESSURE_START && frame < 15.f && x_held && expansion_enabled(actor) &&
+        weapon_pressed(actor) && !weapon_commands_suppressed(actor) && contains_saw_motions(actor)) {
+        uint16_t yaw = FIELD(uint16_t,actor,HEADING);
+        int turn = limit_blade_turn((int16_t)(action_input_heading(actor)-yaw),5461);
+        if (!stage_load(actor,LOAD_SAW_START)) return false;
+        load_manual_saw=true;
+        face_heading(actor,yaw+turn);
+        set_blade_form(actor,0);
+        return true;
+    }
+    if ((load_phase == PRESSURE_START || load_phase == PRESSURE_LOOP) && x_held &&
+        FIELD(Word,actor,CB_FORM) && !weapon_commands_suppressed(actor) &&
+        (FIELD(uint16_t, actor, HUNTER_PRESSED) & BUTTON_A) && expansion_start(actor,641)) return true;
     if (load_phase == PRESSURE_START && !x_held) {
         if (frame >= 88.f) start_pressure_slash(actor);
         else return stage_load(actor, LOAD_TO_UP);

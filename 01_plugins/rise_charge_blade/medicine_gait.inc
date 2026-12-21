@@ -28,6 +28,9 @@ static const struct DrinkGaitClip drink_gaits[] = {
 static struct {
     enum DrinkGait gait;
     uint16_t heading_goal;
+#ifdef MOBILE_ITEM_DRIVER
+    float turn_boost;
+#endif
     float frame, blend_age, blend_duration, turn_fraction, stick_scale, entry_time;
     float blend_root_rate[2], root_rate[2];
     struct DrinkGaitPose blend_pose;
@@ -94,6 +97,9 @@ static void reset_drink_gait(Word actor)
     drink_gait.stick_scale = drink_gait.root_rate[0] = drink_gait.root_rate[1] = 0.f;
     drink_gait.entry_time = 0.f;
     drink_gait.heading_goal = FIELD(uint16_t, actor, HEADING);
+#ifdef MOBILE_ITEM_DRIVER
+    drink_gait.turn_boost = 0.f;
+#endif
 }
 
 static float drink_gait_weight(float age)
@@ -261,6 +267,19 @@ static uint16_t drink_gait_heading(Word actor, float step, bool moving)
     /* PlayerFsm2ActionAngleSpeed type 0 uses AngleSpeed.Run. */
     const float turn_per_frame = .09f * (65536.f / 6.28318530718f);
     float budget = step * turn_per_frame + drink_gait.turn_fraction;
+#ifdef MOBILE_ITEM_DRIVER
+    /* A roll commits the stick bearing immediately. Close large turns
+       during the drink instead of counter-rotating an accepted evade.
+       Leave small corrections and light-stick steering alone. */
+    float gap = (float)(turn < 0 ? -turn : turn);
+    float goal = moving && FIELD(uint16_t, actor, STICK_MAGNITUDE) >= 102 ?
+        (gap - 3641.f) / 6372.f : 0.f;
+    if (goal < 0.f) goal = 0.f;
+    if (goal > 1.f) goal = 1.f;
+    float rate = step * .38f;
+    drink_gait.turn_boost += (goal - drink_gait.turn_boost) * (rate < 1.f ? rate : 1.f);
+    budget += step * turn_per_frame * 1.35f * drink_gait.turn_boost * goal;
+#endif
     int limit = (int)budget;
     if (turn > limit || turn < -limit) {
         turn = turn < 0 ? -limit : limit;

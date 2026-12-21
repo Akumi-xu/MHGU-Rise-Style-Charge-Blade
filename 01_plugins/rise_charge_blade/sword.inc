@@ -111,6 +111,8 @@ static bool sword_guard_window(Word actor)
 {
     const struct SwordMotion *motion = &sword_motions[sword_move];
     float frame = FIELD(float, actor, MAIN_FRAME);
+    if ((sword_move == SWORD_CHARGE_CUE || sword_move == SWORD_CHARGE_START) &&
+        expansion_enabled(actor)) return frame <= (sword_move == SWORD_CHARGE_CUE ? 31.f : 61.f);
     return frame >= motion->point_start && frame < motion->point_end;
 }
 
@@ -138,6 +140,14 @@ static bool bind_sword_blended(Word actor, enum SwordMove move, float start, uns
     unsigned bound = private_motion_slot(actor, slot);
     if (!play_blade_motion_blended(actor, bound, slot < 256 ? start : 0.f, 1.f, blend)) return false;
     if (move == SWORD_ELEMENT_ROUND) cb_transform(actor, true);
+    if (move >= SWORD_SLIDE_FORWARD && move <= SWORD_SLIDE_RIGHT && expansion_enabled(actor)) {
+        /* Only MOT112..115. Read GU's active Evasion tier, once at entry.
+           Do not truncate an existing, longer invulnerability timer. */
+        int tier=(int)call(0x2a69dc,actor,0,0,0);
+        float duration=20.f+4.f*(tier>0 && tier<=3 ? tier : 0);
+        if (FIELD(float,actor,ROLL_INVULNERABILITY)<duration)
+            FIELD(float,actor,ROLL_INVULNERABILITY)=duration;
+    }
     sword_slot = bound;
     sword_actor = actor;
     sword_move = move;
@@ -226,11 +236,14 @@ static bool update_sword_charge(Word actor, float frame)
     return true;
 }
 
+static struct { Word actor; unsigned slot, factor; } ex_bonus;
 static uint16_t start_weapon_hit(Word actor, const struct WeaponHit *hit, unsigned mode, float frame)
 {
     call(0x2b7240, actor, 0, hit->row, mode);
     if (mode == 3 || mode == 6) arm_pin_axe_hit(actor, 0);
-    FIELD(uint16_t, actor, HIT_MOTION_VALUE) = hit->power;
+    unsigned multiplier = ex_bonus.actor == actor && ex_bonus.slot == current_blade_slot(actor) ?
+        ex_bonus.factor : 1;
+    FIELD(uint16_t, actor, HIT_MOTION_VALUE) = hit->power * multiplier;
     float remaining = hit->end - frame;
     if (FIELD(float, actor, WEAPON_HIT_TIME_LEFT) < remaining)
         FIELD(float, actor, WEAPON_HIT_TIME_LEFT) = remaining;

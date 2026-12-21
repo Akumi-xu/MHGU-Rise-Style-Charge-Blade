@@ -1,64 +1,26 @@
-# 崛起风格盾斧 / Rise-Style Charge Blade v1.5.6-Recomp
+# 崛起风格盾斧 / Rise-Style Charge Blade v1.6.4-Recomp
 
-[下载完整版 / Download Full](https://github.com/Akumi-xu/MHGU-Rise-Style-Charge-Blade/releases/download/v1.5.6-Recomp/Rise-Style-Charge-Blade_v1.5.6-Recomp-Full.zip) · [下载裁剪版 / Download ARC Trimmed](https://github.com/Akumi-xu/MHGU-Rise-Style-Charge-Blade/releases/download/v1.5.6-Recomp/Rise-Style-Charge-Blade_v1.5.6-Recomp-ARC-Trimmed.zip) · [发布页 / Release](https://github.com/Akumi-xu/MHGU-Rise-Style-Charge-Blade/releases/tag/v1.5.6-Recomp)
-
-支持替换技、疾替、翔虫受身和五选三的盾斧技能。
-
-Includes Switch Skills, Switch Skill Swap, Wirefall and a choice of three out of five Charge Blade skills.
+[安装包 / Installer](https://github.com/Akumi-xu/MHGU-Rise-Style-Charge-Blade/releases/download/v1.6.4-Recomp/Rise-Style-Charge-Blade_v1.6.4-Recomp-ARC-Trimmed.zip) · [招式演示 / Gameplay video](https://github.com/Akumi-xu/MHGU-Rise-Style-Charge-Blade/releases/download/v1.6.4-Recomp/Rise-Style-Charge-Blade_v1.6.4-Recomp-Demo.mp4) · [Release](https://github.com/Akumi-xu/MHGU-Rise-Style-Charge-Blade/releases/tag/v1.6.4-Recomp)
 
 ## 中文
 
-### v1.5.6 持续计时
+从 v1.5.6 升级可使用移动一解与二解、回剑滑斩、精准防御追击、上捞相杀、追加解放斩、超高压属性斩和全解放斩。电锯和超高压分开派生。剑斧挥击带金白色气流，超解与全解放改用青白落雷。
 
-红剑、翔虫、守势、撞针、延迟瓶爆和强化图标动画忽略异常模拟帧增量，避免计时倒退或提前结束。红剑到期清零。菜单和翔虫悬停仍暂停虫槽回复，红盾沿用游戏计时。
-
-### 既有功能
-
-- **电锯回瓶**　地面和空中冲刺共用计数，每 5 次追加锯击命中回 1 瓶。主斧和挥空不计，回剑或收刀后重新累计。
-- **空中冲刺**　剑、斧起手到第二斧、滑翔和瓶爆后撤期间过滤怪物身体的水平推力，落地逐步恢复。攻击伤害与地形碰撞保留。
-- **强化 HUD**　内嵌《曙光》剑、盾、斧图标与强化闪光。红剑和红盾在最后 5 秒闪烁。升级时请移走整个旧版目录，避免残留 HUD 文件。
-- **撞针**　钉入点向受击部位内收，标记随部位移动并随叠层变大。
-
-### 操作提示
-
-- **突进斩接蓄力二连斩**　移动拔剑时可以提前按住 A。持剑按 X+A 突进后，松开 X 并保持 A。摇杆回中，等蓄力闪光后松开 A。蓄力时长和松键时机不变，开启移动斩时方向+A 仍可派生移动斩。
-- **盾牌变形**　修复普通变形和反击特化变形时盾牌偏离斧柄的问题，包括高速变形时的短暂错位。
-- **空中冲刺电锯**　先用高压回填斧斩开启电锯，再按 ZL+X 发动空中冲刺，持续按住 X。ZL 可松开或按住，两斧接触目标时都能追加锯击。要接空中超解，红盾下松开起手组合，再按 X+A。
-
-### 安装、设置与卸载
-
-使用 MHGU 1.4.0 和支持 Forge 的 Recomp。两个版本仅选一个。完整版无需运行时合并，裁剪版需要支持 ARC 差分合并。不确定时选择完整版。关闭游戏，备份存档，把旧版盾斧和冲突的盾斧动作 MOD 移出 mods。只启用一份盾斧。解压后路径应为 `mods/RiseChargeBlade/romfs/nativeNX/`。包内含共用翔虫资源，可单装。
-
-装备盾斧，在道具箱「更改风格・狩技」选择崛起风格，按 A 配置替换技。书页按 X 可设置肩键、移动斩、按键提示和技能。卸载前先切回原版风格，退出游戏后移除 MOD。
-
-**验证范围**　Windows Recomp 单人训练使用诊断副本预设红剑和第一虫槽，871 次采样覆盖倒地、起身和再次受击。两项计时连续，未见重复扣时。ARM 模拟覆盖异常增量和到期。交付插件通过编译和重定位检查，未单独实机复跑。其他计时项目未逐项实测，Android 和联机未测。
+- 红盾下用超高压消耗五瓶，短时扩容至十瓶。装瓶后再用剑攻击积能，超解收招时按 X+A 接全解放。剑能量不足 30 不补瓶，30～45 加三瓶，达到 46 补至上限。
+- 适用于 MHGU 1.4.0 和支持 ARC 差分合并的 Recomp。本版只提供差分包。退出游戏，将旧版整个目录移到 mods 外，将新包的 romfs 放入 mods/RiseChargeBlade/。仅启用一份，无需另装 PC 原 MOD。
+- 装备盾斧，在道具箱选择崛起风格，按 A 设置替换技，在书页按 X 进入设置。移动斩按红蓝书分别设置。卸载前切回原版风格，退出后移走目录。
+- Windows Recomp 0.23.4、Forge 2.0.0 单人 60 fps 实测剑斧刀光、切书、开锯、相杀和正常连招十瓶补充。未验证 Android、联机、实体手柄或其他 MOD 混装。
 
 ## English
 
-### v1.5.6 Passive timers
+Since v1.5.6, the move set adds moving Element Discharges I and II, a slide back to sword, a perfect guard follow-up, rising slash clashes, an AED follow-up, a high-pressure finisher and Full Release. Spinning axe and the finisher have separate inputs. Gold-white trails follow swings, and blue-white lightning marks SAED and Full Release.
 
-Charged Sword, Wirebugs, Offensive Guard, Firing Pin, delayed phial bursts and buff icon animations now ignore invalid simulation steps to prevent reversed or premature countdowns. Sword charge clears at expiry. Menus and midair hangs still pause Wirebug recovery. Shield charge uses the game timer.
+- With a charged shield, spend five phials on the high-pressure finisher to raise capacity to ten temporarily. Build sword energy again after loading. Press X+A during SAED recovery for Full Release. Energy below 30 loads nothing, 30–45 adds three, and 46 or more fills to capacity.
+- Requires MHGU 1.4.0 and Recomp with partial ARC merging. This release provides the ARC-Trimmed build only. Close the game, move the old folder outside mods and place romfs in mods/RiseChargeBlade/. Enable one copy. The original PC mod is unnecessary.
+- Equip a Charge Blade and select Rise Style at the Item Box. Press A for Switch Skills and X on a scroll for settings. Sliding Slash is independent per scroll. To uninstall, return to a stock style, quit and remove the folder.
+- Tested at 60 fps in Windows Recomp 0.23.4 single player with Forge 2.0.0, covering trails, scroll swaps, spinning axe, clashes and ten-phial reloads in normal combos. Android, multiplayer, physical controllers and mixed mod setups remain untested.
 
-### Existing features
-
-- **Spinning axe**　Every five extra saw hits restore one phial across ground attacks and Air Dash. Primary swings and misses do not count. Switching back to sword mode or sheathing resets progress.
-- **Air Dash**　Horizontal monster body push is suppressed from either startup through both swings, glide and phial recoil. It returns gradually on landing. Attack damage and terrain collision remain active.
-- **Weapon HUD**　Embedded Sunbreak sword, shield and axe icons flash on activation. Sword and shield blink during the last five seconds. Remove the entire previous mod folder to avoid leftover HUD files.
-- **Firing Pin**　Marks sit farther inside the struck part, follow its movement and grow with each stack.
-
-### Controls
-
-- **Forward Slash into Charged Double Slash**　Hold A early during a moving sword draw. For a drawn X+A Forward Slash, release X and keep holding A. Center the stick, then release A at the charge flash. Charge duration and release timing are unchanged. A direction plus A still triggers Sliding Slash when enabled.
-- **Shield alignment**　The shield now seats on the axe handle during Morph Slash and Counter Morph Slash. This also fixes brief misalignment with Rapid Morph.
-- **Air Dash saw hits**　Activate Condensed Spinning Slash, then use ZL+X for Air Dash. Keep holding X. You can hold or release ZL. Both swings can deal extra hits while in contact. For aerial SAED with a charged shield, release the opening buttons and press X+A again.
-
-### Installation, settings and removal
-
-Use MHGU 1.4.0 and Forge-enabled Recomp. Choose one edition. Full works without runtime ARC merging. ARC Trimmed requires it. Choose Full if unsure. Close the game, back up your save and move older versions and conflicting Charge Blade movesets outside mods. Install one copy only. Extract so the path is `mods/RiseChargeBlade/romfs/nativeNX/`. Shared Wirebug assets are included.
-
-Equip a Charge Blade, select Rise Style under Change Style/Arts at the Item Box and press A to configure Switch Skills. Press X on either scroll for shoulder controls, Sliding Slash, button hints and skills. To uninstall, switch to a stock style, close the game and remove the mod.
-
-**Testing**　A Windows Recomp single-player diagnostic build preset sword charge and the first Wirebug cooldown. Across 871 samples covering knockdown, recovery and another hit, both timers advanced without double ticks. ARM simulation covered invalid steps and expiry. The shipping plugin passed compilation and relocation checks but was not separately playtested. Other timers were not individually playtested. Android and multiplayer remain untested.
+[操作手册 / Controls](说明.txt) · [构建 / Build](BUILD.md) · [License](LICENSE) · [Notice](NOTICE.md)
 
 ## 致谢 · Credits
 

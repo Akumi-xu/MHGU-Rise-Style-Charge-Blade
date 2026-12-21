@@ -21,6 +21,20 @@ static void cb_draw_meter(void *draw, const Viewport *view, Word origin, Word st
     float y = view->pos.y + ((int16_t)(origin>>16) + 14.f)*k;
     static const unsigned start[] = {0,3,7}, effect[] = {0,1,3};
     static const float center[] = {17.f,43.f,73.f};
+    unsigned meter = __atomic_load_n(&expansion_meter, __ATOMIC_ACQUIRE);
+    if (meter) {
+        unsigned seconds = meter;
+        float left = x + 261.f*k;
+        if (seconds) {
+            char label[] = {'0'+seconds/10, '0'+seconds%10, 's', 0};
+            void *font = igGetFont();
+            Vec2 at = {left, y-8*k};
+            if (font) {
+                ImDrawList_AddText_FontPtr(draw,font,16*k,(Vec2){at.x+k,at.y+k},0xff101010,label,0,0,0);
+                ImDrawList_AddText_FontPtr(draw,font,16*k,at,0xff90e7ff,label,0,0,0);
+            }
+        }
+    }
     for (unsigned i = 0; i < 3; ++i) {
         unsigned cell = (state >> (8*i)) & 255;
         Vec2 point = {x + center[i]*k, y};

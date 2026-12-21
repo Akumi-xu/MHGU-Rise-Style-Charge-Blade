@@ -395,13 +395,14 @@ def motion_sources(source, common, wire, include_wall=True):
     return motions if include_wall else [entry for entry in motions if entry[2] not in WALL_ONLY_SLOTS]
 
 
-def make_bank(original, source, common, wire, *, travel_slots=None):
+def make_bank(original, source, common, wire, *, travel_slots=None, extra_motions=(), extra_loops=()):
     stock = gu_lmt.anims(original)
     motions = motion_sources(source, common, wire, include_wall=travel_slots is not None)
     if travel_slots is not None:
         motions = [entry for entry in motions if entry[2] in travel_slots]
         if {entry[2] for entry in motions} != travel_slots:
             raise ValueError("Missing source for a requested travel slot")
+    motions.extend(extra_motions)
     slots = {slot for _, _, slot in motions}
     if (len(stock) != 256 or len(slots) != len(motions) or
             any(stock[slot] for slot in slots if slot < len(stock)) or
@@ -433,6 +434,8 @@ def make_bank(original, source, common, wire, *, travel_slots=None):
             motion_list is wire and motion in (3, 7, 55, 56, 63, 78, 81, 84, 109))
         if clip["loop_in_engine"] and not clip["loop"]:
             raise ValueError(f"Expected a looping source motion: {motion}")
+        if slot in extra_loops:
+            clip["loop_in_engine"] = True
         root = next(track for track in clip["tracks"] if track["usage"] == 4)
         if (motion_list is wire and (motion, slot) in WALL_RUN_MOTIONS) or (motion_list is common and (motion, slot) == WALL_RUN_LIP):
             # GU moves the hunter in its native climbable-wall collision basis.
@@ -490,7 +493,7 @@ def make_bank(original, source, common, wire, *, travel_slots=None):
     return result
 
 
-def main(romfs):
+def main(romfs, *, extra_motions=(), extra_loops=(), extra_weapons=None):
     source = Pak(RISE_PAK)
     try:
         motion_list = MotionList(source.data(87161))
@@ -505,7 +508,8 @@ def main(romfs):
         source.f.close()
     archive = (GU_ROMFS / ARC).read_bytes()
     directory, flags, original = body_bank(archive)
-    bank = make_bank(original, motion_list, common, wire)
+    bank = make_bank(original, motion_list, common, wire,
+                     extra_motions=extra_motions, extra_loops=extra_loops)
     packed = zlib.compress(bank, 9)
     wrapped = bytearray(archive)
     struct.pack_into("<III", wrapped, directory + 68, len(packed), flags | len(bank), len(archive))
@@ -516,7 +520,8 @@ def main(romfs):
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_bytes(wrapped)
     build_weapon_motions(GU_ROMFS, romfs,
-                         shield_motions, sword_motions, shield_common, sword_common, saw_special)
+                         shield_motions, sword_motions, shield_common, sword_common, saw_special,
+                         extra_weapons=extra_weapons)
     print("Rise motion -> GU slot (source frames)")
     for motion, slot in MOTIONS + EXTENDED_MOTIONS:
         print(motion, slot, int(motion_list.motions[motion]["frames"]))

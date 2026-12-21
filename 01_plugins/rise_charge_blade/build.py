@@ -11,31 +11,36 @@ ROOT = PROJECT.parents[1]
 NRO_SUPPORT = ROOT / "01_plugins/native_mod_menu"
 sys.path.insert(0, str(NRO_SUPPORT))
 from nro import convert
-from build_book_menu import build as build_book_menu
-from build_draw_mounts import write_draw_mounts
-from build_motions import GU_ROMFS, main as build_motions
-from build_motions import write_field_slope_data, write_root_turns, write_wire_wait_data
-from build_rumble import write_rumble_data
-from build_scroll_hud import write_scroll_hud
-from build_weapon_audio import build_weapon_audio
-from build_wire_fx import build_wire_fx
-from build_wire_line import build_wire_line
-from build_phials import build as build_phials
 
 
-def main(output, full=False, local_source_feedback=False, trace_feedback=False, recorded_audio_steam=None):
+def main(output, full=False, local_source_feedback=False, trace_feedback=False, recorded_audio_steam=None, expansion=None):
     cc = os.environ.get("ARM_CC") or shutil.which("arm-none-eabi-gcc")
     if not cc:
         cc = next((ROOT / ".tools/arm-embedded-gcc").glob("*/bin/arm-none-eabi-gcc.exe"), None)
     if not cc:
         raise FileNotFoundError("Set ARM_CC or load the MHGU development environment")
 
+    from build_book_menu import build as build_book_menu
+    from build_draw_mounts import write_draw_mounts
+    from build_motions import GU_ROMFS, main as build_motions
+    from build_motions import write_field_slope_data, write_root_turns, write_wire_wait_data
+    from build_rumble import write_rumble_data
+    from build_scroll_hud import write_scroll_hud
+    from build_weapon_audio import build_weapon_audio
+    from build_wire_fx import build_wire_fx
+    from build_wire_line import build_wire_line
+    from build_phials import build as build_phials
+
     output.mkdir(parents=True, exist_ok=True)
     romfs = output / "romfs"
     if full:
-        build_motions(romfs)
+        if expansion:
+            from build_expansion_motions import main as build_expansion
+            build_expansion(expansion, romfs)
+        else:
+            build_motions(romfs)
         build_phials(GU_ROMFS, romfs)
-    write_draw_mounts(output / "draw_mount_data.h")
+    write_draw_mounts(output / "draw_mount_data.h", expansion)
     write_root_turns(output / "root_turn_data.h")
     write_field_slope_data(output / "field_slope_data.h")
     write_wire_wait_data(output / "wire_wait_data.h")
@@ -89,6 +94,9 @@ def main(output, full=False, local_source_feedback=False, trace_feedback=False, 
         from stage_cb_recorded_audio import stage_recorded_audio
         stage_recorded_audio(romfs / "nativeNX/arc/forge/rise_cb_recorded_audio.arc", recorded_audio_steam)
 
+    if expansion:
+        from build_expansion_feedback import build as build_expansion_feedback
+        build_expansion_feedback(expansion, output)
     compile_plugin(output, trace_feedback, cc)
 
 
@@ -116,24 +124,48 @@ def compile_plugin(output, trace_feedback=False, cc=None):
         "-o", str(elf),
     ], check=True)
     nro = output / "rise_charge_blade.nro"
-    nro.write_bytes(convert(elf.read_bytes()))
-
+    sys.path.insert(0, str(ROOT / "06_tools"))
+    from check_relocations import write_checked_nro
+    data = convert(elf.read_bytes())
     plugin = romfs / "nativeNX/plugins" / nro.name
-    plugin.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(nro, plugin)
+    write_checked_nro(data, plugin, mirror=nro)
+
+
+def rebuild_plugin(output, trace_feedback):
+    """Explicit opt-in for code-only iteration in a previously generated run."""
+    runs = ROOT / "02_build/latest/runs"
+    if output.name != 'build' or output.parent.parent != runs or not (output.parent / ".mhgu-task").is_file():
+        raise ValueError("Use an existing work.ps1 task with --output <run>/build")
+    for name in ("scroll_hud_data.h", "romfs/nativeNX/plugins/rise_charge_blade.nro"):
+        path = output / name
+        if not path.is_file() or path.resolve() != path or not path.stat().st_size:
+            raise ValueError(f"Missing or redirected prior build input: {path}")
+    compile_plugin(output, trace_feedback)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--output", type=Path, default=ROOT / "02_build/latest/rise_charge_blade")
+    parser.add_argument("--output", type=Path)
+    parser.add_argument("--expansion", type=Path, help="directory with three expansion motlists and the pl_com and pl_wp_c_axe_com .bnk.2.x64 files")
+    parser.add_argument("--plugin-only", action="store_true",
+                        help="Recompile C only in an existing task. Requires unchanged generated assets and settings.")
     parser.add_argument("--full", action="store_true", help="also rebuild motions, phials and the local audio bank")
     parser.add_argument("--local-source-feedback", action="store_true", help="enable the locally verified source cues")
     parser.add_argument("--trace-feedback", action="store_true", help="log sound and effect dispatch for testing")
     parser.add_argument("--recorded-audio-steam", type=Path, metavar="RISE_DIR",
                         help="stage the locally verified media from the installed Steam version")
     args = parser.parse_args()
+    if args.expansion and not args.full:
+        parser.error("--expansion requires --full")
     if args.local_source_feedback and not args.full:
         parser.error("--local-source-feedback requires --full")
     if args.recorded_audio_steam and not args.local_source_feedback:
         parser.error("--recorded-audio-steam requires --local-source-feedback")
-    main(args.output.resolve(), args.full, args.local_source_feedback, args.trace_feedback, args.recorded_audio_steam)
+    if args.plugin_only:
+        if not args.output or args.full or args.local_source_feedback or args.recorded_audio_steam:
+            parser.error("--plugin-only requires --output <run>/build and no asset generation options")
+        rebuild_plugin(args.output.resolve(), args.trace_feedback)
+    else:
+        output = args.output or ROOT / "02_build/latest/rise_charge_blade"
+        main(output.resolve(), args.full, args.local_source_feedback, args.trace_feedback, args.recorded_audio_steam,
+             args.expansion)

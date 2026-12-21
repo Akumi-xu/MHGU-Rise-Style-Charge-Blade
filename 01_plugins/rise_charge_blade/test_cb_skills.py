@@ -242,7 +242,8 @@ src=src.replace("/* PASSIVE_CLOCKS */", "\n".join((
     function(style,"static void cb_passive_timers("))))
 armor=(cb/"airdash.inc").read_text(encoding="utf8")
 src=src.replace("/* CONTACT_CALLBACKS */",
-    armor[armor.index("static bool hunter_contact_can_evade"):armor.index("static enum CbDischargePhase discharge_phase")] +
+    function(armor,"static bool hunter_evade_type(") + "\n" +
+    function(armor,"static bool hunter_contact_can_evade(") + "\n" +
     armor[armor.index("static Word airdash_hp("):armor.index("/* Only one of these readers")])
 with TemporaryDirectory(prefix="cb-skills-") as temp:
     d = Path(temp)

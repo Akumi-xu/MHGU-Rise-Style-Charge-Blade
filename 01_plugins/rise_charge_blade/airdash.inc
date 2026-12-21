@@ -110,10 +110,14 @@ static float airdash_protection(float frame)
     }
 }
 
+static bool hunter_evade_type(unsigned type)
+{
+    return !(type >= 25 && type <= 29) && type != 58 && type != 67 && type != 68 && type != 70;
+}
+
 static bool hunter_contact_can_evade(Word actor, unsigned type)
 {
-    return FIELD(uint8_t, actor, 0x31e0) && FIELD(int16_t, actor, 0x321c) >= 0 &&
-        !(type >= 25 && type <= 29) && type != 58 && type != 67 && type != 68 && type != 70;
+    return FIELD(uint8_t, actor, 0x31e0) && FIELD(int16_t, actor, 0x321c) >= 0 && hunter_evade_type(type);
 }
 
 static enum CbDischargePhase discharge_phase(Word actor);
@@ -130,7 +134,7 @@ static Word airdash_damage(Word actor, Word b, Word c, Word d)
     float frame = FIELD(float, actor, MAIN_FRAME);
     bool strike = discharge_phase(actor) == CB_DG_ARMOR;
     bool reduced = strike || (airdash_bound(actor) && airdash_protection(frame) > 0.f);
-    bool advance = advance_armored(actor);
+    bool advance = advance_armored(actor) || expansion_armor(actor, frame);
     /* Keep the baseline light-flinch rule outside the optional strike. */
     bool release = release_active(actor) && (release_stage == RELEASE_AED || release_stage == RELEASE_SAED);
     /* FSM 4054, 4068/4069 and 4074 grant light super armor. Check the
@@ -452,7 +456,7 @@ static void airdash_ground_commands(Word actor, const struct AirDashMotion *moti
             airdash_commands |= 1u << (forward ? AIRDASH_RUSH : AIRDASH_UP);
             if (forward) airdash_rush_heading = heading;
         } else if (pressed & BUTTON_A) {
-            airdash_commands |= 1u << (forward ? AIRDASH_ADVANCING_ED : AIRDASH_ED);
+            airdash_commands |= 1u << (forward && book_slide_enabled(actor) ? AIRDASH_ADVANCING_ED : AIRDASH_ED);
             if (forward) airdash_discharge_heading = heading;
         }
         remember_chord_press(&airdash_chord, fresh);
@@ -487,7 +491,8 @@ static bool airdash_ground_follow(Word actor, const struct AirDashMotion *motion
     } else if (commands & (1u << AIRDASH_RUSH)) {
         next_axe_turning(actor, AXE_RUSH, airdash_rush_heading);
     } else if (commands & (1u << AIRDASH_ADVANCING_ED)) {
-        next_axe_turning(actor, AXE_RUSH_CUE, airdash_discharge_heading);
+        if (!expansion_move(actor,0,frame,ex_direction_from(actor,airdash_discharge_heading)))
+            next_axe_turning(actor, AXE_RUSH_CUE, airdash_discharge_heading);
     } else if (commands & (1u << AIRDASH_MORPH)) {
         unsigned slot = initial_morph_slot(actor, true);
         uint16_t heading = FIELD(uint16_t, actor, HEADING);
@@ -664,7 +669,7 @@ static bool update_airdash(Word actor)
         if (frame < motion->length) return true;
         if (!stage_airdash(actor, AIRDASH_FALL)) break;
         if (FIELD(uint8_t, actor, LOADED_PHIALS)) {
-            call(0x2ad4f4, actor, (Word)-1, 0, 0);
+            change_phials(actor, -1);
             Word equip = FIELD(Word, actor, EQUIP_RECORD);
             bool element = equip && FIELD(int16_t, equip, 0x356) != 0;
             spawn_positioned_phial(actor, 60.f, -200.f, element ? PHIAL_AIRDASH_ELEMENT : PHIAL_AIRDASH_IMPACT);

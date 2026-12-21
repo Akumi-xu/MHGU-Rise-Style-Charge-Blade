@@ -70,7 +70,7 @@ static void add_impact_wave(Word actor, const float at[3], enum PhialProfile pro
    of strip 3 and ends before that strip changes to the return stroke. */
 static void impact_leaders(struct BlastWave *w, unsigned slot, Word actor)
 {
-    for (unsigned k=3;k<SHOCK_STRIPS;++k) {
+    for (unsigned k=3;k<6;++k) {
         bool main=k==3, fork=k==5;
         float age=w->age-(main ? 0.f : fork ? 1.f : 3.f);
         if (age<0.f) continue;
@@ -78,7 +78,14 @@ static void impact_leaders(struct BlastWave *w, unsigned slot, Word actor)
             clear_wire_line(slot+k,actor);
             continue;
         }
-        bool echo=age>=8.f;
+#ifdef CB_EXPANSION_MOUNTS
+        /* Elemental rows can be sixteen frames apart. Keep the shaft lit
+           through the next row, then retract the thinner afterglow. */
+        const float echo_start=16.f;
+#else
+        const float echo_start=8.f;
+#endif
+        bool echo=age>=echo_start;
         const float *root=fork ? w->path[3][5] : w->center;
         const float *arm=w->end[main ? 1 : 2];
         float dx=arm[0]-w->center[0], dz=arm[2]-w->center[2];
@@ -87,9 +94,9 @@ static void impact_leaders(struct BlastWave *w, unsigned slot, Word actor)
         /* Shorten from the tip. Letting the root climb off the ground
            makes a tall flash look like a disconnected arc in midair. */
         float reach=age<2.f ? .57f+.215f*age : 1.f;
-        if (echo) reach=1.f-(age-8.f)/37.f;
+        if (echo) reach=1.f-(age-echo_start)/(45.f-echo_start);
         else if (fork && age>3.f) reach=(6.f-age)/3.f;
-        else if (!fork && age>4.f) reach=1.f-(age-4.f)*(main ? .095f : .21f);
+        else if (!fork && age>4.f) reach=1.f-(age-4.f)*(main ? .38f/(echo_start-4.f) : .21f);
         float height=echo ? 224.f+16.f*variation :
             main ? 364.f+22.f*variation : fork ? 163.f+17.f*variation : 244.f+24.f*variation;
         float lean=echo ? .24f : main ? .52f : fork ? .64f : .74f;
@@ -111,8 +118,30 @@ static void impact_leaders(struct BlastWave *w, unsigned slot, Word actor)
         }
         enum WireLineVariant brush=echo ? BRUSH_RESTRIKE : fork ? BRUSH_BOLT_TIP :
             !main ? BRUSH_BRANCH : (w->seed&1) ? BRUSH_SPINE_ALT : BRUSH_SPINE;
+#ifdef CB_EXPANSION_MOUNTS
+        brush=echo ? BRUSH_EX_RETURN : fork ? BRUSH_EX_TIP :
+            !main ? BRUSH_EX_ARM : (w->seed&1) ? BRUSH_EX_AGAIN : BRUSH_EX_STRIKE;
+        if (main) {
+            for (unsigned n=0;n<13;n++) {
+                float *v=w->path[k][n];
+                v[1]+=height*(n/12.f)*.48f;
+                v[0]+=(n ? 9.f : 0.f)*hopper_sine((uint16_t)(pulse+22153u*n));
+            }
+        }
+#endif
         set_wire_path(slot+k,actor,w->path[k],brush);
     }
+#ifdef CB_EXPANSION_MOUNTS
+    /* Both passes follow the same seeded lightning spine and leave the
+       thinner restrike intact. They do not emit damage or new shells. */
+    if (w->age>=0.f && w->age<16.f) {
+        set_wire_path(slot+6,actor,w->path[3],BRUSH_EX_BLOOM);
+        set_wire_path(slot+7,actor,w->path[3],BRUSH_EX_LEADER);
+    } else {
+        clear_wire_line(slot+6,actor);
+        clear_wire_line(slot+7,actor);
+    }
+#endif
 }
 
 static void advance_waves(Word actor)
@@ -158,8 +187,12 @@ static void advance_waves(Word actor)
                 out[1]=w->center[1]+u*(end[1]-w->center[1])+6.f+
                     env*tip*(21.f+16.f*hopper_sine((uint16_t)(pulse+n*17371u)));
             }
-            set_wire_path(slot+k,actor,w->path[k],w->element==4 ? BRUSH_DRAGON : w->element ? BRUSH_MIST :
-                !k ? BRUSH_BURST : k==1 ? BRUSH_FORK : BRUSH_WAVE);
+            enum WireLineVariant ground=w->element==4 ? BRUSH_DRAGON : w->element ? BRUSH_MIST :
+                !k ? BRUSH_BURST : k==1 ? BRUSH_FORK : BRUSH_WAVE;
+#ifdef CB_EXPANSION_MOUNTS
+            if (!w->element) ground=k ? BRUSH_EX_GEAR : BRUSH_EX_LEADER;
+#endif
+            set_wire_path(slot+k,actor,w->path[k],ground);
         }
         if (!w->element) impact_leaders(w,slot,actor);
         w->age+=FIELD(float,actor,0x1c);

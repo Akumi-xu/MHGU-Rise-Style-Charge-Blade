@@ -437,6 +437,9 @@ static Word update_before_ground_collision(Word actor, Word b, Word c, Word d)
             apply_drink_step(actor, FIELD(uint16_t, actor, HEADING),
                 step * drink_entry_gait.rate[0], step * drink_entry_gait.rate[1], true);
     }
+#ifdef MOBILE_ITEM_DRIVER
+    finish_item_step(actor);
+#endif
     return native_before_ground_collision(actor, b, c, d);
 }
 
@@ -524,6 +527,18 @@ static void finish_motion_item(Word actor)
     leave_drink_gait(actor, drink_dash_held());
 }
 
+/* Called only once the corresponding item's roll window opens. */
+static bool medicine_roll_tap(bool pressed)
+{
+    bool tap = pressed || medicine.roll_buffered;
+#ifdef MOBILE_ITEM_DRIVER
+    /* An early tap gets one chance. Do not turn a failed stamina check
+       into a delayed dodge after a later sip or stamina recovery. */
+    medicine.roll_buffered = false;
+#endif
+    return tap;
+}
+
 static void update_sprinkle(Word actor, unsigned item, Word pad, float step, bool commands)
 {
     unsigned motion = FIELD(uint16_t, actor, MAIN_MOTION);
@@ -538,7 +553,7 @@ static void update_sprinkle(Word actor, unsigned item, Word pad, float step, boo
         if (frame < SPRINKLE_ROLL_OPEN && roll_pressed) medicine.roll_buffered = true;
         bool can_roll = (frame >= SPRINKLE_ROLL_OPEN && frame <= SPRINKLE_ROLL_CLOSE) ||
             (medicine.sip_started && frame >= SPRINKLE_ROLL_RECOVERY);
-        if (can_roll && (roll_pressed || medicine.roll_buffered) &&
+        if (can_roll && medicine_roll_tap(roll_pressed) &&
             FIELD(float, actor, ROLL_STAMINA) >= 150.f) {
             medicine.roll_buffered = false;
             request_rise_roll(actor, input_heading(actor));
@@ -667,7 +682,7 @@ static void update_medicine(Word actor)
     if (medicine.unneeded && can_draw && cancel_drink_with_draw(actor, pressed, commands)) return;
     if (raise_bound && !can_roll && roll_pressed && frame >= cancel_frame - 10.f)
         medicine.roll_buffered = true;
-    if (can_roll && (roll_pressed || medicine.roll_buffered) &&
+    if (can_roll && medicine_roll_tap(roll_pressed) &&
         FIELD(float, actor, ROLL_STAMINA) >= 150.f && FIELD(uint8_t, actor, PHYSICS_MODE) == 0) {
         medicine.roll_buffered = false;
         request_rise_roll(actor, input_heading(actor));
@@ -823,7 +838,12 @@ static void install_medicine(void)
         morph_weapon_entry(0x2a5c2c, 0xe92d4830, 0xe1a05001))
         forge_hook_create((void *)(uintptr_t)(base + 0x2a70d0), (void *)set_dash_juice_timer,
             (void **)&native_dash_juice_timer);
+#ifdef BASE_MOVEMENT_ITEMS
+    /* Base Movement submits both layers in its existing skeleton pass. */
+    drink_pose_ready = medicine_ready && native_before_ground_collision && native_adjust_stamina;
+#else
     install_drink_pose();
+#endif
 #ifdef RISE_LS_ITEMS
     if (drink_pose_ready && morph_weapon_entry(0x2831e0, 0xe92d4800, 0xe3a0cc25))
         forge_hook_create((void *)(uintptr_t)(base + 0x2831e0), (void *)terrain_drop_action,

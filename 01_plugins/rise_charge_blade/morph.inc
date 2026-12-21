@@ -164,8 +164,9 @@ static Word morph_weapon_call(Call next, Word object, Word actor, Word c, Word d
         bool has_donor = saw_clip || ready_clip;
         bool discharge = draw && (draw->weapon_slot == SAED_SHIELD_CLIP ||
             draw->weapon_slot == SAED_AIR_SHIELD_CLIP || draw->weapon_slot == SAED_AIR_LOOP_CLIP);
-        bool spin = shield && assembly == ASSEMBLY_AXE && saw_buff_active(actor) && saw_rotor_clip &&
-            !release_active(actor) && !discharge;
+        bool spin = shield && assembly == ASSEMBLY_AXE && saw_driven(actor) && saw_rotor_clip &&
+            (!release_active(actor) || (slot == 86 && expansion_enabled(actor))) && !discharge &&
+            !(draw && ((draw->weapon_slot >= 85 && draw->weapon_slot <= 89) || draw->weapon_slot == 93));
         if (!has_donor) slot = saw_rotor_clip;
         if ((has_donor || spin) && call(0x953b10, object, slot, 0, 0)) {
             weapon_motion = 0x500 + slot;
@@ -293,6 +294,7 @@ static bool morph_gp_sound_due(float frame)
 
 static void close_morph_hit(Word actor)
 {
+    if (morph_hit_live) close_saw_attack(actor);
     if (morph_hit_live && FIELD(uint16_t, actor, HIT_ID) == morph_hit_id)
         FIELD(uint8_t, actor, HIT_ENABLE) = 0;
     morph_hit_live = morph_phial_pending = false;
@@ -391,6 +393,7 @@ static Word update_morph_recoil(Word actor, Word b, Word c, Word d)
         return result;
     }
     float frame = FIELD(float, actor, MAIN_FRAME);
+    if (expansion_recoil_input(actor, frame)) return 0;
     if (motion->follow) {
         buffer_morph_recoil(actor, frame, motion->follow);
         if (frame >= motion->follow && commit_morph_recoil(actor, frame)) return 0;
@@ -515,6 +518,7 @@ static bool commit_morph_command(Word actor, bool sword, float frame, float star
                 morph_actor = 0;
                 follow_ground_release(actor, RELEASE_AXE_CUE, morph_release_turn);
             } else if (!sword && (choice == MORPH_X || choice == MORPH_A)) {
+                if (choice == MORPH_A && expansion_move(actor,0,frame,expansion_direction(actor))) return true;
                 close_morph_hit(actor);
                 morph_actor = 0;
                 next_axe_at_blended(actor, choice == MORPH_X ? AXE_UP : AXE_ELEMENT_TWO, 0.f, 10);
@@ -602,6 +606,15 @@ static bool update_morph(Word actor)
         return bind_morph(actor, action, initial_morph_slot(actor, sword), 0);
     float frame = FIELD(float, actor, MAIN_FRAME);
     step_blade_entry_turn(actor, &morph_entry_turn, frame);
+    if (sword && frame <= 5.f && !weapon_commands_suppressed(actor) &&
+        (FIELD(uint16_t,actor,HUNTER_HELD) & BUTTON_A) && expansion_direction(actor) &&
+        expansion_enabled(actor) && book_slide_enabled(actor)) {
+        close_morph_hit(actor);
+        morph_actor = 0;
+        set_blade_form(actor,1);
+        next_sword_at_blended(actor,sword_slide_move(actor),0.f,8);
+        return true;
+    }
     /* Motion-end transitions from ChargeAxe.motfsm2.43. */
     unsigned end = 0, start = 0;
     switch (morph_slot) {
@@ -655,7 +668,11 @@ static bool update_morph(Word actor)
         morph_hit_live = true;
         morph_phial_pending = sword && sword_buff_active(actor);
     }
-    if (frame >= hit_end) close_morph_hit(actor);
+    if (!sword && morph_hit_live && saw_buff_active(actor) && expansion_enabled(actor))
+        update_saw_hit(actor,morph_hit_id,true,12,BUTTON_X,false);
+    if (frame >= hit_end) {
+        close_morph_hit(actor);
+    }
 
     float follow_start = sword ? 126.f : 150.f;
     unsigned length = sword ? MORPH_SWORD_END : MORPH_AXE_END;

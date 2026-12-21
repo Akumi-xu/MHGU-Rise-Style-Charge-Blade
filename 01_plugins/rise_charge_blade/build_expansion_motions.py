@@ -1,0 +1,98 @@
+"""Append the PC Charge Axe expansion to the regular Rise style motion banks."""
+import argparse
+from dataclasses import replace
+from pathlib import Path
+
+import build_motions
+from build_motions import MotionList
+from build_saw_weapon import AXE_POSE, SWORD_POSE, make_draw_clips
+
+
+BODY_SLOTS = {motion: motion - 198 for motion in range(630, 660)}
+BODY_SLOTS[409] = 462  # Stock Bank 100 clip, also present in the PC source.
+# Native body 90 can select the same-numbered weapon motion on a reaction.
+WEAPON_SLOTS = {641: 85, 642: 86, 643: 87, 644: 88, 645: 89, 657: 93}
+BODY_FILE = "plw_chargeaxe_100.motlist.528"
+MAIN_FILE = "wpg_chargeaxe_main_00_unique_001.motlist.528"
+SUB_FILE = "wpg_chargeaxe_sub_00_unique_001.motlist.528"
+
+# The PC exporter uses four different track IDs for auxiliary twist joints.
+# None maps to a GU body bone or a weapon socket. Keep the original skeleton
+# for the unmodified clips and never infer a mapped bone from its track order.
+TWIST_IDS = {
+    "L_Arm_00_T": 0x9E556587, "R_Arm_00_T": 0x8E043247,
+    "L_leg_02_T": 0xE195DB02, "R_leg_02_T": 0xA4FDE5FF,
+}
+
+
+class ExpansionBody(MotionList):
+    def skeleton(self, mid):
+        bones = super().skeleton(mid)
+        if 630 <= mid <= 635 or 640 <= mid <= 659:
+            return [dict(bone, hash=TWIST_IDS[bone["name"]]) if bone["name"] in TWIST_IDS else bone
+                    for bone in bones]
+        return bones
+
+    def curves(self, mid, names, *, kinds=(0, 1, 2), allow_scale=False):
+        curves = super().curves(mid, names, kinds=kinds, allow_scale=True)
+        if not allow_scale:
+            for name, kind in list(curves):
+                if kind == 2:
+                    scale = curves.pop((name, kind))
+                    if any(abs(v - 1.) > 1e-6 for key in scale.values for v in key):
+                        raise ValueError(f"Non-unit body scale in MOT{mid} on {name}")
+        return curves
+
+
+def weapon_clips(original, source, shield):
+    specs = [(mid, slot, AXE_POSE if mid == 657 else SWORD_POSE) for mid, slot in WEAPON_SLOTS.items()]
+    clips = make_draw_clips(original, source, shield, specs)
+    for (mid, _, _), (slot, clip, tracks) in zip(specs, clips, strict=True):
+        if mid == 642:
+            clip = replace(clip, header=replace(clip.header, loop_frame=0))
+        if shield:
+            # These clips also rotate the two sliding edges around their own pivots.
+            edges = source.curves(mid, {"_j003", "_j004"}, kinds=(1,))
+            for bone, name in ((1, "_j003"), (2, "_j004")):
+                curve = edges[name, 1]
+                rotations = (curve.sample(f) for f in range(clip.header.frame_count))
+                tracks[bone, 0] = [(w, x, y, z) for x, y, z, w in rotations]
+        yield slot, clip, tracks
+
+
+def main(source_dir, romfs):
+    source_dir = Path(source_dir)
+    body = ExpansionBody((source_dir / BODY_FILE).read_bytes())
+    sword = MotionList((source_dir / MAIN_FILE).read_bytes())
+    shield = MotionList((source_dir / SUB_FILE).read_bytes())
+    for mid in BODY_SLOTS:
+        meta = body.motions[mid]
+        if meta["fps"] != 60 or not meta["frames"].is_integer() or meta["frames"] <= 0:
+            raise ValueError(f"Unexpected body timing in MOT{mid}")
+        if mid in WEAPON_SLOTS:
+            for source in (sword, shield):
+                weapon = source.motions[mid]
+                if weapon["fps"] != 60 or weapon["frames"] != meta["frames"]:
+                    raise ValueError(f"Equipment timing differs from body in MOT{mid}")
+    # The body name lost its loop suffix in the PC export. Both equipment
+    # banks and the charge timer in CAXE.lua use a ten-frame cycle.
+    if body.motions[642]["frames"] != 10 or not all(
+            source.motions[642]["name"].endswith("_Loop") for source in (sword, shield)):
+        raise ValueError("Unexpected MOT642 charge loop")
+
+    def extra_weapons(original, is_shield):
+        return weapon_clips(original, shield if is_shield else sword, is_shield)
+
+    build_motions.main(Path(romfs), extra_motions=[(body, mid, slot) for mid, slot in BODY_SLOTS.items()],
+                       extra_loops={BODY_SLOTS[642]}, extra_weapons=extra_weapons)
+    for mid, slot in BODY_SLOTS.items():
+        print(f"Bank 100: {mid} -> {slot}, end={body.motions[mid]['frames']:.0f}, "
+              f"loop={mid == 642}, equipment={WEAPON_SLOTS.get(mid, '-')}")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--source-dir", type=Path, required=True)
+    parser.add_argument("--romfs", type=Path, required=True)
+    args = parser.parse_args()
+    main(args.source_dir, args.romfs)

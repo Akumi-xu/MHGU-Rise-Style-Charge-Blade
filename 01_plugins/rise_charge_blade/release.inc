@@ -36,9 +36,12 @@ static struct BladeEntryTurn release_entry_turn;
 static bool release_evade, release_hit_live, release_phial_pending, release_counter_morph;
 static bool release_advance_locked, release_rumbled, release_loaded, release_slam_done;
 static unsigned release_hits_started;
+static bool release_extra_buffer, release_from_full;
+static unsigned release_follow;
+static uint16_t release_follow_heading;
 
 /* ChargeAxeShell003: grounded and flying move parameters, one to six bottles. */
-enum SaedPhialPath { SAED_GROUND, SAED_COUNTER, SAED_AIR };
+enum SaedPhialPath { SAED_GROUND, SAED_COUNTER, SAED_AIR, SAED_FULL };
 struct SaedPhial { uint8_t delay; int16_t side, forward; };
 static const struct SaedPhial impact_phials[] = {
     {0, 0, 230}, {9, 0, 340}, {18, 0, 450}, {27, 0, 560}, {36, 0, 670}, {45, 0, 780},
@@ -57,6 +60,8 @@ static const struct SaedPhial air_element_phials[] = {
 static struct {
     Word owner;
     const struct SaedPhial *path;
+    struct SaedPhial layout[10];
+    bool full;
     enum PhialProfile profile;
     float origin[3], sine, cosine, elapsed;
     unsigned next, count, area;
@@ -71,6 +76,7 @@ static bool release_active(Word actor)
 
 static void close_release_hit(Word actor)
 {
+    if (release_hit_live) close_saw_attack(actor);
     if (release_hit_live && FIELD(uint16_t, actor, HIT_ID) == release_hit_id)
         FIELD(uint8_t, actor, HIT_ENABLE) = 0;
     release_hit_live = release_phial_pending = false;
@@ -99,11 +105,15 @@ static bool stage_release(Word actor, enum ReleaseStage stage)
         !play_blade_motion_blended(actor, slot, start, 1.f, blend)) return false;
     /* T11 belongs to the sword / block entry only. T4 is a new
        transform on shield cancel, regardless of the phial count. */
-    if (stage == RELEASE_SWORD_CUE || stage == RELEASE_SHIELD_CUE ||
+    if (stage>=RELEASE_AED && stage<=RELEASE_SAED_END && expansion_enabled(actor))
+        cb_transform(actor,stage==RELEASE_AED || stage==RELEASE_SAED);
+    else if (stage == RELEASE_SWORD_CUE || stage == RELEASE_SHIELD_CUE ||
         (stage == RELEASE_WINDUP && release_actor == actor && release_stage == RELEASE_SWORD_CUE))
         cb_transform(actor, false);
     release_actor = actor;
     release_stage = stage;
+    release_extra_buffer = release_from_full = false;
+    release_follow = 0;
     if (stage == RELEASE_AED || stage == RELEASE_SHIELD_CUE) {
         uint16_t target = release_advance_locked ? release_facing : release_aim;
         /* Back + X commits the queued aim even if SAED is still turning. */
@@ -207,9 +217,9 @@ static void step_saed_aim(Word actor)
 
 static void charge_ground_shield(Word actor)
 {
-    unsigned phials = FIELD(uint8_t, actor, LOADED_PHIALS);
+    unsigned phials = expansion_count(actor);
     if (phials) {
-        call(0x2ad4f4, actor, -phials, 0, 0);
+        change_phials(actor, -(int)phials);
         cb_extend_shield(actor, cb_power_time(1800 * phials));
         call(0x11df970, actor, RED_SHIELD, 0, 0);
     }
@@ -230,6 +240,33 @@ static void spawn_area_phial(Word actor, unsigned phials)
     FIELD(float, actor, SHIELD_TIME) = remaining;
     FIELD(Word, actor, DISCHARGE_FLAGS) = flags;
     FIELD(Word, actor, DISCHARGE_PHIALS) = cached;
+}
+
+/* charge_axe_phials/layout.lua uses a separate forward chain for each
+ * impact lane and a centred partial last row for element. */
+static void expand_phial_layout(const struct SaedPhial *src, bool element, unsigned count)
+{
+    if (!element) {
+        int step = src[1].forward - src[0].forward;
+        for (unsigned i = 0; i < count; ++i) {
+            int x = (i & 1) ? step / 2 : i + 1 == count ? 0 : -step / 2;
+            saed_phials.layout[i] = (struct SaedPhial){
+                src[0].delay + (i/2)*(src[1].delay-src[0].delay), x, src[0].forward + (int)(i/2)*step};
+        }
+        return;
+    }
+    struct SaedPhial rows[] = {src[0],src[1],src[3],
+        {2*src[3].delay-src[1].delay, (3*src[3].side-src[1].side)/2,
+         (3*src[3].forward-src[1].forward)/2}};
+    unsigned i = 0;
+    for (unsigned r = 0; r < 4 && i < count; ++r) {
+        unsigned n = count-i < r+1 ? count-i : r+1;
+        for (unsigned j = 0; j < n; ++j) {
+            struct SaedPhial point = rows[r];
+            point.side = r ? ((int)(2*j+1)-(int)n)*point.side/(int)r : 0;
+            saed_phials.layout[i++] = point;
+        }
+    }
 }
 
 static void emit_saed_phials(Word actor)
@@ -270,8 +307,8 @@ static void update_saed_phials(Word actor)
 
 static void start_saed_phials(Word actor, unsigned count, enum SaedPhialPath path)
 {
-    if (!observes_phial_shells() || count > sizeof(impact_phials) / sizeof(*impact_phials)) {
-        spawn_area_phial(actor, count);
+    if (!observes_phial_shells() || count > 10 || (count > 6 && !expansion_enabled(actor))) {
+        spawn_area_phial(actor, count > 6 ? 6 : count);
         return;
     }
     uint16_t direction = FIELD(uint16_t, actor, HEADING);
@@ -280,8 +317,13 @@ static void start_saed_phials(Word actor, unsigned count, enum SaedPhialPath pat
     saed_phials.area = FIELD(uint8_t, actor, ROLL_AREA);
     /* The native discharge also uses equipment attribute 27 for phial type. */
     bool element = FIELD(int16_t, equip, 0x356) != 0;
-    saed_phials.path = path == SAED_AIR ? (element ? air_element_phials : air_impact_phials) :
+    saed_phials.full = path == SAED_FULL;
+    saed_phials.path = (path == SAED_AIR || saed_phials.full) ? (element ? air_element_phials : air_impact_phials) :
         (element ? element_phials : impact_phials);
+    if (count > 5 && expansion_enabled(actor)) {
+        expand_phial_layout(saed_phials.path, element, count);
+        saed_phials.path = saed_phials.layout;
+    }
     if (path == SAED_COUNTER)
         saed_phials.profile = element ? PHIAL_SAED_COUNTER_ELEMENT : PHIAL_SAED_COUNTER_IMPACT;
     else
@@ -291,7 +333,7 @@ static void start_saed_phials(Word actor, unsigned count, enum SaedPhialPath pat
     saed_phials.origin[2] = FIELD(float, actor, 0x48);
     saed_phials.sine = hopper_sine(direction);
     saed_phials.cosine = hopper_sine(direction + 16384u);
-    saed_phials.elapsed = 0.f;
+    saed_phials.elapsed = saed_phials.full && element ? saed_phials.path[0].delay : 0.f;
     saed_phials.next = 0;
     saed_phials.count = count;
     if (count) {
@@ -310,9 +352,9 @@ static void start_saed_phials(Word actor, unsigned count, enum SaedPhialPath pat
 
 static void release_phials(Word actor, bool super)
 {
-    unsigned phials = FIELD(uint8_t, actor, LOADED_PHIALS);
+    unsigned phials = expansion_count(actor);
     if (!phials) return;
-    call(0x2ad4f4, actor, super ? -phials : (Word)-1, 0, 0);
+    change_phials(actor, super ? -(int)phials : -1);
     if (super) start_saed_phials(actor, phials, release_counter_morph ? SAED_COUNTER : SAED_GROUND);
     else release_phial_pending = true;
 }
@@ -330,7 +372,11 @@ static void update_release_hits(Word actor, bool super, float frame)
     if (release_phial_pending && FIELD(uint16_t, actor, HIT_ID) == release_hit_id &&
         FIELD(uint8_t, actor, HIT_ENABLE) && resolve_aed_phial(actor, release_counter_morph))
         release_phial_pending = false;
-    if (release_hit_live && frame >= hits[release_hits_started - 1].end) close_release_hit(actor);
+    if (!super && release_hit_live && saw_buff_active(actor) && expansion_enabled(actor))
+        update_saw_hit(actor,release_hit_id,true,12,BUTTON_X,false);
+    if (release_hit_live && frame >= hits[release_hits_started - 1].end) {
+        close_release_hit(actor);
+    }
     if (release_hits_started >= (super ? 2u : 1u)) return;
     const struct WeaponHit *hit = &hits[release_hits_started];
     if (frame < hit->start) return;
@@ -348,6 +394,7 @@ static void update_release_hits(Word actor, bool super, float frame)
 
 static void update_release_recovery(Word actor, bool super, float frame)
 {
+    if (expansion_release_input(actor, super, frame)) return;
     unsigned start = super ? 106 : 80;
     if (in_input_window(frame, start, 0, 10)) buffer_hunter_art(actor, &release_art);
     if (!weapon_commands_suppressed(actor) && (FIELD(uint16_t, actor, HUNTER_PRESSED) & BUTTON_B) &&
@@ -429,6 +476,7 @@ static bool update_ground_release(Word actor)
                 face_heading(actor, release_facing);
             }
             update_release_hits(actor, super, frame);
+            if (!super && expansion_aed_input(actor, frame)) return true;
             if (blade_exit_due(actor, frame, length) && stage_release(actor, super ? RELEASE_SAED_END : RELEASE_AED_END))
                 set_blade_form(actor, 1);
         }

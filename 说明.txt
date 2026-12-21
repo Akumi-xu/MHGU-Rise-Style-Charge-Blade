@@ -1,56 +1,43 @@
-崛起风格盾斧 v1.5.6-Recomp
-
-红剑、翔虫、守势、撞针、延迟瓶爆和强化图标动画忽略异常模拟帧增量，避免计时倒退或提前结束。红剑到期清零。菜单和翔虫悬停仍暂停虫槽回复，红盾沿用游戏计时。
-Windows Recomp 单人训练使用诊断副本预设红剑和第一虫槽，871 次采样覆盖倒地、起身和再次受击。两项计时连续，未见重复扣时。ARM 模拟覆盖异常增量和到期。交付插件通过编译和重定位检查，未单独实机复跑。其他计时项目未逐项实测，Android 和联机未测。
+崛起风格盾斧 v1.6.4-Recomp · 动作扩展
 
 功能
-电锯模式下，地面斧击和空中冲刺共用回瓶计数。每 5 次追加锯击实际命中回复 1 瓶，主斧和挥空不计。回剑或收刀解除电锯后重新累计。空中冲刺从起手至落地或派生前过滤怪物身体的水平推挤。
-斩味条下从左到右显示剑、盾和斧。强化时对应图标闪亮并变红，红剑和红盾在最后 5 秒闪烁。电锯停止后斧图标恢复。图标独立于按键提示。
-选择撞针后，红盾盾突或红剑命中会在受击部位留下标记。榴弹瓶为红色，强属性瓶为蓝色。标记随部位移动，叠层时逐渐变大，用斧击命中附近即可引爆。
-大击飞后可翔虫受身。ZL 和 B 任意顺序均可，支持 7 帧预输入和受身追击转向。
-在任一替换技书按 X，进入「盾斧设置 → 显示按键提示」。关闭后保留疾替之书和翔虫槽。两书共用设置。动态提示松开 ZL 后计时，战斗引导支持中英文。
-拔刀突进斩或持剑突进斩后，松开 X、摇杆回中并按住 A，看到蓄力闪光后松开 A 接二连斩。
-高压回填斧斩开启电锯后，用 ZL+X 发动空中冲刺并持续按住 X。两斧命中时均可追加锯击，ZL 可按住或松开。松开 X 停止锯击。
-空中冲刺可派生空中超解。拔刀状态按 ZL+X 发动，红盾下松开 ZL，在空中按 X+A。起跳后可提前输入，第二斧挥完再转超解。单按 A 仍会消耗一瓶后撤，后撤腾空时可再按 X+A 用剩余瓶超解。派生不额外耗翔虫。
-超解榴弹瓶使用 GU 原生雷电与青电主电龙的分叉电光。电光从各自的爆点升起后在原地回落。
-攻击守势生效或刷新时，猎人身上会亮起红光并播放一次提示音。技能关闭、过早举盾或持续防御的后续命中不会重复播放。完全充能反击的蓝光和回瓶音效独立保留。
-在任意替换技书按 X → 盾斧设置 → 盾斧技能。每个角色的红蓝书共用，最多同时开启三项。满三项可以调整等级，换技能请先关闭一项。保留每个角色的技能等级与各书操作。
-高速变形、强化持续、攻击守势可选关闭或 Lv1～3。防御打磨术可选关闭、Lv1（防御成功免耗锋利度）、Lv2（免耗并回复 1 点，不超过上限）。
-解放防御强化沿用旧版「拆盾自动 GP」的开关，新角色默认关闭。大解、超解起手和收招自动向正面防御。挥斧下砸时有霸体，受到的普通攻击伤害减半，仍可能力尽。蓝青紫虫丝在防御时亮起双股光晕，下砸时收成一股细丝，不耗翔虫。轻、中反震后可以按 X+A 接反击解放。起手防住不扣瓶，砸地后的瓶爆照常继续。没挡到沿用原收招，起手转红盾和后方向加 X 降为大解保留。
-常驻翔虫使 Lv3 和合气 Lv2，不占名额。三只翔虫常驻，受身消耗的虫冷却时间缩短，着地时回虫加快。疾替合气成功自动回避，并回复一条翔虫槽的一半。
-兼容 Build_MOD3.2.0（MHGU-DE）的瓶弹处理。超解有瓶时先砸地爆发，再按实际瓶数逐瓶引爆。
-首次确认崛起风格直接打开红书。L/R 切换两书，A 选择和确认，B 返回。按 X 进入盾斧设置，选择「冲刺与武器键」。默认原生模式下，收刀按 R 不拔斧，方向加 R 冲刺，R+X+A 拔斧，持剑 R 防御。分离模式下 R 冲刺或收刀，ZR 拔斧或防御。两书共用操作，移动斩按书设置。盾斧与太刀各自在替换技菜单设置操作，无需改 Recomp。其他风格沿用原有配置。电锯一解、二解与对应过渡跟随锯片播放旋转声。
-高压属性斩按红盾、蓄满和释放状态播放音效，反击特化变形斩防御成功进入反震，二解按前招衔接。盾斧可选崛起风格。支持剑斧连段、滑步斩、装瓶、红剑、电锯、属性解放、铁虫丝技和疾替。红剑、红盾、充能、变形与电锯使用红色电光，瓶爆跟随实际落点。翔虫和铁虫丝技共用崛起太刀的蓝青紫素材，完全充能反击成功时盾面闪蓝光，疾翔、受身、悬挂、疾替和合气使用太刀普通版的资源。使用《曙光》的部分招式音效。超解时两道亮光随盾缘旋转。有瓶时砸地先爆发，榴弹瓶从下一次更新开始依次向前炸开，前几瓶的余光和分叉闪电留在各自的落点。强属性瓶按武器属性呈现火、水、雷、龙或冰的扇形爆点。红剑拔出时剑身亮起，电锯使用《曙光》独立旋转和减速动作。可在前滚起身前再次短按 B 接下一滚。
+在 GU 盾斧的崛起风格中使用剑斧连段、红剑、电锯、铁虫丝技、疾替和扩展动作。道具箱的替换技书按 X 进入盾斧设置。武器键默认为 R，分离操作为 ZR。移动斩按书设置。
+超高压属性斩　在当前书装备「高压属性斩」。持剑按武器键+A 装瓶，按住 X 进入红剑蓄力，再点一次 A，继续按住 X 蓄力，松 X 出斩。红盾下最多消耗五瓶，每瓶有独立提示音和亮光。实际扣 2、3、4、5 瓶可分别回复剑能量 10、20、40、60 秒。扣满五瓶上限变为十瓶，出斩后再装瓶。黄能量加三瓶，红能量补到当前上限。到期收回额外容量。
+开电锯　装备「高压回填斧斩」后，装瓶时按住 X 蓄力，蓄好松开 X。电锯起手及保持阶段再按 A 仍走电锯。装备「高压属性斩」时也可在蓄力刚开始时再按武器键切入电锯。
+红剑与电锯　红剑生效时变斧会开锯并保留红剑剩余时间，回剑后继续倒计时。地面追加锯击命中有 6 帧卡肉，空中冲刺保留原来的连续锯击。每 5 次追加锯击命中回复 1 瓶。
+追加解放斩　大解挥完按 A。追加起手可按住武器键延迟，松开继续。红盾下追加后按 X+A 接超解。
+全解放斩　地面或空中超解收招时再按 X+A。砸地前可用摇杆转向。全解放会在第 67 帧检查剑能量，低于 30 不装瓶，30～45 加 3 瓶，46 以上补至当前上限，第 104 帧锁定方向并打出所有实存瓶。想连打两轮瓶爆，先装瓶，再用剑攻击攒到黄或红，保留剑能量变斧出超解。刚装满瓶就出超解时，通常没有剑能量可补。
+连招示例　红盾下装好瓶，蓄力二连斩命中后按 X 接回旋斩。再分别按三次 X+A，依次接盾突、超解、全解放。剑攻击命中的次数会影响第二轮瓶数。
+移动斩　红书和蓝书分别设置。关闭时，剑、斧模式的方向+A 均按普通 A 派生。开启时，斧模式方向+A 接移动一解，向前一解后按 A 接移动二解，方向+武器键+A 可回剑滑斩。方向+B 垫步不受影响。
+刀光　剑和斧挥动时，金白色半透明气流沿刃尖轨迹展开，斧光收尾较快。
+瓶爆　超解和全解放的榴弹瓶与强属性瓶统一显示青白落雷，保留各自的伤害和爆炸排布。全解放砸地时，气流从落点两侧向外扩散，边缘逐渐淡出。
+防御与相杀　怪物攻击快命中时举盾，精准防御后按 A 接二连斩。上捞斩迎击成功回一瓶并开启电锯，可接 X、A 或 X+A。完全充能反击成功后稍等再按 A 开电锯，武器键+A 接砸击，B 回避。
+快速解放　正常装瓶时持续按住 X+A 可直接进入解放，提前松开仍可接盾突。
+相杀硬直　单人任务中，上捞、大解、追加解放和超高压出斩成功相杀，可使正在出招的怪物短暂硬直。上捞第 30～80 帧扩大迎击范围，也可接怪物发出的攻击，只有近处的攻击来源可硬直。其余三招要求本体接触。跳过倒地等特殊状态，多人时不主动改变怪物动作。
+音画　剑斧挥击带有轨迹，超高压按扣瓶数分档发光。带瓶地面超解拉远镜头并产生径向模糊，全解放砸地时镜头推近。按键提示未覆盖所有扩展分支。未移植 PC 全局数值调整和细碎粒子、烟尘、折射。
 
 安装
-使用 MHGU 1.4.0 和支持 ARC 差分合并的 Recomp，已在 Windows Recomp 0.22.2 和 Forge 2.0.0 上试玩。关闭游戏，移走旧版盾斧 MOD，把 romfs 文件夹放到 mods/崛起风格盾斧/ 下。确保路径是 mods/崛起风格盾斧/romfs/nativeNX。「崛起风格猎人动作」可选。包内已含共享翔虫资源 rise_shared_wire.arc，单装即可。与崛起太刀共装时保留两边的文件。
-装备盾斧后，在道具箱的「更改风格・狩技」选择「崛起风格」，按 A 设置红蓝书替换技。要停用时先换回原版风格，关闭游戏后移走本 MOD 文件夹。
+适用于 MHGU 1.4.0 和支持 ARC 差分合并的 Recomp。单装即可，不需要 PC 原 MOD。退出游戏，将旧版盾斧整个目录移到 mods 外。把本包的 romfs 放进 mods/RiseChargeBlade/，确认层级为 mods/RiseChargeBlade/romfs/nativeNX。只启用一个盾斧风格版本。装备盾斧，从道具箱「更改风格・狩技」选择崛起风格，按 A 设置替换技。卸载前先换回原版风格，退出游戏再移走目录。
+测试环境为 Windows Recomp 0.23.4、Forge 2.0.0、单人 60 fps。Android、联机、实体手柄及其他 MOD 混装未验证。
 
-Rise Style Charge Blade v1.5.6-Recomp
-
-Charged Sword, Wirebugs, Offensive Guard, Firing Pin, delayed phial bursts and buff icon animations now ignore invalid simulation steps to prevent reversed or premature countdowns. Sword charge clears at expiry. Menus and midair hangs still pause Wirebug recovery. Shield charge uses the game timer.
-A Windows Recomp single-player diagnostic build preset sword charge and the first Wirebug cooldown. Across 871 samples covering knockdown, recovery and another hit, both timers advanced without double ticks. ARM simulation covered invalid steps and expiry. The shipping plugin passed compilation and relocation checks but was not separately playtested. Other timers were not individually playtested. Android and multiplayer remain untested.
+Rise Style Charge Blade v1.6.4-Recomp · Action Expansion
 
 Features
-Every five extra spinning axe hits restore one phial. Ground attacks and Air Dash share the count. Primary swings and misses do not count. Returning to sword mode or sheathing resets the count. Air Dash ignores horizontal monster body push from startup until landing or a follow-up.
-The sword, shield and axe icons below sharpness light up red when powered. Sword and shield blink during the last five seconds. The axe returns to normal when the spinning axe deactivates. Hiding button hints keeps these icons visible.
-With Firing Pin equipped, a charged shield thrust or a charged sword hit leaves a red impact or blue element mark. It follows the struck part and grows with each stack. Hit nearby with the axe to detonate it.
-Wirefall works after heavy knockdowns. Press ZL and B in either order. Inputs are buffered for seven frames, and you can steer follow-up attacks.
-Press X on either scroll and open Charge Blade Settings > Button Hints. Hiding hints keeps the scroll and Wirebug gauges visible. Timed hints count down after ZL is released. Combat guides support Chinese and English.
-After a moving sword draw or Forward Slash, release X, center the stick and hold A. Release A at the charge flash for Charged Double Slash.
-With Condensed Spinning Slash active, use ZL+X for Air Dash and keep holding X. Either swing can trigger extra hits on contact. You can hold or release ZL. Release X to stop cutting.
-Air Dash leads into an aerial SAED. With a charged shield, start Air Dash with ZL+X, release ZL and press X+A in the air. You can buffer it during ascent for a discharge after the second swing. A alone still spends one phial to recoil. Press X+A during recoil to discharge the remaining phials. The follow-up costs no extra Wirebug.
-SAED impact phials use GU lightning and Boltreaver Astalos forks. The afterglow recedes at each impact point.
-Offensive Guard plays a single cue and a red flash on activation or refresh. No cue plays when the skill is off, the guard is too early or the same guard absorbs another hit. Counter Peak Performance retains its blue flash and phial refill sound.
-Press X on either scroll, then choose Charge Blade Settings → CB Skills. Each hunter can enable up to three of five skills across both scrolls. Levels can be adjusted when full. Turn a skill off to make room. Existing choices are retained.
-Rapid Morph, Power Prolonger and Offensive Guard offer Off and Lv1–3. Defense Grinder offers Off, Lv1 (no sharpness loss on guard) and Lv2 (also restores one point, up to maximum).
-Discharge Guard replaces Auto Recovery GP and keeps the same setting. It starts off for new hunters. AED and SAED guard frontal attacks automatically during startup and recovery. The swing grants hyper armor and halves normal incoming damage. Lethal damage can still cart you. Two glowing blue, cyan and violet threads open during guard and narrow to a single strand during the swing without spending a Wirebug. Use X+A after light or medium recoil for a counter discharge. Guarding early preserves phials. Guarding after the slam leaves the remaining blasts intact. The normal finish, early shield charge and back + X downgrade remain available.
-Wirebug Whisperer Lv3 and Redirection Lv2 are always active and take no slots. Wirefall recharges faster, grounded recovery accelerates, and successful Redirection evades automatically and restores half a Wirebug gauge.
-Supports the Build_MOD3.2.0 (MHGU-DE) shell handler. A loaded SAED creates one ground slam followed by a burst for each phial spent.
-The first Rise Style confirmation opens the Red Scroll. Use L/R to switch scrolls, A to choose and B to return. Press X for Charge Blade settings. By default, R sprints while moving, R+X+A draws the axe, and R guards in Sword Mode. In split mode R sprints or sheathes and ZR draws the axe or guards. Both scrolls share this setting. Sliding Slash is set per scroll. Charge Blade and Long Sword use their own menus independently. Other styles retain their original controls. The spinning axe plays its rotation sound during ED I, ED II and their transitions.
-Condensed Element Slash cues depend on shield charge, buildup and release. Guarding with Counter Morph Slash triggers recoil. The previous move determines the entry into ED II.
-Adds a selectable Rise style for Charge Blade, with sword and axe combos, Sliding Slash, phial charging, sword and spinning axe power-ups, discharges, Silkbind attacks and Switch Skill Swap. Red energy marks sword and shield power-ups, charging, morphs and the spinning axe. Phial blasts follow actual impacts. Wirebugs and Silkbind moves share the cyan, blue and violet assets of Rise Long Sword. A blue flash confirms successful Counter Peak Performance. Wiredash, Wirefall, hanging, Switch Skill Swap and Redirection use the Long Sword effects. Two lights follow the spinning shield rim during SAED. Loaded SAEDs open with a single large slam. Impact phials erupt in sequence starting on the next update, leaving fading light and forked lightning at each ground contact. Element phials fan out with distinct fire, water, thunder, dragon or ice effects. The charged sword lights up on release, and the powered axe uses the Sunbreak spin and spin-down animations. Selected moves use Sunbreak audio. Tap B again as you recover from a forward roll to chain another roll.
+Use Rise Style sword and axe combos, charged sword, spinning axe, Silkbind skills, Switch Skill Swap and the expanded moves. At the Item Box, press X on a scroll for Charge Blade settings. The weapon button is R by default or ZR with split controls. Sliding Slash is set per scroll.
+High-pressure finisher — Equip Condensed Element Slash on the active scroll. In sword mode press weapon+A to load phials. Hold X to charge the sword, tap A again and keep holding X. Release X to attack. With a charged shield, each phial spent has its own sound and flash. Spending 2, 3, 4 or 5 phials restores sword energy over 10, 20, 40 or 60 seconds. Spending five raises capacity to ten. Reload after the strike. Yellow energy adds three phials and red fills to capacity. Extra capacity expires with the timer.
+Spinning axe — Equip Condensed Spinning Slash, hold X while loading and release X once charged. Pressing A during startup or the hold keeps the axe route. With Condensed Element Slash equipped, press the weapon button again just as the sword starts charging to switch to the spinning axe.
+Charged sword and spinning axe — Morphing with a charged sword starts the spinning axe and pauses the sword timer. It resumes in sword mode. Grounded saw ticks have six frames of hitstop. Air Dash keeps its continuous hits. Every five additional saw hits restore one phial.
+AED follow-up — Press A after the AED swing. Hold the weapon button during startup to delay the slash and release to continue. With a charged shield, press X+A after the follow-up to perform SAED.
+Full Release — Press X+A again during recovery from a ground or aerial SAED. Steer with the stick before the slam. At frame 67, sword energy below 30 gives no reload, 30–45 adds three phials and 46 or more fills to capacity. At frame 104, aim locks and all loaded phials fire. For two volleys, load first, then land sword attacks to reach yellow or red before morphing and using SAED. Going straight from a load to SAED usually leaves no energy for another load.
+Example combo — With a charged shield and loaded phials, land a Charged Double Slash, then press X for Roundslash. Press X+A three times in succession for Shield Thrust, SAED and Full Release. The number of sword hits you land affects the second volley.
+Sliding Slash — Set each scroll separately. When disabled, direction+A uses the normal A follow-up in both modes. When enabled, direction+A in axe mode performs moving ED I. Follow a forward ED I with A for moving ED II or use direction+weapon+A to slide back into sword mode. Direction+B still performs a step.
+Swing trails — A translucent gold-white veil follows the blade in both forms. The axe trail tapers as the swing ends.
+Phials — SAED and Full Release use blue-white lightning for both impact and elemental phials. Damage and burst patterns retain their original phial types. Soft gusts spread outward from both sides of the Full Release slam.
+Defense and clashes — Guard just before a monster hits you and press A for a double slash. Intercept an attack with the upswing to gain one phial and activate the spinning axe. Follow with X, A or X+A. After Counter Peak Performance succeeds, wait briefly and use A for spinning axe, weapon+A for the smash or B to evade.
+Quick discharge — Hold X+A during a successful load to go directly into a discharge. Tap and release early for Shield Thrust.
+Clash flinches — In single player, a successful clash can briefly stagger the attacking monster. The upswing has a wider interception radius on frames 30–80 and can intercept monster projectiles. Only nearby attackers can flinch from the upswing. AED, its follow-up and the high-pressure finisher require direct body contact. Special states such as knockdowns are excluded. Monster reactions are left to the game in multiplayer.
+Effects — Sword and axe swings leave trails. The high-pressure glow changes with each phial spent. Loaded ground SAED pulls the camera back with radial blur. Full Release pushes it in at impact. Some branches have no button hints. Global PC stat adjustments, fine particles, smoke and refraction are excluded.
 
 Installation
-Use MHGU 1.4.0 with a Recomp build that merges partial ARC files. Tested on Windows Recomp 0.22.2 and Forge 2.0.0. Close the game, move the old Charge Blade mod outside mods, and place romfs under mods/RiseChargeBlade/ so that mods/RiseChargeBlade/romfs/nativeNX exists. MHRS-Style Hunter Movement is optional. The included rise_shared_wire.arc works without Long Sword installed. Keep both mods intact if using them together.
-Equip a Charge Blade. Choose Rise Style from the style and Hunter Arts menu at the Item Box, then press A to configure both Switch Skill scrolls. To disable the mod, select a stock style first, close the game and move this mod folder outside mods.
+Requires MHGU 1.4.0 and a Recomp build with partial ARC merging. Standalone, no original PC mod required. Close the game and move the entire old Charge Blade folder outside mods. Place romfs under mods/RiseChargeBlade/ so the path is mods/RiseChargeBlade/romfs/nativeNX. Enable only one Charge Blade style version. Equip a Charge Blade, select Rise Style in the Item Box style and Hunter Arts menu, then press A to set Switch Skills. To uninstall, choose a stock style, exit the game and remove the folder.
+Tested in single player at 60 fps on Windows Recomp 0.23.4 with Forge 2.0.0. Android, multiplayer, physical controllers and combinations with other mods are untested.

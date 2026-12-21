@@ -434,13 +434,16 @@ static bool waiting_for_chord(Word actor, const struct CommandChord *chord)
 
 static struct CommandChord counter_success_chord;
 static unsigned counter_success_attack;
+static unsigned counter_success_art;
 
 #include "hopper.inc"
 #include "roll.inc"
 enum { ENERGY_BLADE_ACTION = 83, WEAPON_HIT_TARGET = 0x30d0 };
 enum ComboMorphCue { MORPH_SWORD_START = 288, MORPH_ED2_NORMAL, MORPH_ED2_COUNTER, MORPH_PRESSURE = 292 };
 static bool start_combo_morph(Word actor, unsigned action, unsigned slot);
+static bool expansion_enabled(Word actor);
 #include "sword.inc"
+#include "expansion_phials.inc"
 #include "release.inc"
 #include "saw_hit.inc"
 #include "axe.inc"
@@ -462,6 +465,7 @@ static bool start_combo_morph(Word actor, unsigned action, unsigned slot);
 #include "drawn_walk.inc"
 #include "field_gait.inc"
 #include "field_dive.inc"
+#include "expansion.inc"
 
 static bool replace_ground_draw(Word actor, Word group, Word action)
 {
@@ -531,6 +535,8 @@ static Word accept_action(Word actor, Word group, Word action, Word param)
         (group == 1 && dash_airborne(actor) && roll_action(action)))) return 0;
     const struct RollFollowWindows *roll = roll_follow_windows(actor);
     bool sheathe = group == 1 && blade_sheathe_request(action);
+    if (expansion_bound(actor) && (group == 16 || group == 32 || sheathe ||
+        (group == 1 && roll_action(action)))) return 0;
     if (roll && (group == 16 || group == 32 || (sheathe && roll->sheathe.start)))
         return 0;
     if (can_rise_roll(actor) && rise_roll_bound(actor) && roll_slot == ROLL_COMMON_SLOT &&
@@ -625,6 +631,7 @@ static bool native_blade_deflect(Word actor)
 
 static Word weapon_update(Word actor, Word b, Word c, Word d)
 {
+    if (expansion_bound(actor) && combat_active(actor)) return expansion_update(actor);
     if (dash_bound(actor) && combat_active(actor)) { update_wiredash(actor); return 0; }
     if (roll_draw_bound(actor) && combat_active(actor)) {
         update_roll_draw(actor);
@@ -742,6 +749,7 @@ static Word guard_update(Word actor, Word b, Word c, Word d)
          * into the brace pose, which starts far from an early block pose. */
         if (is_action(actor, 32, 2) && play_blade_motion_blended(actor, COUNTER_SUCCESS_SLOT, 0.f, 1.f, 8)) {
             counter_phase = COUNTER_SUCCESS;
+            counter_success_art = NO_ART_SLOT;
             counter_success_chord = (struct CommandChord){0};
             counter_success_attack = 0;
             counter_swap_buffered = false;
@@ -784,6 +792,22 @@ static Word guard_update(Word actor, Word b, Word c, Word d)
     if (counter_phase == COUNTER_SUCCESS &&
         motion == 0x500 + COUNTER_SUCCESS_SLOT) {
         if (counter_follow_swap(actor, frame, 0, SUCCESS_INPUT_END, 0)) return 0;
+        if (frame>=10.f && expansion_enabled(actor)) {
+            if (scroll_single_art_edge(0)) counter_success_art=0;
+            struct HunterArtAction art={0};
+            if (frame>=20.f && prepare_hunter_art(actor,&counter_success_art,&art)) {
+                counter_actor=0;
+                perform_hunter_art(actor,&art);
+                return 0;
+            }
+        }
+        if (frame >= 5 && !weapon_commands_suppressed(actor) &&
+            (FIELD(uint16_t,actor,HUNTER_PRESSED) & BUTTON_B) && FIELD(float,actor,ROLL_STAMINA)>=150.f &&
+            expansion_enabled(actor)) {
+            counter_actor = 0;
+            request_rise_roll(actor,action_input_heading(actor));
+            return 0;
+        }
         unsigned combo = BUTTON_X | BUTTON_A;
         if (in_input_window(frame, 0, SUCCESS_INPUT_END, 0) && !weapon_commands_suppressed(actor)) {
             unsigned held = FIELD(uint16_t, actor, HUNTER_HELD) & combo;
@@ -812,7 +836,17 @@ static Word guard_update(Word actor, Word b, Word c, Word d)
                 set_blade_form(actor, 0);
                 return 0;
             }
+            if (press == BUTTON_A && !(FIELD(uint16_t,actor,HUNTER_HELD) & weapon_button()) &&
+                frame >= 10.f && expansion_enabled(actor) && contains_saw_motions(actor) &&
+                play_blade_motion_blended(actor, SAW_PREP_SLOT, 1.f, 1.f, 10)) {
+                ex_turn_short(actor,action_input_heading(actor));
+                cb_transform(actor, false);
+                counter_phase = SAW_PREP;
+                set_blade_form(actor,0);
+                return 0;
+            }
             if (press == BUTTON_A && play_blade_motion_blended(actor, STRIKE_PREP_SLOT, 1.f, 1.f, 10)) {
+                if (frame>=5.f && expansion_enabled(actor)) ex_turn_short(actor,action_input_heading(actor));
                 cb_transform(actor, false);
                 counter_phase = STRIKE_PREP;
                 set_blade_form(actor, 0);
@@ -983,10 +1017,12 @@ static Word guard_contact(Word actor, Word kind, Word hit, Word damage)
     unsigned discharge_slot = discharge_gp ? current_blade_slot(actor) : 0;
     float discharge_frame = discharge_gp ? FIELD(float, actor, MAIN_FRAME) : 0.f;
 #endif
-    bool ordinary_guard = rise_guard && actor != counter_actor && actor != ready_actor &&
+    bool ordinary_block = rise_guard && actor != counter_actor && actor != ready_actor &&
         FIELD(uint16_t, actor, ACTION_GROUP) == 32;
+    bool precise = ordinary_block && ordinary_guard_bound(actor) && current_blade_slot(actor) == 343 &&
+        FIELD(float, actor, MAIN_FRAME) < 16.f && expansion_enabled(actor);
     bool just_candidate = discharge_gp || can_counter || can_ready || morph_guard || sword_guard || draw_guard ||
-        (ordinary_guard && FIELD(uint16_t, actor, ACTION_NO) < 2);
+        (ordinary_block && FIELD(uint16_t, actor, ACTION_NO) < 2);
     bool guard_burst = original_native_guard_phial && !can_counter && (discharge_gp || can_ready || morph_guard || sword_guard || draw_guard) &&
         FIELD(Word, actor, SHIELD_CHARGE) == RED_SHIELD && FIELD(float, actor, SHIELD_TIME) > 0.f;
     /* Guard recoil replaces the move before the guard shell is born.
@@ -1073,8 +1109,13 @@ static Word guard_contact(Word actor, Word kind, Word hit, Word damage)
         morph_actor = 0;
     }
     if (just_candidate && reaction >= 3 && reaction <= 5) cb_just_guard(actor);
+    if (precise && reaction >= 3 && reaction <= 5 && expansion_start(actor, 630)) {
+        ordinary_guard.actor = 0;
+        morph_recoil.actor = 0;
+        return result;
+    }
     bool ready_recoil = can_ready && (reaction == 4 || reaction == 5);
-    if (discharge_gp || ordinary_guard || morph_guard || sword_guard || draw_guard || ready_recoil)
+    if (discharge_gp || ordinary_block || morph_guard || sword_guard || draw_guard || ready_recoil)
         bind_guard_recoil(actor, counter_gp || discharge_gp, discharge_gp ? 10 :
             ready_recoil || sword_morph_guard ? 8 : 0);
     else if (morph_recoil.actor == actor) morph_recoil.actor = 0;
@@ -1084,7 +1125,7 @@ static Word guard_contact(Word actor, Word kind, Word hit, Word damage)
         spawn_guard_phial(actor, heading, guard_morph);
     if (can_counter && reaction >= 3 && reaction <= 5) {
         set_blade_form(actor, 1);
-        call(0x2ad4f4, actor, FIELD(uint8_t, actor, PHIAL_CAPACITY), 0, 0);
+        change_phials(actor, expansion_capacity(actor));
         counter_phase = PREPARE_SUCCESS;
         forge_log(1, "[rise-cb] native guard contact filled phials");
     }

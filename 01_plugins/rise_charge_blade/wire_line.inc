@@ -11,8 +11,9 @@ enum WireLineSlot {
     WIRE_LINE_BLADE = WIRE_LINE_SAW + 2, WIRE_LINE_AIKI = WIRE_LINE_BLADE + 2,
     WIRE_LINE_CHARGE = WIRE_LINE_AIKI + 8,
     WIRE_LINE_BOOK = WIRE_LINE_CHARGE + 2, WIRE_LINE_SHOCK = WIRE_LINE_BOOK + 2,
-    SHOCK_CAPACITY = 8, SHOCK_STRIPS = 6, WIRE_LINE_GUARD = WIRE_LINE_SHOCK + SHOCK_CAPACITY * SHOCK_STRIPS,
-    WIRE_LINE_DISCHARGE = WIRE_LINE_GUARD + 3, WIRE_LINE_COUNT = WIRE_LINE_DISCHARGE + 4,
+    SHOCK_CAPACITY = 10, SHOCK_STRIPS = 8, WIRE_LINE_GUARD = WIRE_LINE_SHOCK + SHOCK_CAPACITY * SHOCK_STRIPS,
+    WIRE_LINE_DISCHARGE = WIRE_LINE_GUARD + 3, WIRE_LINE_SWING = WIRE_LINE_DISCHARGE + 4,
+    WIRE_LINE_COUNT = WIRE_LINE_SWING + 2,
 };
 enum WireLineVariant {
     SILK_STRAIGHT, SILK_HANG, SILK_FLIGHT, SILK_HOLD,
@@ -21,6 +22,9 @@ enum WireLineVariant {
     SILK_RETRACT, SILK_RETRACT_GLOW, SILK_CAST, SAW_RIBBON, SILK_AIKI,
 #define CB_BRUSH(name, path, uid) BRUSH_##name,
 #include "brushes.h"
+#ifdef CB_EXPANSION_MOUNTS
+#include "expansion_brushes.h"
+#endif
 #undef CB_BRUSH
     SILK_VARIANT_COUNT,
 };
@@ -65,6 +69,9 @@ static const struct {
     [SILK_AIKI] = {"effect/rise_cb/aiki_ribbon", 0x3e62, 5},
 #define CB_BRUSH(name, path, uid) [BRUSH_##name] = {path, uid, 13},
 #include "brushes.h"
+#ifdef CB_EXPANSION_MOUNTS
+#include "expansion_brushes.h"
+#endif
 #undef CB_BRUSH
 };
 
@@ -214,6 +221,9 @@ static void set_wire_path(enum WireLineSlot slot, Word actor, const float points
 }
 
 #include "blade_flow.inc"
+#ifdef CB_EXPANSION_MOUNTS
+#include "expansion_trail.inc"
+#endif
 
 static float weapon_paths[4][13][3];
 
@@ -433,13 +443,28 @@ static void draw_wire_line(Word generator, Word render, Word pass, Word output)
             }
             if (owned && slot >= WIRE_LINE_READY_CONNECT_LEFT && slot <= WIRE_LINE_READY_CONNECT_RIGHT_SECOND)
                 refresh_ready_wire_path(line->actor, slot);
-            if (slot >= WIRE_LINE_DISCHARGE && !refresh_discharge_wire(line->actor, slot, count)) return;
+            if (slot >= WIRE_LINE_DISCHARGE && slot < WIRE_LINE_SWING &&
+                !refresh_discharge_wire(line->actor, slot, count)) return;
+            float lead[3]={0};
+#ifdef CB_EXPANSION_MOUNTS
+            if (slot>=WIRE_LINE_SWING) {
+                bool sword=line->variant==BRUSH_EX_EDGE || line->variant==BRUSH_EX_ARC;
+                Word model=FIELD(Word,line->actor,sword ? 0x23a0 : 0x23a4);
+                if (sword!=!!FIELD(Word,line->actor,CB_FORM) ||
+                    !ex_swing_tip(line->actor,model,sword,lead)) return;
+                for (unsigned i=0;i<3;i++) lead[i]-=line->path[count-1][i];
+            }
+#endif
             for (unsigned sample = 0; sample < 2; ++sample)
                 for (unsigned vertex = 0; vertex < count; ++vertex) {
                     float follow = counter ? (float)(count - 1 - vertex) / (float)(count - 1) : 0.f;
                     for (unsigned i = 0; i < 3; ++i) {
                         float origin = FIELD(float, particle, 0x20 + 16 * sample + 4 * i);
                         float position = line->path[vertex][i] + follow * (start[i] - line->path[0][i]);
+                        if (slot>=WIRE_LINE_SWING) {
+                            float t=(float)vertex/(count-1);
+                            position+=lead[i]*t*t*t;
+                        }
                         FIELD(float, particle, offset + 16 * (sample * count + vertex) + 4 * i) =
                             position - origin;
                     }
@@ -517,6 +542,9 @@ static void update_travel_wire_line(Word actor)
     update_guard_orbit(actor);
     update_blade_flow(actor);
     update_weapon_ribbons(actor);
+#ifdef CB_EXPANSION_MOUNTS
+    ex_swing_trail(actor);
+#endif
     static enum TravelWireKind kind;
     static float previous_age;
     static unsigned phase;

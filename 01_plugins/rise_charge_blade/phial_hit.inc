@@ -22,7 +22,7 @@ static Call original_attached_activate;
 static Call original_phial_activate, original_shell_effect;
 static Call original_native_guard_phial;
 static unsigned cb_guard_burst_morph, cb_impact_morph;
-struct PhialHit { Word shell, setup; unsigned row, morph; bool red, has_phial_visual, has_source_sound; };
+struct PhialHit { Word shell, setup; unsigned row, morph; bool red, has_phial_visual, has_source_sound, full; };
 static struct PhialHit aed_hits[4];
 /* Up to two consecutive eight-frame Pin pulses can overlap each other. */
 static struct PhialHit area_hits[2 * PIN_STACK_SLOTS + 10];
@@ -220,6 +220,8 @@ static struct PhialHit *bind_area_phial(Word shell, enum PhialProfile profile, b
                FIELD(float, shape, 0x0c) != (slam ? 120.f : element ? 200.f : 150.f)) return 0;
     struct PhialHit *hit = &area_hits[next_area_hit];
     *hit = (struct PhialHit){.shell = shell, .setup = setup, .row = row, .red = red};
+    hit->full = saed_phials.owner && saed_phials.full &&
+        (profile == PHIAL_SAED_IMPACT || profile == PHIAL_SAED_ELEMENT);
     if (guard) hit->morph = cb_guard_burst_morph;
     next_area_hit = (next_area_hit + 1) % (sizeof(area_hits) / sizeof(*area_hits));
     /* The first move-parameter lookup ran inside native construction. */
@@ -242,6 +244,12 @@ static Word shell_effect(Word shell, Word effect, Word descriptor, Word d)
          hit->row == AIRDASH_IMPACT_ROW || hit->row == AIRDASH_ELEMENT_ROW ||
          (hit->row >= GUARD_IMPACT_ROW && hit->row <= PIN_ELEMENT_ROW));
     bool slam = hit && (hit->row == SAED_SLAM_ROW || hit->row == SAED_COUNTER_SLAM_ROW);
+#ifdef CB_EXPANSION_MOUNTS
+    /* The independent impact bank owns audio. Do not spawn the GU flash
+       underneath the replacement or modify a shared effect descriptor. */
+    if (hit && hit->has_phial_visual && (slam ||
+        (hit->row>=SAED_IMPACT_ROW && hit->row<=SAED_COUNTER_ELEMENT_ROW))) return 0;
+#endif
     if (axe || area || pressure || slam) {
         /* The shared native blast also owns its tied sound. Keep it as a
            smaller ground flare so it does not cover the source burst. */
@@ -327,6 +335,8 @@ static Word phial_activate(Word shell, Word b, Word c, Word d)
                 FIELD(uint16_t, shell, PHIAL_FIXED_DAMAGE) = (impact_attack_for_contact(shell, owner) * percent + 50) / 100;
             }
         }
+        if (hit->full)
+            FIELD(uint16_t, shell, PHIAL_FIXED_DAMAGE) = (5u * FIELD(uint16_t, shell, PHIAL_FIXED_DAMAGE) + 2) / 4;
         cb_impact_morph = saved;
         return result;
     }
@@ -341,6 +351,7 @@ static Word phial_activate(Word shell, Word b, Word c, Word d)
         bool dash = row == AIRDASH_ELEMENT_ROW;
         unsigned coefficient = minor ? 200 : row == SAED_COUNTER_ELEMENT_ROW ? 1350 : 1125;
         unsigned fixed_percent = minor ? 1 : row == SAED_COUNTER_ELEMENT_ROW ? 10 : 8;
+        if (hit->full) { coefficient = 1406; fixed_percent = 10; }
         if (dash) {
             coefficient = hit->red ? 1560 : 1200;
             fixed_percent = 20;

@@ -23,6 +23,7 @@ static const struct DrawMountClip *draw_mount_clip(Word actor)
  * The equipment offset and the wrist must switch on the same update. */
 static bool morph_pivot_switch(const struct DrawMountClip *clip)
 {
+    if (clip->weapon_slot == 87 || clip->weapon_slot == 88) return true;
     return clip == &mount_clips[MORPH_NORMAL_AXE_START] || clip == &mount_clips[MORPH_AXE_START_SLOT] ||
         clip == &mount_clips[MORPH_PRESSURE] || clip == &mount_clips[MORPH_SWORD_MAIN_SLOT] ||
         clip == &mount_clips[MORPH_SWORD_START];
