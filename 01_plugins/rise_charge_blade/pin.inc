@@ -271,7 +271,7 @@ static void update_pins(Word actor)
     if (!actor || !pin_phials_available()) return;
     ignite_pins(actor, 0);
     ignite_pins(actor, 1);
-    float tick = FIELD(float, actor, 0x1c);
+    float tick = cb_passive_step(actor);
     for (unsigned i = 0; i < PIN_STACK_SLOTS; ++i) {
         struct FiringPin *pin = &pins[i];
         if (!pin->target) continue;

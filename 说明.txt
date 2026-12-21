@@ -1,4 +1,7 @@
-崛起风格盾斧 v1.5.5-Recomp
+崛起风格盾斧 v1.5.6-Recomp
+
+红剑、翔虫、守势、撞针、延迟瓶爆和强化图标动画忽略异常模拟帧增量，避免计时倒退或提前结束。红剑到期清零。菜单和翔虫悬停仍暂停虫槽回复，红盾沿用游戏计时。
+Windows Recomp 单人训练使用诊断副本预设红剑和第一虫槽，871 次采样覆盖倒地、起身和再次受击。两项计时连续，未见重复扣时。ARM 模拟覆盖异常增量和到期。交付插件通过编译和重定位检查，未单独实机复跑。其他计时项目未逐项实测，Android 和联机未测。
 
 功能
 电锯模式下，地面斧击和空中冲刺共用回瓶计数。每 5 次追加锯击实际命中回复 1 瓶，主斧和挥空不计。回剑或收刀解除电锯后重新累计。空中冲刺从起手至落地或派生前过滤怪物身体的水平推挤。
@@ -23,7 +26,10 @@
 使用 MHGU 1.4.0 和支持 ARC 差分合并的 Recomp，已在 Windows Recomp 0.22.2 和 Forge 2.0.0 上试玩。关闭游戏，移走旧版盾斧 MOD，把 romfs 文件夹放到 mods/崛起风格盾斧/ 下。确保路径是 mods/崛起风格盾斧/romfs/nativeNX。「崛起风格猎人动作」可选。包内已含共享翔虫资源 rise_shared_wire.arc，单装即可。与崛起太刀共装时保留两边的文件。
 装备盾斧后，在道具箱的「更改风格・狩技」选择「崛起风格」，按 A 设置红蓝书替换技。要停用时先换回原版风格，关闭游戏后移走本 MOD 文件夹。
 
-Rise Style Charge Blade v1.5.5-Recomp
+Rise Style Charge Blade v1.5.6-Recomp
+
+Charged Sword, Wirebugs, Offensive Guard, Firing Pin, delayed phial bursts and buff icon animations now ignore invalid simulation steps to prevent reversed or premature countdowns. Sword charge clears at expiry. Menus and midair hangs still pause Wirebug recovery. Shield charge uses the game timer.
+A Windows Recomp single-player diagnostic build preset sword charge and the first Wirebug cooldown. Across 871 samples covering knockdown, recovery and another hit, both timers advanced without double ticks. ARM simulation covered invalid steps and expiry. The shipping plugin passed compilation and relocation checks but was not separately playtested. Other timers were not individually playtested. Android and multiplayer remain untested.
 
 Features
 Every five extra spinning axe hits restore one phial. Ground attacks and Air Dash share the count. Primary swings and misses do not count. Returning to sword mode or sheathing resets the count. Air Dash ignores horizontal monster body push from startup until landing or a follow-up.

@@ -33,7 +33,7 @@ static void update_cb_hud(Word actor)
                 else if (i != 2 && remaining[i] <= CB_HUD_LOW_TICKS)
                     cell = CB_HUD_WARNING + (unsigned)((CB_HUD_LOW_TICKS - remaining[i]) * .5f) % 30;
                 state |= cell << (8 * i);
-                if (age[i] < 30.f) age[i] += FIELD(float, actor, 0x1c);
+                if (age[i] < 30.f) age[i] += cb_passive_step(actor);
             }
             was_on[i] = on[i];
         }

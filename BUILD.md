@@ -1,3 +1,13 @@
+# v1.5.6-Recomp
+
+沿用 v1.5.5 资源与插件启动标识。使用本次提交的源码重新编译插件。
+
+Reuses the v1.5.5 assets and startup banner. Rebuild the plugin from this commit.
+
+ARM 计时测试 / Timer checks
+
+    python -B 01_plugins/rise_charge_blade/test_cb_skills.py
+
 # v1.5.5-Recomp
 
 沿用 v1.5.4 的资源。使用新版 build.py 生成包含剑盾斧图标的头文件，不再需要旧版任务 HUD ARC 和外置图集。使用 Python 3.13 和 Arm GNU 工具链，保留同级 `rise_shared_wire`。生成头文件和私有资源需要自己的 MHGU 1.4.0 RomFS、《曙光》转储、Steam 游戏目录和配套本地构建输入。仅克隆仓库无法生成安装包。

@@ -1,6 +1,6 @@
-# 崛起风格盾斧 / Rise-Style Charge Blade v1.5.5-Recomp
+# 崛起风格盾斧 / Rise-Style Charge Blade v1.5.6-Recomp
 
-[下载完整版 / Download Full](https://github.com/Akumi-xu/MHGU-Rise-Style-Charge-Blade/releases/download/v1.5.5-Recomp/Rise-Style-Charge-Blade_v1.5.5-Recomp-Full.zip) · [下载裁剪版 / Download ARC Trimmed](https://github.com/Akumi-xu/MHGU-Rise-Style-Charge-Blade/releases/download/v1.5.5-Recomp/Rise-Style-Charge-Blade_v1.5.5-Recomp-ARC-Trimmed.zip) · [发布页 / Release](https://github.com/Akumi-xu/MHGU-Rise-Style-Charge-Blade/releases/tag/v1.5.5-Recomp)
+[下载完整版 / Download Full](https://github.com/Akumi-xu/MHGU-Rise-Style-Charge-Blade/releases/download/v1.5.6-Recomp/Rise-Style-Charge-Blade_v1.5.6-Recomp-Full.zip) · [下载裁剪版 / Download ARC Trimmed](https://github.com/Akumi-xu/MHGU-Rise-Style-Charge-Blade/releases/download/v1.5.6-Recomp/Rise-Style-Charge-Blade_v1.5.6-Recomp-ARC-Trimmed.zip) · [发布页 / Release](https://github.com/Akumi-xu/MHGU-Rise-Style-Charge-Blade/releases/tag/v1.5.6-Recomp)
 
 支持替换技、疾替、翔虫受身和五选三的盾斧技能。
 
@@ -8,7 +8,11 @@ Includes Switch Skills, Switch Skill Swap, Wirefall and a choice of three out of
 
 ## 中文
 
-### v1.5.5 更新
+### v1.5.6 持续计时
+
+红剑、翔虫、守势、撞针、延迟瓶爆和强化图标动画忽略异常模拟帧增量，避免计时倒退或提前结束。红剑到期清零。菜单和翔虫悬停仍暂停虫槽回复，红盾沿用游戏计时。
+
+### 既有功能
 
 - **电锯回瓶**　地面和空中冲刺共用计数，每 5 次追加锯击命中回 1 瓶。主斧和挥空不计，回剑或收刀后重新累计。
 - **空中冲刺**　剑、斧起手到第二斧、滑翔和瓶爆后撤期间过滤怪物身体的水平推力，落地逐步恢复。攻击伤害与地形碰撞保留。
@@ -27,11 +31,15 @@ Includes Switch Skills, Switch Skill Swap, Wirefall and a choice of three out of
 
 装备盾斧，在道具箱「更改风格・狩技」选择崛起风格，按 A 配置替换技。书页按 X 可设置肩键、移动斩、按键提示和技能。卸载前先切回原版风格，退出游戏后移除 MOD。
 
-**验证范围**　Windows Recomp 0.22.2、Forge 2.0.0 单人训练，60 fps，独立存档和模拟按键。第 5、10、15、20 次追加命中均回瓶。剑斧起手、贴身冲刺、落地和瓶爆后撤已测。撞针和 HUD 沿用 v1.5.3、v1.5.4 实测。未测安卓、联机及实体手柄。
+**验证范围**　Windows Recomp 单人训练使用诊断副本预设红剑和第一虫槽，871 次采样覆盖倒地、起身和再次受击。两项计时连续，未见重复扣时。ARM 模拟覆盖异常增量和到期。交付插件通过编译和重定位检查，未单独实机复跑。其他计时项目未逐项实测，Android 和联机未测。
 
 ## English
 
-### Changes in v1.5.5
+### v1.5.6 Passive timers
+
+Charged Sword, Wirebugs, Offensive Guard, Firing Pin, delayed phial bursts and buff icon animations now ignore invalid simulation steps to prevent reversed or premature countdowns. Sword charge clears at expiry. Menus and midair hangs still pause Wirebug recovery. Shield charge uses the game timer.
+
+### Existing features
 
 - **Spinning axe**　Every five extra saw hits restore one phial across ground attacks and Air Dash. Primary swings and misses do not count. Switching back to sword mode or sheathing resets progress.
 - **Air Dash**　Horizontal monster body push is suppressed from either startup through both swings, glide and phial recoil. It returns gradually on landing. Attack damage and terrain collision remain active.
@@ -50,7 +58,7 @@ Use MHGU 1.4.0 and Forge-enabled Recomp. Choose one edition. Full works without 
 
 Equip a Charge Blade, select Rise Style under Change Style/Arts at the Item Box and press A to configure Switch Skills. Press X on either scroll for shoulder controls, Sliding Slash, button hints and skills. To uninstall, switch to a stock style, close the game and remove the mod.
 
-**Testing**　Single-player training on Windows Recomp 0.22.2 with Forge 2.0.0 at 60 fps using an isolated save and simulated inputs. Extra hits 5, 10, 15 and 20 each restored a phial. Tested both Air Dash entries, close contact, landing and phial recoil. Firing Pin and HUD results carry over from v1.5.3 and v1.5.4. Android, multiplayer and physical controllers remain untested.
+**Testing**　A Windows Recomp single-player diagnostic build preset sword charge and the first Wirebug cooldown. Across 871 samples covering knockdown, recovery and another hit, both timers advanced without double ticks. ARM simulation covered invalid steps and expiry. The shipping plugin passed compilation and relocation checks but was not separately playtested. Other timers were not individually playtested. Android and multiplayer remain untested.
 
 ## 致谢 · Credits
 

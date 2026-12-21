@@ -900,7 +900,7 @@ static bool cb_guarding(Word actor)
 static void cb_update_skills(Word actor)
 {
     if (!cb_transform_active(actor)) cb_fast.actor = 0;
-    cb_guard_tick(actor, actor && cb_guarding(actor), actor ? FIELD(float, actor, 0x1c) : 0.f);
+    cb_guard_tick(actor, actor && cb_guarding(actor), cb_passive_step(actor));
 }
 
 static Word guard_eligible(Word actor, Word angle, Word c, Word d)

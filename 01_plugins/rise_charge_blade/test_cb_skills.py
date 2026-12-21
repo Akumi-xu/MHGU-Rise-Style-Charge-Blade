@@ -44,9 +44,40 @@ static void impact(Word actor, Word mode, Word hit, uint16_t *p, uint8_t *ko, ui
     *p = FIELD(uint16_t,FIELD(Word,actor,EQUIP_RECORD),0x320)*22/100;
     *ko=13; *ex=9;
 }
+enum {PHYSICS_MODE=0x104};
+static struct {Word actor,wirefall_mask; float remaining[3];} book_session;
+static Word sword_buff_actor;
+static float sword_buff_left;
+/* PASSIVE_CLOCKS */
 #define CHECK(expr) do {if (!(expr)) return __LINE__;} while(0)
 static bool NEAR(float a, float b) { return a-b<.00001f && b-a<.00001f; }
 __attribute__((section(".entry"))) int run(void) {
+    book_session.actor=sword_buff_actor=A;
+    book_session.remaining[0]=sword_buff_left=90.f;
+    FIELD(uint8_t,A,PHYSICS_MODE)=1;
+    FIELD(float,A,0x1c)=1.f;
+    for(unsigned i=0;i<60;i++) cb_passive_timers(A,false);
+    CHECK(sword_buff_left==30.f && book_session.remaining[0]==30.f);
+    cb_passive_timers(A,true);
+    CHECK(sword_buff_left==29.f && book_session.remaining[0]==30.f);
+    const float invalid[]={0.f,-1.f,30.f,999.f,__builtin_nanf("")};
+    for(unsigned i=0;i<5;i++){
+        FIELD(float,A,0x1c)=invalid[i];
+        cb_passive_timers(A,false);
+        CHECK(sword_buff_left==29.f && book_session.remaining[0]==30.f);
+    }
+    FIELD(float,A,0x1c)=.5f;
+    cb_passive_timers(A,false);
+    CHECK(sword_buff_left==28.5f && book_session.remaining[0]==29.5f);
+    FIELD(float,A,0x1c)=29.f;
+    cb_passive_timers(A,false);
+    CHECK(!sword_buff_actor && !sword_buff_left && book_session.remaining[0]==.5f);
+    sword_buff_actor=A; sword_buff_left=10.f;
+    FIELD(float,B,0x1c)=1.f;
+    cb_passive_timers(B,false);
+    CHECK(!sword_buff_actor && !sword_buff_left && book_session.remaining[0]==.5f);
+    FIELD(uint8_t,A,PHYSICS_MODE)=0;
+    FIELD(float,A,0x1c)=0.f;
     for(unsigned i=0;i<4;i++) {
         const unsigned ends[]={71,111,96,122};
         unsigned end=ends[i];
@@ -200,6 +231,15 @@ __attribute__((section(".entry"))) int run(void) {
     return 0;
 }
 '''
+style=(cb/"style.c").read_text(encoding="utf8")
+books=(cb/"books.inc").read_text(encoding="utf8")
+def function(text, start):
+    i=text.index(start)
+    return text[i:text.index("\n}",i)+2]
+src=src.replace("/* PASSIVE_CLOCKS */", "\n".join((
+    function(style,"static float cb_passive_step("),
+    function(books,"static void tick_wirebugs(").replace("WIREBUG_COUNT","3"),
+    function(style,"static void cb_passive_timers("))))
 armor=(cb/"airdash.inc").read_text(encoding="utf8")
 src=src.replace("/* CONTACT_CALLBACKS */",
     armor[armor.index("static bool hunter_contact_can_evade"):armor.index("static enum CbDischargePhase discharge_phase")] +
@@ -222,4 +262,4 @@ with TemporaryDirectory(prefix="cb-skills-") as temp:
     u.emu_start(0x10000,0x3fff0,count=1000000)
     rc=u.reg_read(UC_ARM_REG_R0)
     assert u.reg_read(UC_ARM_REG_PC)==0x3fff0 and not rc, (rc,src.splitlines()[rc-1] if rc<len(src.splitlines()) else "")
-print("PASS ARM: shared Wirefall windows, chord edges, 7 ticks, transitions, recovery rates, discharge boundaries, pending strike, special contacts, single HP debit and 1-127 damage, timers, duration cap, 21-tick boundary, held guard, refresh/expiry, actor change, 16 guard/morph combinations, primary, saw, slam, impact, unchanged equipment, inactive style")
+print("PASS ARM: passive clocks, shared Wirefall windows, chord edges, 7 ticks, transitions, recovery rates, discharge boundaries, pending strike, special contacts, single HP debit and 1-127 damage, timers, duration cap, 21-tick boundary, held guard, refresh/expiry, actor change, 16 guard/morph combinations, primary, saw, slam, impact, unchanged equipment, inactive style")

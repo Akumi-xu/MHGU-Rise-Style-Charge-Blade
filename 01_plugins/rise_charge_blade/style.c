@@ -270,6 +270,14 @@ static bool combat_active(Word actor)
 #endif
 }
 
+/* forge_onUpdate owns passive clocks even when GU skips weapon actions.
+ * Use simulation time only. A stalled or invalid sample cannot create debt. */
+static float cb_passive_step(Word actor)
+{
+    float step = actor ? FIELD(float, actor, 0x1c) : 0.f;
+    return step > 0.f && step < 30.f ? step : 0.f;
+}
+
 static void emit_blade_steam_fx(Word actor, bool counter_timeout);
 #include "cb_skill_ids.h"
 static unsigned cb_skill_level(enum CbSkill skill);
@@ -413,6 +421,18 @@ static void install(void)
 EXPORT void forge_onInit(void)
 {
     base = forge_mem_getMainTextAddr();
+}
+
+static void cb_passive_timers(Word actor, bool pause_wire)
+{
+    float step = cb_passive_step(actor);
+    if (actor != sword_buff_actor || sword_buff_left <= step) {
+        sword_buff_left = 0.f;
+        sword_buff_actor = 0;
+    } else {
+        sword_buff_left -= step;
+    }
+    if (!pause_wire && book_session.actor == actor) tick_wirebugs(step);
 }
 
 EXPORT void forge_onUpdate(float dt)
@@ -594,8 +614,7 @@ EXPORT void forge_onUpdate(float dt)
 #else
     update_sheathe_follow(actor, false);
 #endif
-    if (!scroll_menu_open() && !(dash_bound(actor) && wiredash.phase == DASH_HANG))
-        tick_wirebugs(FIELD(float, actor, 0x1c));
+    cb_passive_timers(actor, scroll_menu_open() || (dash_bound(actor) && wiredash.phase == DASH_HANG));
     /* The style can become active after GU has already bound its standing loop. */
     if (is_action(actor, 1, 0) && (FIELD(uint8_t, actor, DRAWN) & 1)) {
         unsigned slot = standing_motion(actor);
@@ -653,13 +672,6 @@ EXPORT void forge_onUpdate(float dt)
         sword_actor = 0;
     }
     if (load_actor && (load_actor != actor || !load_bound(actor))) load_actor = 0;
-    if (sword_buff_actor == actor) {
-        sword_buff_left -= FIELD(float, actor, 0x1c);
-        if (sword_buff_left <= 0.f) sword_buff_actor = 0;
-    } else {
-        sword_buff_actor = 0;
-        sword_buff_left = 0.f;
-    }
     if (axe_actor && (axe_actor != actor || !axe_active(actor))) {
         if (axe_actor == actor) close_axe_hit(actor);
         axe_actor = 0;

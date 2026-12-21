@@ -264,7 +264,7 @@ static void update_saed_phials(Word actor)
         saed_phials.owner = 0;
         return;
     }
-    saed_phials.elapsed += FIELD(float, actor, 0x1c);
+    saed_phials.elapsed += cb_passive_step(actor);
     emit_saed_phials(actor);
 }
 
