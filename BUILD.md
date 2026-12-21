@@ -18,6 +18,12 @@ python -B 01_plugins/rise_charge_blade/build.py --full --expansion "$env:CB_EXPA
 
 Use a task directory from the local work.ps1 helper. Stage the validated v1.6.3 ARC-Trimmed tree under ship, replace the plugin and rise_cb_line.arc, playtest and pass the task directory to package_expansion.py.
 
+在成品目录保留对应版本裁剪包，使用新的任务目录和本地 MHGU 1.4.0 转储生成完整版。
+
+Keep the matching ARC-Trimmed ZIP in the output directory. Use a fresh task directory and your local MHGU 1.4.0 dump to generate Full.
+
+    python -B 01_plugins/rise_charge_blade/package_full.py "$run" --expansion
+
 ## 历史版本 / Earlier releases
 # v1.5.6-Recomp
 
