@@ -418,7 +418,7 @@ static void install(void)
     installed = true;
 #ifdef CB_EXPANSION_MOUNTS
     cb_install_lens();
-    forge_log(1, "[rise-cb] equipment style ready / 1.6.12 expansion");
+    forge_log(1, "[rise-cb] equipment style ready / 1.6.20 expansion");
 #else
     forge_log(1, "[rise-cb] equipment style ready / 1.5.5");
 #endif
@@ -537,7 +537,7 @@ EXPORT void forge_onUpdate(float dt)
         update_saed_phials(0);
         previous_actor = 0;
         counter_actor = 0;
-        ordinary_guard.actor = 0;
+        ordinary_guard.actor = guard_link.actor = 0;
         drawn_walk.actor = drawn_walk.entry_actor = 0;
 #ifndef RISE_LS_ITEMS
         reset_blade_pose();
@@ -595,7 +595,7 @@ EXPORT void forge_onUpdate(float dt)
         update_saed_phials(0);
         previous_actor = 0;
         counter_actor = 0;
-        ordinary_guard.actor = 0;
+        ordinary_guard.actor = guard_link.actor = 0;
         drawn_walk.actor = drawn_walk.entry_actor = 0;
 #ifndef RISE_LS_ITEMS
         reset_blade_pose();
@@ -649,6 +649,7 @@ EXPORT void forge_onUpdate(float dt)
 #endif
     cb_passive_timers(actor, scroll_menu_open() || (dash_bound(actor) && wiredash.phase == DASH_HANG));
     field_neutral_tick(counter_ready ? actor : 0);
+    if (!guard_link_active(actor)) guard_link.actor=0;
     expansion_tick(actor);
 #ifdef CB_EXPANSION_MOUNTS
     cb_update_lens(actor);

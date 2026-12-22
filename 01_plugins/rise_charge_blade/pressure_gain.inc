@@ -6,7 +6,7 @@ static CounterPatch pressure_gain_patch;
 
 static void pressure_gain(Word actor,Word caller,unsigned before,unsigned after)
 {
-    if (actor && actor==recovery.actor && recovery.time>0.f && after>before &&
+    if (actor && actor==recovery.actor && recovery.enhanced && sword_buff_active(actor) && after>before &&
         (caller==0x1721a4 || caller==0x1722a8) && FIELD(Word,actor,CB_FORM))
         ex_gauge(actor,(after-before)*.1f);
 }

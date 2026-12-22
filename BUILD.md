@@ -1,4 +1,4 @@
-# v1.6.12-Recomp
+# v1.6.20-Recomp
 
 原生粒子构建需要本地 GU 特效索引。使用本地 atlas.sqlite、动作值工作簿及游戏转储运行 `python 06_tools/gu_effects/index.py`，生成 `05_reference/MHGU数据图鉴/原生特效素材库/effects.sqlite`。
 
@@ -18,15 +18,33 @@ Run in a configured MHGU workspace. The root build.ps1 is for older builds. Supp
 python -B 01_plugins/rise_charge_blade/build.py --full --expansion "$env:CB_EXPANSION" --local-source-feedback --recorded-audio-steam "$env:RISE_STEAM" --output "$run/build"
 ```
 
-使用本地 work.ps1 生成的任务目录。将已验收的 v1.6.8 差分目录复制到 ship，替换插件，实测后用 package_expansion.py 传入任务目录打包。
+使用本地 work.ps1 生成的任务目录。将已验收的 v1.6.9 差分目录复制到 ship，替换插件，实测后用 package_expansion.py 传入任务目录打包。
 
-Use a task directory from the local work.ps1 helper. Stage the validated v1.6.8 ARC-Trimmed tree under ship, replace the plugin, playtest and pass the task directory to package_expansion.py.
+Use a task directory from the local work.ps1 helper. Stage the validated v1.6.9 ARC-Trimmed tree under ship, replace the plugin, playtest and pass the task directory to package_expansion.py.
 
 在成品目录保留对应版本裁剪包，使用新的任务目录和本地 MHGU 1.4.0 转储生成完整版。
 
 Keep the matching ARC-Trimmed ZIP in the output directory. Use a fresh task directory and your local MHGU 1.4.0 dump to generate Full.
 
     python -B 01_plugins/rise_charge_blade/package_full.py "$run" --expansion
+
+### HUD 输入 / HUD inputs
+
+在构建前，从本地凌越 tex020034_0_IMLM4.tex.241106027 的首层解码 256×256 BC7 图集，保存为 RGBA PNG。下列脚本仅取 8 位透明度。素材不入仓。本次仅替换已验证裁剪资源的插件，可省略录音参数 --recorded-audio-steam 及其路径。
+
+Before building, decode the first 256×256 BC7 mip of your local Ascendance tex020034_0_IMLM4.tex.241106027 to an RGBA PNG. Run this from the workspace root to extract 8-bit alpha masks. Assets are not included. For this plugin-only update on the validated trimmed resources, omit --recorded-audio-steam and its path.
+
+~~~python
+from pathlib import Path
+from PIL import Image
+out = Path("04_assets/hud_patch")
+out.mkdir(parents=True, exist_ok=True)
+image = Image.open("tex020034_0_IMLM4.png")
+assert image.size == (256, 256)
+a = image.getchannel("A")
+(out / "charge_auto_alpha.bin").write_bytes(a.crop((164,180,224,232)).tobytes() + a.crop((164,140,196,172)).tobytes())
+(out / "charge_select_alpha.bin").write_bytes(a.crop((160,0,204,140)).tobytes())
+~~~
 
 ## 历史版本 / Earlier releases
 # v1.5.6-Recomp

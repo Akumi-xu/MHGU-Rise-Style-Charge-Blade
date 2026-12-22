@@ -1109,11 +1109,16 @@ static void update_charge_events(Word actor, unsigned slot, float frame, Word ba
     bool loaded = FIELD(uint8_t, actor, LOADED_PHIALS) != 0;
     enum { CLICK = 1, SECOND_CLICK = 2, NO_CUE = 255 };
     unsigned clicks = 0, cue = NO_CUE;
-    if (load_bound(actor)) {
-        if (load_phase == LOAD_NORMAL && load_committed) {
+    if (expansion_bound(actor) && ex.mot==EX_QUICK_LOAD && ex.refilled) {
+        clicks = CLICK;
+        cue = CB_LIVE_BOTTLE;
+    } else if (load_bound(actor)) {
+        if ((load_phase == LOAD_NORMAL || (load_phase==BOOST_FEED && boost_loaded)) && load_committed) {
             /* MOT 110 F40, never the dry reload or its shared tail. */
             clicks = CLICK;
             cue = CB_LIVE_BOTTLE;
+        } else if (load_phase == BOOST_DRAW) {
+            if (frame >= 23.f) cue = CB_LIVE_EXHAUST;
         } else if (load_phase == PRESSURE_START) {
             if (frame >= 23.f) cue = CB_LIVE_EXHAUST;
             if (red && frame >= 24.f) clicks = CLICK;

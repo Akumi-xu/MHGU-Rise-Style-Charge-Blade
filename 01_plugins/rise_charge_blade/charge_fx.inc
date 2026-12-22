@@ -351,7 +351,8 @@ static void update_charge_glows(Word actor)
     bool sword = drawn && FIELD(Word,actor,CB_FORM);
     bool loading = drawn && load_bound(actor) && (load_phase==PRESSURE_START || load_phase==PRESSURE_LOOP ||
         load_phase==LOAD_SAW_START || load_phase==LOAD_SAW_LOOP);
-    bool compress = drawn && load_bound(actor) && load_phase == LOAD_NORMAL;
+    bool compress = drawn && ((load_bound(actor) && load_phase == LOAD_NORMAL) ||
+        (expansion_bound(actor) && ex.mot==EX_QUICK_LOAD));
     float f = drawn ? FIELD(float,actor,MAIN_FRAME) : 0.f;
     bool latch = drawn && morph_active(actor) && morph_gp_sound_due(f) && !morph_gp_sound_due(f - 12.f);
     /* Red shield resonance belongs to MOT116 only. It can finish before

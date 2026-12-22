@@ -495,7 +495,9 @@ static bool commit_sword_command(Word actor, const struct SwordMotion *motion, f
         if (sword_move == SWORD_PRESSURE && pressure_follow(actor, SWORD_LOAD)) return true;
         finish_sword(actor, 16, sword_load_action(actor));
     } else if ((buffer & (1u << SWORD_GUARD)) && frame >= motion->guard_start) {
+        bool thrust = sword_move == SWORD_SHIELD;
         finish_sword(actor, 32, 0);
+        if (thrust) arm_guard_link(actor, false);
     } else if (buffer & (1u << SWORD_COMBO)) {
         next_sword(actor, sword_move == SWORD_VERTICAL || sword_move == SWORD_RUSH ? SWORD_TO_SHIELD : SWORD_SHIELD);
     } else if (buffer & (1u << SWORD_SLIDE)) {

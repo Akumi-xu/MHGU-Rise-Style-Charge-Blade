@@ -110,7 +110,7 @@ static void cb_weapon_accents(Word actor,bool enabled[],bool drawn,bool same_vie
     bool discharge=active && axe_active(actor) && axe_loaded && axe_hit_live;
     cb_tick_bursts(actor,drawn,full,discharge);
     if (!active) return;
-    bool loaded=compress && load_committed && expansion_count(actor)>stock;
+    bool loaded=compress && (expanded ? ex.refilled!=0 : load_committed) && expansion_count(actor)>stock;
     stock=expansion_count(actor);
     bool saed=release_active(actor) && release_stage==RELEASE_SAED && frame>=108.f;
     bool charged=cb_full_pressure_cue(expanded);

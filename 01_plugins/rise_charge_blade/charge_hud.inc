@@ -7,7 +7,27 @@ enum {
     STOCK_HUD_IMAGE = 1, STOCK_HUD_ALTERNATE_IMAGE = 4,
 };
 
-static Word cb_hud_state, cb_hud_requested, cb_hud_ready;
+static Word cb_hud_state, cb_hud_requested, cb_hud_ready, cb_hud_phials;
+
+/* The HUD follows the same reservation and committed debit as the attack.
+   Bits 0..2 = phial count, bit 3 = actual payment, high byte = flash. */
+static Word phial_selection(Word actor)
+{
+    if (!expansion_bound(actor) || !ex.spent || ex.spent>5) return 0;
+    if (ex.mot==641 || ex.mot==642) {
+        if (!expansion_red(actor)) return 0;
+        unsigned count=expansion_count(actor);
+        if (count>ex.spent) count=ex.spent;
+        unsigned flash=ex.jet_left>0.f ? (unsigned)(ex.jet_left*20.f) : 0;
+        return count ? (count | (flash<<24)) : 0;
+    }
+    if (ex.mot==643) {
+        float frame=FIELD(float,actor,MAIN_FRAME);
+        if (frame>=0.f && frame<14.f)
+            return ex.spent | 8u | ((unsigned)(255.f*(14.f-frame)/14.f)<<24);
+    }
+    return 0;
+}
 static Word (*native_cb_hud_sprite)(Word, Word, Word);
 static void (*native_cb_hud_matrix)(Word, const float *);
 
@@ -39,6 +59,7 @@ static void update_cb_hud(Word actor)
         }
     }
     previous_actor = state ? actor : 0;
+    __atomic_store_n(&cb_hud_phials, state ? phial_selection(actor) : 0, __ATOMIC_RELEASE);
     __atomic_store_n(&cb_hud_state, state, __ATOMIC_RELEASE);
     if (!state) __atomic_store_n(&cb_hud_requested, 0, __ATOMIC_RELEASE);
 }

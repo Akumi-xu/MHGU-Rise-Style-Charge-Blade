@@ -12,6 +12,25 @@ static void cb_icon_layer(void *draw, TextureRef atlas, Vec2 center, float scale
         (Vec2){uv[0],uv[1]}, (Vec2){uv[2],uv[3]}, 0xffffffu | (alpha << 24));
 }
 
+static void draw_phial_selection(void *draw, TextureRef atlas, float x, float y, float k)
+{
+    Word marks=__atomic_load_n(&cb_hud_phials,__ATOMIC_ACQUIRE);
+    unsigned count=marks&7, pulse=marks>>24;
+    bool paid=(marks&8)!=0;
+    const float *uv=cb_select_uv;
+    for (unsigned i=0; i<count; ++i) {
+        float cx=x+(101.f+16.f*i)*k;
+        unsigned flash=paid || i+1==count ? pulse : 0;
+        unsigned alpha=paid ? pulse : 212u+flash/6;
+        float w=(8.6f+flash*.008f)*k, h=(23.f+flash*.028f)*k;
+        Word tint=flash>130 ? 0xedffff : 0x54d6ff;
+        ImDrawList_AddImage(draw,atlas,(Vec2){cx-w,y-h},(Vec2){cx+w,y+h},
+            (Vec2){uv[0],uv[1]},(Vec2){uv[2],uv[3]},(alpha<<24)|tint);
+        ImDrawList_AddRectFilled(draw,(Vec2){cx-3.f*k,y-3.f*k},(Vec2){cx+3.f*k,y+6.f*k},
+            ((paid ? pulse : 170u+flash/3)<<24)|tint,1.f*k,0);
+    }
+}
+
 static void cb_draw_meter(void *draw, const Viewport *view, Word origin, Word state)
 {
     TextureRef atlas = ImTextureData_GetTexRef(scroll_texture);
@@ -21,19 +40,20 @@ static void cb_draw_meter(void *draw, const Viewport *view, Word origin, Word st
     float y = view->pos.y + ((int16_t)(origin>>16) + 14.f)*k;
     static const unsigned start[] = {0,3,7}, effect[] = {0,1,3};
     static const float center[] = {17.f,43.f,73.f};
+    draw_phial_selection(draw,atlas,x,y,k);
     unsigned meter = __atomic_load_n(&expansion_meter, __ATOMIC_ACQUIRE);
     if (meter) {
-        unsigned seconds = meter;
-        float left = x + 261.f*k;
-        if (seconds) {
-            char label[] = {'0'+seconds/10, '0'+seconds%10, 's', 0};
-            void *font = igGetFont();
-            Vec2 at = {left, y-8*k};
-            if (font) {
-                ImDrawList_AddText_FontPtr(draw,font,16*k,(Vec2){at.x+k,at.y+k},0xff101010,label,0,0,0);
-                ImDrawList_AddText_FontPtr(draw,font,16*k,at,0xff90e7ff,label,0,0,0);
-            }
-        }
+        unsigned index = meter & 255, energy = index - 1, cap = (meter >> 8) & 255;
+        Word alpha = meter & 0xff000000u;
+        Word tint = alpha | (energy < 30 ? 0xf3f6ff : energy < 46 ? 0x36d5ff : 0x424aff);
+        float cx = x + (117.f + 16.f*cap)*k, u = .68f*k;
+        const float *rim = cb_auto_uv[0], *fill = cb_auto_uv[index];
+        ImDrawList_AddCircleFilled(draw,(Vec2){cx,y},17.f*u,alpha|0x141110,32);
+        ImDrawList_AddImage(draw, atlas, (Vec2){cx-16*u,y-16*u}, (Vec2){cx+16*u,y+16*u},
+            (Vec2){fill[0],fill[1]}, (Vec2){fill[2],fill[3]}, tint);
+        /* The pointer on the left puts the circle centre at (36,28). */
+        ImDrawList_AddImage(draw, atlas, (Vec2){cx-36*u,y-28*u}, (Vec2){cx+24*u,y+24*u},
+            (Vec2){rim[0],rim[1]}, (Vec2){rim[2],rim[3]}, tint);
     }
     for (unsigned i = 0; i < 3; ++i) {
         unsigned cell = (state >> (8*i)) & 255;

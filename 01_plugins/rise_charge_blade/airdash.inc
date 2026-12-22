@@ -26,7 +26,7 @@ static uint16_t airdash_hit_id, airdash_entry_heading, airdash_roll_heading;
 static uint16_t airdash_rush_heading, airdash_discharge_heading, airdash_morph_heading;
 static bool airdash_entry_sword, airdash_hit_live, airdash_hit_started, airdash_lifted;
 static uint8_t airdash_ground_mode, airdash_ground_jump;
-static float airdash_ground_gravity, airdash_peak;
+static float airdash_ground_gravity, airdash_peak, airdash_takeoff_y, airdash_lift;
 static float airdash_miss_protection, airdash_burst_protection;
 static Word positioned_phial_owner;
 static const float *positioned_phial_point;
@@ -70,21 +70,22 @@ static bool airdash_in_flight(Word actor)
     return airdash_bound(actor) && airdash_lifted;
 }
 
+static float saed_body_push_weight(Word actor);
+
 static Word airdash_monster_body_push(Word manager, Word actor, Word monster, Word d)
 {
-    /* Both entries can be pinned before F30. Keep the same isolation across
-       the second swing, hitstop, glide and recoil until landing or handoff. */
-    if (!airdash_bound(actor) || airdash_phase == AIRDASH_LAND_STOP)
-        return original_monster_body_push(manager, actor, monster, d);
-    float weight = 0.f;
-    if (airdash_phase >= AIRDASH_LAND) {
-        /* Restore separation progressively when touching down inside a body.
-           Never restart this ramp on the secondary stop animation. */
-        float frame = FIELD(float, actor, MAIN_FRAME);
-        float duration = airdash_phase == AIRDASH_LAND_SMALL ? 8.f : 14.f;
-        if (frame >= duration) return original_monster_body_push(manager, actor, monster, d);
-        if (frame > 0.f) weight = frame / duration;
+    float weight;
+    if (airdash_bound(actor) && airdash_phase != AIRDASH_LAND_STOP) {
+        weight = 0.f;
+        if (airdash_phase >= AIRDASH_LAND) {
+            float frame = FIELD(float, actor, MAIN_FRAME);
+            float duration = airdash_phase == AIRDASH_LAND_SMALL ? 8.f : 14.f;
+            if (frame > 0.f) weight = frame / duration;
+        }
+    } else {
+        weight = saed_body_push_weight(actor);
     }
+    if (weight >= 1.f) return original_monster_body_push(manager, actor, monster, d);
 
     /* Keep other contacts and terrain resolution; filter only this monster's horizontal push. */
     enum { BODY_PUSH_X = 0x1040, BODY_PUSH_Z = 0x1048 };
@@ -557,7 +558,13 @@ static bool airdash_release_input(Word actor, float frame, unsigned pressed)
     unsigned fresh = pressed & held & combo;
     bool finish_pair = false;
     if (!(airdash_commands & release)) {
-        if (!fresh || (held & (recent | fresh)) != combo) {
+        /* The initiating X is masked until release, but still drives the
+           saw. After ZL is up, only a fresh A may complete that hold.
+           Do not replay X, change plain A, or consume the recoil follow-up. */
+        Word pad = (fresh & BUTTON_A) && airdash_phase <= AIRDASH_MISS_LOOP &&
+            saw_buff_active(actor) ? gameplay_pad() : 0;
+        bool grinding = pad && (FIELD(Word,pad,PAD_HELD) & (PAD_X|PAD_ZL)) == PAD_X;
+        if (!grinding && (!fresh || (held & (recent | fresh)) != combo)) {
             remember_chord_press(&airdash_chord, fresh);
             return false;
         }
@@ -569,17 +576,33 @@ static bool airdash_release_input(Word actor, float frame, unsigned pressed)
     if (airdash_phase == AIRDASH_JUMP || (airdash_phase == AIRDASH_SWING && frame < 14.f) ||
         (airdash_phase == AIRDASH_BURST && !finish_pair)) return false;
     airdash_commands = 0;
+    /* Release runs before airdash_hit. Credit a landed final tooth without
+       creating another attack on the handoff frame. */
+    if (airdash_phase == AIRDASH_SWING) settle_saw_contact(actor);
     close_airdash_hit(actor);
     if (!airdash_aerial_attack(actor, AIR_SUPER_DISCHARGE)) return false;
-    /* Leave the swing's near-zero gravity or the burst's positive lift
-       behind. Use Axe Hopper gravity for the airborne overhead strike. */
-    if (airdash_phase == AIRDASH_SWING || airdash_phase == AIRDASH_BURST)
+    /* Keep the overhead strike from carrying the full ascent past the target. */
+    if (airdash_phase == AIRDASH_SWING || airdash_phase == AIRDASH_BURST) {
+        if (FIELD(float,actor,VELOCITY+4) > 4.5f) FIELD(float,actor,VELOCITY+4) = 4.5f;
         FIELD(float, actor, GRAVITY) = -.3f;
+    }
     if (airdash_phase == AIRDASH_FALL || airdash_phase == AIRDASH_FALL_LOOP) {
         FIELD(float, actor, VELOCITY) *= .22f;
         FIELD(float, actor, VELOCITY + 8) *= .22f;
     }
     return true;
+}
+
+/* The saw changes the animation clock, not the duration of GU physics.
+   Keep one rising velocity through both swings. Let long contacts ease
+   toward a ceiling measured from takeoff, independent of slopes below.
+   Retain normal downward acceleration if the action is interrupted. */
+static float airdash_lift_speed(Word actor)
+{
+    float rise = FIELD(float,actor,POSITION_Y) - airdash_takeoff_y;
+    if (rise <= 350.f) return airdash_lift;
+    if (rise >= 440.f) return 0.f;
+    return airdash_lift * ((440.f-rise) / 90.f);
 }
 
 static bool update_airdash(Word actor)
@@ -612,6 +635,11 @@ static bool update_airdash(Word actor)
     float height = FIELD(float, actor, POSITION_Y);
     if (height > airdash_peak) airdash_peak = height;
     if (airdash_lifted) {
+        if (airdash_phase == AIRDASH_JUMP || airdash_phase == AIRDASH_SWING) {
+            float dt = FIELD(float,actor,0x1c);
+            if (dt > 0.f && dt <= 4.f)
+                FIELD(float,actor,VELOCITY+4) = airdash_lift_speed(actor) + .35f*dt;
+        }
         steer_silkbind_heading(actor, true);
         if (airdash_release_input(actor, frame, pressed)) return true;
         if (airdash_commands & (1u << AIRDASH_RELEASE)) pressed &= ~(BUTTON_X | BUTTON_A);
@@ -622,14 +650,20 @@ static bool update_airdash(Word actor)
         if (frame < motion->length) return true;
         if (!stage_airdash(actor, AIRDASH_JUMP)) break;
         airdash_lifted = true;
-        hopper_impulse(actor, 30.f, 3.f, -1.5f);
+        airdash_takeoff_y = height;
+        /* Choose once at lift-off. Releasing X or a tooth ending mid-swing
+           must not kick the hunter upward again. */
+        Word pad = gameplay_pad();
+        bool sawing = saw_buff_active(actor) && pad &&
+            (FIELD(Word,pad,PAD_HELD) & PAD_X) && !radial_owns_input(actor);
+        airdash_lift = sawing ? 5.f : 7.5f;
+        hopper_impulse(actor, airdash_lift + .35f, 3.f, -.35f);
         airdash_hit(actor, 0.f, false);
         return true;
     case AIRDASH_JUMP:
         airdash_hit(actor, frame, false);
         if (frame < motion->length) return true;
         if (!stage_airdash(actor, AIRDASH_SWING)) break;
-        FIELD(float, actor, GRAVITY) = -.1f;
         return true;
     case AIRDASH_SWING:
         airdash_hit(actor, frame, true);
@@ -641,7 +675,8 @@ static bool update_airdash(Word actor)
         } else if (frame < motion->length) return true;
         airdash_miss_protection = airdash_protection(frame);
         if (!stage_airdash(actor, AIRDASH_MISS)) break;
-        hopper_impulse(actor, 20.f, 5.f, -.7f);
+        /* Glide from the current ascent without a second launch. */
+        hopper_impulse(actor, airdash_lift_speed(actor), 5.f, -.35f);
         airdash_commands = 0;
         return true;
     case AIRDASH_MISS:

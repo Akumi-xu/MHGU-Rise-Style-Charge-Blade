@@ -442,6 +442,7 @@ enum { ENERGY_BLADE_ACTION = 83, WEAPON_HIT_TARGET = 0x30d0 };
 enum ComboMorphCue { MORPH_SWORD_START = 288, MORPH_ED2_NORMAL, MORPH_ED2_COUNTER, MORPH_PRESSURE = 292 };
 static bool start_combo_morph(Word actor, unsigned action, unsigned slot);
 static bool expansion_enabled(Word actor);
+static void arm_guard_link(Word actor, bool perfect);
 #include "sword.inc"
 #include "expansion_phials.inc"
 #include "release.inc"
@@ -580,6 +581,10 @@ static Word accept_action(Word actor, Word group, Word action, Word param)
         return 0;
     if (morph_recoil_active(actor) && combat_active(actor) &&
         (group == 16 || (group == 1 && roll_action(action)) || sheathe)) return 0;
+    /* Let the guard handler resolve its special chord before GU requests
+       the ordinary morph/load. The handler clears ownership before dispatch. */
+    if (group==16 && action<ENERGY_BLADE_ACTION && guard_link_input(actor) && combat_active(actor))
+        return 0;
     if (group == 1 && roll_action(action) && can_rise_roll(actor)) {
         if (ordinary_guard_bound(actor)) {
             /* GU may dispatch a side roll before the ordinary guard handler runs. */
@@ -1028,7 +1033,9 @@ static Word guard_contact(Word actor, Word kind, Word hit, Word damage)
     /* Guard recoil replaces the move before the guard shell is born.
        Preserve its attack flag, not merely the fact it was a GP. */
     unsigned guard_morph = guard_burst ? cb_transform_power_level(actor) : 0;
-    uint16_t heading = guard_burst ? FIELD(uint16_t, actor, HEADING) : 0;
+    bool axe_guard = morph_guard && morph_load_guard && morph_slot == MORPH_SWORD_MAIN_SLOT &&
+        FIELD(float, actor, MAIN_FRAME) <= 50.f;
+    uint16_t heading = guard_burst || axe_guard ? FIELD(uint16_t, actor, HEADING) : 0;
     /* MHGU 1.4.0 +0x11ddd48 branches away from normal recoil when
        +0x3340 bit 5 survives into light/medium guard settlement. Consume
        that bit BEFORE GU selects its path. Keep native chip, stamina and
@@ -1109,6 +1116,21 @@ static Word guard_contact(Word actor, Word kind, Word hit, Word damage)
         morph_actor = 0;
     }
     if (just_candidate && reaction >= 3 && reaction <= 5) cb_just_guard(actor);
+    /* Preserve GU's original settlement, then replace only the confirmed
+       guard recoil. The new shell takes the place of the red shield burst. */
+    if (axe_guard && reaction >= 3 && reaction <= 5 && expansion_start(actor,409)) {
+        ex.guard_counter = true;
+        set_saw_buff(actor);
+        if (original_native_guard_phial || !expansion_red(actor))
+            spawn_guard_phial(actor,heading,guard_morph);
+        play_blade_rumble(actor,rumble_guard_saw);
+#ifdef RISE_CB_TRACE_FEEDBACK
+        forge_log(1,"[rise-cb] axe guard counter reaction %u bottles %u",reaction,expansion_count(actor));
+#endif
+        if (grinder_scope && grinder_scope->actor == actor && grinder_scope->level)
+            grinder_scope->charge = kind == 2 ? -10 : kind == 1 ? -2 : -1;
+        return result;
+    }
     if (precise && reaction >= 3 && reaction <= 5 && expansion_start(actor, 630)) {
         ordinary_guard.actor = 0;
         morph_recoil.actor = 0;
@@ -1116,7 +1138,8 @@ static Word guard_contact(Word actor, Word kind, Word hit, Word damage)
     }
     bool ready_recoil = can_ready && (reaction == 4 || reaction == 5);
     if (discharge_gp || ordinary_block || morph_guard || sword_guard || draw_guard || ready_recoil)
-        bind_guard_recoil(actor, counter_gp || discharge_gp, discharge_gp ? 10 :
+        bind_guard_recoil(actor, counter_gp || discharge_gp,
+            discharge_gp || morph_guard || sword_guard || draw_guard, discharge_gp ? 10 :
             ready_recoil || sword_morph_guard ? 8 : 0);
     else if (morph_recoil.actor == actor) morph_recoil.actor = 0;
     if (discharge_gp && morph_recoil.actor == actor)

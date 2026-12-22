@@ -37,7 +37,8 @@ static struct InputLink axe_link;
 static int16_t axe_release_turn;
 static const struct AxeTransition *axe_transition;
 static unsigned axe_slot, axe_commands, axe_art_slot, axe_next_hit;
-static unsigned axe_move_direction;
+static unsigned axe_move_direction, axe_exit_step;
+static float axe_exit_frame;
 static uint16_t axe_hit_id, axe_evade_heading, axe_rush_heading;
 static struct BladeEntryTurn axe_turn;
 static bool axe_hit_live, axe_loaded, axe_phial_pending, axe_jump_recovery;
@@ -89,7 +90,8 @@ static bool bind_axe_blended(Word actor, enum AxeMove move, float start, unsigne
     axe_slot = slot;
     axe_transition = 0;
     axe_commands = axe_next_hit = 0;
-    axe_move_direction = 0;
+    axe_move_direction = axe_exit_step = 0;
+    axe_exit_frame = 0.f;
     axe_link = (struct InputLink){0};
     axe_release_turn = 0;
     axe_art_slot = NO_ART_SLOT;
@@ -369,6 +371,17 @@ static bool update_axe(Word actor)
         return false;
     }
     float frame = FIELD(float, actor, MAIN_FRAME);
+    /* The directional X exit never starts an element discharge or spends
+       a phial. Integrate the first 18 motion frames once through GU. */
+    if (axe_exit_step && axe_move==AXE_DOWN && !axe_transition && frame>axe_exit_frame) {
+        typedef void (__attribute__((pcs("aapcs-vfp"))) *ExitMove)(Word,float,float);
+        float until = frame<18.f ? frame : 18.f;
+        if (!FIELD(uint8_t,actor,PHYSICS_MODE))
+            ((ExitMove)(uintptr_t)(base+(axe_exit_step==2 ? 0x280310 : 0x280254)))(
+                actor,axe_exit_step==4 ? 4.f : -4.f,until-axe_exit_frame);
+        axe_exit_frame=until;
+        if (until>=18.f) axe_exit_step=0;
+    }
     step_blade_entry_turn(actor, &axe_turn, frame);
     if (axe_transition) {
         if (axe_transition->target == AXE_ELEMENT_TWO ? blade_exit_due(actor, frame, axe_transition->length) :

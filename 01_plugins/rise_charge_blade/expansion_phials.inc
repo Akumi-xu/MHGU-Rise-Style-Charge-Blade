@@ -1,16 +1,27 @@
 static struct {
     Word actor;
-    float time, gauge_fraction;
+    float time, gauge_fraction, auto_fraction, boost_left, ring_age;
+    unsigned ring_level;
+    bool enhanced;
     unsigned original_capacity, original_level;
     float original_time;
     bool extended, boosted;
 } recovery;
 static Word expansion_meter;
 
+/* Only a paid five-phial release grants this window. Neither the GU
+   Limit Break art nor a longer passive recovery timer qualifies. */
+static bool five_phial_active(Word actor)
+{
+    return actor && recovery.actor==actor && recovery.boosted && recovery.boost_left>0.f;
+}
+
+static void end_clash_rate(Word actor);
 static bool saw_buff_active(Word actor);
 static void close_saw_attack(Word actor);
 static void update_saw_hit(Word actor, uint16_t parent, bool live, unsigned row, unsigned buttons, bool airdash);
 static bool expansion_start(Word actor, unsigned mot);
+static float full_push_weight(Word actor);
 static bool expansion_bound(Word actor);
 static bool expansion_release_input(Word actor, bool super, float frame);
 static bool expansion_aed_input(Word actor, float frame);
@@ -53,7 +64,7 @@ static void expansion_set_capacity(Word actor, bool ten)
         }
         FIELD(uint8_t, actor, PHIAL_CAPACITY) = 10;
         FIELD(Word, actor, LIMIT_LEVEL) = 3;
-        FIELD(float, actor, LIMIT_TIMER) = recovery.time > 30.f ? recovery.time + 2.f : 32.f;
+        FIELD(float, actor, LIMIT_TIMER) = recovery.boost_left > 30.f ? recovery.boost_left + 2.f : 32.f;
     } else if (recovery.extended && FIELD(Word, actor, LIMIT_LEVEL) == 3) {
         bool expired = recovery.original_level && recovery.original_time <= 0.f;
         unsigned cap = expired ? 5 : recovery.original_capacity;
@@ -63,6 +74,18 @@ static void expansion_set_capacity(Word actor, bool ten)
         if (expansion_count(actor) > cap) change_phials(actor, (int)cap - (int)expansion_count(actor));
     }
     recovery.extended = ten;
+}
+
+/* GU skillTypeData tree 45, plus Nightcloak Soul and its true variant.
+   Only the inserted quick reload borrows these gunner speed tiers. */
+static float quick_reload_rate(Word actor)
+{
+    if (call(0x2864c4,actor,96,0,0) || call(0x2864c4,actor,278,0,0) ||
+        call(0x2864c4,actor,296,0,0)) return 1.3f;
+    static const float rate[] = {1.2f,1.1f,.9f,.8f,.7f};
+    for (unsigned i=0;i<5;i++)
+        if (call(0x2864c4,actor,97+i,0,0)) return rate[i];
+    return 1.f;
 }
 
 static void expansion_charge(Word actor, bool large)

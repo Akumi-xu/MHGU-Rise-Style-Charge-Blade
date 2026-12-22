@@ -19,7 +19,7 @@ static void ex_light_windows(Word actor, float f, bool red, bool enabled[])
     if (flame) enabled[release && ex.spent==3 ? EX_STAGE3_RELEASE : EX_STAGE0+ex.spent]=true;
     enabled[EX_CORE]=full && f>=65.f && f<130.f;
     enabled[EX_JET]=ex.jet_left>0.f && m>=641 && m<=645;
-    enabled[EX_PULSE]=((m==643 || m==644) && f<11.f) || (full && ex.refilled && f>=67.f && f<78.f);
+    enabled[EX_PULSE]=((m==643 || m==644) && f<11.f) || (full && !ex.resume_full && ex.refilled && f>=67.f && f<78.f);
     if (full) {
         enabled[EX_EMBER]=f>=90.f && f<150.f;
         enabled[EX_RING]=ex.ring && f>=104.f && f<118.f;

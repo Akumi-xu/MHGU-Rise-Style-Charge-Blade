@@ -39,6 +39,36 @@ def cell(index):
     return x, y, x + CELL - 4, y + CELL - 4
 
 
+def auto_charge_uv(sheet):
+    """GUI020034 UV sequence 4, frame 4 and circular mask 2, BC7 alpha only."""
+    from math import atan2, tau
+    raw = (ROOT / "04_assets/hud_patch/charge_auto_alpha.bin").read_bytes()
+    if len(raw) != 60*52 + 32*32 or sheet.crop((0, 200, 560, 364)).getbbox():
+        raise ValueError("Invalid AutoCharge masks or occupied HUD tiles")
+    def put(x, y, w, h, alpha):
+        sprite = Image.new("RGBA", (w, h), "white")
+        sprite.putalpha(Image.frombytes("L", (w, h), alpha))
+        sheet.paste(sprite, (x, y))
+        return "{" + ",".join(f"{v:.8f}f" for v in
+            (x/sheet.width, y/sheet.height, (x+w)/sheet.width, (y+h)/sheet.height)) + "}"
+    # GUI020034 / sequence 4 pattern 0. Standalone alpha, tinted in the HUD.
+    selection = (ROOT / "04_assets/hud_patch/charge_select_alpha.bin").read_bytes()
+    if len(selection)!=44*140 or sheet.crop((501, 1, 547, 143)).getbbox():
+        raise ValueError("Invalid BoostCharge mask or occupied HUD tiles")
+    selected_uv = put(502, 2, 44, 140, selection)
+    uv = [put(1, 310, 60, 52, raw[:3120])]
+    # Clockwise from noon. Bake one mask per actual energy value, so the
+    # HUD only needs two image draws and never reads actor memory.
+    angles = [atan2(x-15.5, 15.5-y) % tau / tau for y in range(32) for x in range(32)]
+    for energy in range(47):
+        fill = energy/30 if energy < 30 else (energy-30)/16 if energy < 46 else 0
+        mask = bytes(a if t < fill or energy == 46 else a//6
+                     for t, a in zip(angles, raw[3120:]))
+        uv.append(put(1+34*(energy%16), 201+34*(energy//16), 32, 32, mask))
+    return ("static const float cb_select_uv[4] = " + selected_uv + ";\n"
+            "static const float cb_auto_uv[48][4] = {" + ",".join(uv) + "};")
+
+
 def embedded_icons(sheet):
     """Use the uncompressed Switch sprites and their authored FOCUS/TIMEUP tracks."""
     from rise_sharpness_fx import sample
@@ -88,7 +118,7 @@ def embedded_icons(sheet):
                 raise ValueError("Unexpected shield flash transition")
     if not warnings[0] == warnings[1] == warnings[2]:
         raise ValueError("TIMEUP tracks differ")
-    return ["static const float cb_icon_uv[10][8] = {" + ",".join(sprites) + "};",
+    return [auto_charge_uv(sheet), "static const float cb_icon_uv[10][8] = {" + ",".join(sprites) + "};",
             "static const float cb_focus[4][16][3] = {" + ",".join(flash) + "};",
             "static const unsigned char cb_timeup[30] = {" + ",".join(map(str,warnings[0])) + "};"]
 

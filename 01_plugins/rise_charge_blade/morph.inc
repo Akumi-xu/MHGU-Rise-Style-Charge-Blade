@@ -36,7 +36,7 @@ static struct {
     uint16_t heading;
     int16_t release_turn;
     struct InputLink link;
-    bool playing, counter;
+    bool playing, counter, guard_point;
     unsigned discharge_parts;
     float discharge_model[2][15];
 } morph_recoil;
@@ -263,6 +263,20 @@ static void install_morph_equipment(void)
         forge_log(1, "[rise-cb] Counter Morph Slash weapon assembly ready");
 }
 
+/* Opt in on the neutral axe counter morph. Leave directional slide,
+   Ready Stance, ED2 and the ordinary morph book on their existing paths. */
+static bool morph_load_guard, morph_load_checked;
+static struct { bool released; unsigned keys; float first; } axe_follow;
+
+static bool morph_load_chord(Word actor)
+{
+    unsigned weapon = weapon_button();
+    unsigned held = FIELD(uint16_t,actor,HUNTER_HELD);
+    return !morph_standard && morph_slot == MORPH_SWORD_MAIN_SLOT &&
+        (held & (weapon | BUTTON_X | BUTTON_A)) == (weapon | BUTTON_A) &&
+        !weapon_commands_suppressed(actor) && !expansion_direction(actor) && expansion_enabled(actor);
+}
+
 static bool morph_guard_window(Word actor)
 {
     float frame = FIELD(float, actor, MAIN_FRAME);
@@ -300,7 +314,7 @@ static void close_morph_hit(Word actor)
     morph_hit_live = morph_phial_pending = false;
 }
 
-static void bind_guard_recoil(Word actor, bool counter, unsigned blend)
+static void bind_guard_recoil(Word actor, bool counter, bool guard_point, unsigned blend)
 {
     unsigned reaction = FIELD(uint16_t, actor, ACTION_NO);
     if (FIELD(uint16_t, actor, ACTION_GROUP) != 32 || reaction < 3 || reaction > 5) return;
@@ -315,6 +329,7 @@ static void bind_guard_recoil(Word actor, bool counter, unsigned blend)
     morph_recoil.blend = blend;
     morph_recoil.playing = false;
     morph_recoil.counter = counter;
+    morph_recoil.guard_point = guard_point;
 }
 
 static void buffer_morph_recoil(Word actor, float frame, float follow)
@@ -358,6 +373,7 @@ static bool commit_morph_recoil(Word actor, float frame)
         perform_hunter_art(actor, &art);
     } else if (commands & (1u << MORPH_COMBO)) {
         morph_recoil.actor = 0;
+        if (morph_recoil.guard_point && five_guard_release(actor,morph_recoil.release_turn)) return true;
         bool started = follow_ground_release(actor, RELEASE_SWORD_CUE, morph_recoil.release_turn);
         if (started) release_counter_morph = morph_recoil.counter;
         forge_log(1, "[rise-cb] Guard recoil release at %.1f, counter %u", (double)frame, release_counter_morph);
@@ -568,6 +584,9 @@ static bool bind_morph(Word actor, unsigned action, unsigned slot, unsigned entr
     morph_link = (struct InputLink){0};
     morph_art_slot = NO_ART_SLOT;
     morph_standard = scroll_selects_normal_morph(actor);
+    morph_load_guard = morph_load_chord(actor);
+    morph_load_checked = false;
+    axe_follow = (__typeof__(axe_follow)){0};
     morph_hit_live = morph_phial_pending = morph_gp_sound_played = false;
     if (action == MORPH_TO_SWORD) set_blade_form(actor, slot != MORPH_ED2_COUNTER);
     return true;
@@ -598,6 +617,8 @@ static unsigned initial_morph_slot(Word actor, bool sword)
     return sword ? MORPH_SWORD_MAIN_SLOT : MORPH_AXE_START_SLOT;
 }
 
+static bool boost_axe_branch(Word actor, float frame);
+
 static bool update_morph(Word actor)
 {
     unsigned action = FIELD(uint16_t, actor, ACTION_NO);
@@ -615,6 +636,26 @@ static bool update_morph(Word actor)
         next_sword_at_blended(actor,sword_slide_move(actor),0.f,8);
         return true;
     }
+    if (sword && morph_slot == MORPH_SWORD_MAIN_SLOT) {
+        if (frame <= 20.f && morph_load_chord(actor)) morph_load_guard = true;
+        if (morph_load_guard && !(FIELD(uint16_t,actor,HUNTER_HELD)&BUTTON_A))
+            axe_follow.released=true;
+        if (weapon_commands_suppressed(actor)) {
+            axe_follow.keys=0;
+            axe_follow.released=false;
+        }
+        if (morph_load_guard && !morph_load_checked && frame >= 45.f) {
+            morph_load_checked = true;
+            unsigned loaded = full_release_load(actor);
+#ifdef RISE_CB_TRACE_FEEDBACK
+            forge_log(1,"[rise-cb] axe guard load F%.2f +%u", (double)frame,loaded);
+#else
+            (void)loaded;
+#endif
+        }
+    }
+    if (sword && morph_load_guard && morph_load_checked && frame>=50.f && frame<64.f &&
+        !weapon_commands_suppressed(actor) && boost_axe_branch(actor,frame)) return true;
     /* Motion-end transitions from ChargeAxe.motfsm2.43. */
     unsigned end = 0, start = 0;
     switch (morph_slot) {

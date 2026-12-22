@@ -2,7 +2,7 @@
 enum LoadPhase {
     LOAD_NORMAL, LOAD_DRY_START, LOAD_DRY, LOAD_DRY_END, PRESSURE_START, PRESSURE_LOOP,
     LOAD_TO_UP, LOAD_TO_AXE, LOAD_TO_SHIELD, PRESSURE_TO_CHARGE, PRESSURE_TO_ROUND, PRESSURE_TO_LOAD,
-    LOAD_SAW_START, LOAD_SAW_LOOP,
+    LOAD_SAW_START, LOAD_SAW_LOOP, BOOST_DRAW, BOOST_FEED,
 };
 /* Transition 4151 -> 4152 exits MOT 110 at F30 even though the full clip is 100 frames. */
 enum { LOAD_DRY_START_END = 30 };
@@ -14,6 +14,7 @@ static const struct { uint8_t slot, length; } load_motions[] = {
     [LOAD_TO_UP] = {48, 14}, [LOAD_TO_AXE] = {47, 38}, [LOAD_TO_SHIELD] = {LOAD_SHIELD_BRIDGE_SLOT, 16},
     /* Node 4202 exits MOT313 at F10; the remaining 20 frames are unused. */
     [PRESSURE_TO_CHARGE] = {45, 48}, [PRESSURE_TO_ROUND] = {44, 33}, [PRESSURE_TO_LOAD] = {43, 10},
+    [BOOST_DRAW] = {55,76}, [BOOST_FEED] = {57,100},
     [LOAD_SAW_START] = {42, 60}, [LOAD_SAW_LOOP] = {41, 60},
 };
 
@@ -23,7 +24,7 @@ static unsigned load_action, load_buffer, load_art_slot;
 static struct InputLink load_link;
 static uint16_t load_heading;
 static bool load_committed;
-static bool load_manual_saw;
+static bool load_manual_saw, boost_loaded;
 
 static unsigned sword_load_action(Word actor)
 {
@@ -59,7 +60,7 @@ static bool stage_load(Word actor, enum LoadPhase phase)
     if (phase == LOAD_TO_AXE && load_phase != LOAD_DRY) blend = 8;
     /* The loaded transitions first present F1. Dry reload and the two
        sustained loops have a distinct F0 sample in the training log. */
-    float start = phase == LOAD_DRY_END ? 76.f :
+    float start = phase == BOOST_FEED ? 20.f : phase == LOAD_DRY_END ? 76.f :
         phase == LOAD_DRY || phase == PRESSURE_LOOP || phase == LOAD_SAW_LOOP ? 0.f : 1.f;
     if (!play_blade_motion_blended(actor, load_motions[phase].slot, start, 1.f, blend)) {
         load_actor = 0;
@@ -202,6 +203,92 @@ static bool update_loading_commands(Word actor, float frame)
     return true;
 }
 
+/* EX60 timing on the Rise carrier. A tap never waits for the hold decision.
+   57 F1..19 -> 55 F1..75 -> 57 F20..99. No synthetic sword energy. */
+static struct { bool chord, released, kept, x, combo, entry_a; float shield, slash, x_time; } boost_input;
+
+static bool boost_chord(Word actor)
+{
+    unsigned mask=weapon_button()|BUTTON_A;
+    return !weapon_commands_suppressed(actor) &&
+        (FIELD(uint16_t,actor,HUNTER_HELD)&(mask|BUTTON_X|BUTTON_B))==mask;
+}
+
+static bool boost_sword_update(Word actor,float frame)
+{
+    if (!(FIELD(uint16_t,actor,HUNTER_HELD)&BUTTON_A)) boost_input.entry_a=false;
+    if (load_phase==BOOST_DRAW) {
+        if (blade_exit_due(actor,frame,76)) return stage_load(actor,BOOST_FEED);
+        return true;
+    }
+    float t=frame+75.f;
+    if (frame>=40.f && !load_committed) {
+        load_committed=true;
+        boost_loaded = full_release_load(actor)!=0;
+        if (boost_loaded) play_blade_rumble(actor,rumble_windup);
+    }
+    bool blocked=weapon_commands_suppressed(actor);
+    if (blocked) boost_input=(__typeof__(boost_input)){0};
+    unsigned held=blocked?0:FIELD(uint16_t,actor,HUNTER_HELD);
+    unsigned press=blocked?0:FIELD(uint16_t,actor,HUNTER_PRESSED);
+    unsigned xa=BUTTON_X|BUTTON_A;
+    if (t>=114.f && (press&BUTTON_B) && FIELD(float,actor,ROLL_STAMINA)>=150.f && can_rise_roll(actor)) {
+        load_actor=0;
+        request_rise_roll(actor,action_input_heading(actor));
+        return true;
+    }
+    /* An uninterrupted entry hold still opens the shield, but isn't a new X+A. */
+    if (boost_input.entry_a && (held&BUTTON_X)) held&=~BUTTON_A;
+    if (t>=110.f) {
+        if ((held&xa)==xa && (press&xa)) boost_input.combo=true;
+        if (held&BUTTON_X) {
+            boost_input.x=true;
+            boost_input.x_time+=cb_passive_step(actor);
+        }
+    }
+    if (!(held&BUTTON_A)) {
+        if (t>=144.f && boost_input.kept && boost_input.released && !(held&BUTTON_X) && !boost_input.combo) {
+            set_blade_form(actor,0);
+            return stage_load(actor,LOAD_TO_AXE);
+        }
+        boost_input.released=true;
+        boost_input.kept=false;
+        boost_input.shield=boost_input.slash=0.f;
+    } else if (!(held&BUTTON_X)) {
+        if (t>=115.f) boost_input.kept=true;
+        if (t>=115.f && t<144.f) boost_input.shield+=cb_passive_step(actor);
+        if (t>=160.f) boost_input.slash+=cb_passive_step(actor);
+    }
+    if (t>=130.f) {
+        if (boost_input.combo || (held&xa)==xa) return stage_load(actor,LOAD_TO_SHIELD);
+        if (held&BUTTON_X) {
+            /* A short X or the first half of X+A must not enter charge. */
+            if (boost_input.x_time<7.f && frame<98.f) return true;
+            return load_x_follow(actor,true);
+        }
+        if (boost_input.x) {
+            load_actor=0;
+            next_sword_at_blended(actor,SWORD_VERTICAL,0.f,6);
+            return true;
+        }
+        if (boost_input.shield>18.f && expansion_count(actor)) {
+            load_actor=0;
+            if (!start_ground_release(actor,RELEASE_SHIELD_CUE)) request_action(actor,1,0);
+            return true;
+        }
+        if (boost_input.slash>18.f || (blade_exit_due(actor,frame,100) && (held&BUTTON_A))) {
+            load_actor=0;
+            next_sword_at_blended(actor,SWORD_CHARGE_START,0.f,6);
+            return true;
+        }
+    }
+    if (blade_exit_due(actor,frame,100)) {
+        load_actor=0;
+        request_action(actor,1,0);
+    }
+    return true;
+}
+
 static bool update_load(Word actor)
 {
     if (!load_bound(actor)) {
@@ -211,11 +298,20 @@ static bool update_load(Word actor)
             !contains_load_motions(actor)) return false;
         load_action = action;
         load_committed = false;
+        boost_input=(__typeof__(boost_input)){.entry_a=true, .chord=boost_chord(actor) && expansion_enabled(actor)};
         return stage_load(actor, action == 36 ? LOAD_DRY_START : LOAD_NORMAL);
     }
 
     float frame = FIELD(float, actor, MAIN_FRAME);
     bool x_held = FIELD(uint16_t, actor, HUNTER_HELD) & BUTTON_X;
+    if (load_phase==BOOST_DRAW || load_phase==BOOST_FEED) return boost_sword_update(actor,frame);
+    if (boost_input.chord && (load_phase==LOAD_NORMAL || load_phase==LOAD_DRY_START)) {
+        if (!boost_chord(actor)) boost_input.chord=false;
+        else if (frame>=20.f) {
+            boost_input.chord=false;
+            return stage_load(actor,BOOST_DRAW);
+        }
+    }
     if (load_phase == LOAD_NORMAL && !load_committed && blade_exit_due(actor, frame, 40)) {
         expansion_charge(actor, load_action == 35);
         load_committed = true;
@@ -225,9 +321,9 @@ static bool update_load(Word actor)
         if (frame >= LOAD_DRY_START_END && (load_buffer & (1u << SWORD_X)))
             return load_x_follow(actor, x_held);
     }
-    /* MOT116's early guard shortcut owns simultaneous guard+A. The
-       spinning axe windup and hold must never enter the sword finisher. */
+    /* Fresh A takes priority over the guard shortcut during sword charge. */
     if (load_phase == PRESSURE_START && frame < 15.f && x_held && expansion_enabled(actor) &&
+        !(FIELD(uint16_t,actor,HUNTER_PRESSED)&BUTTON_A) &&
         weapon_pressed(actor) && !weapon_commands_suppressed(actor) && contains_saw_motions(actor)) {
         uint16_t yaw = FIELD(uint16_t,actor,HEADING);
         int turn = limit_blade_turn((int16_t)(action_input_heading(actor)-yaw),5461);

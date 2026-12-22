@@ -179,6 +179,20 @@ static bool follow_ground_release(Word actor, enum ReleaseStage cue, int16_t tur
     return true;
 }
 
+/* Skip the two setup clips, keeping the entire SAED attack, cancel
+   windows and the existing Counter Morph phial profile. */
+static bool five_guard_release(Word actor, int16_t turn)
+{
+    if (!five_phial_active(actor) || !expansion_red(actor)) return false;
+    if (!start_ground_release(actor,RELEASE_SAED)) return false;
+    if (FIELD(uint16_t,actor,STICK_MAGNITUDE)<50) release_aim=release_facing+turn;
+    release_counter_morph=true;
+#ifdef RISE_CB_TRACE_FEEDBACK
+    forge_log(1,"[rise-cb] Five GP direct SAED stock %u",expansion_count(actor));
+#endif
+    return true;
+}
+
 static void follow_shield_release(Word actor, int16_t turn)
 {
     follow_ground_release(actor, RELEASE_SWORD_CUE, turn);
@@ -269,6 +283,56 @@ static void expand_phial_layout(const struct SaedPhial *src, bool element, unsig
     }
 }
 
+/* Ascendance 2ad91002 BoostSuperDischarge: metres to GU centimetres,
+   absolute elapsed time in 60 Hz steps. Both phial types use this path. */
+static const struct SaedPhial *full_release_layout(unsigned count)
+{
+    static const struct SaedPhial one[] = {{12,0,330}};
+    static const struct SaedPhial two[] = {{21,-50,330},{30,0,500}};
+    static const struct SaedPhial three[] = {{21,-50,330},{30,50,420},{39,0,510}};
+    static const struct SaedPhial five[] = {
+        {21,-150,330},{30,150,420},{39,-50,510},{48,50,600},{57,0,690}
+    };
+    if (count == 1) return one;
+    if (count == 2) return two;
+    if (count == 3) return three;
+    if (count <= 5) return five;
+    /* GU extension: interleave additional strikes inside the same footprint
+       and time window, converging on the centre for the final burst. */
+    for (unsigned i = 0; i < count; ++i) {
+        unsigned end = count - 1;
+        int width = 150 - (int)(100 * (i / 2) / ((end + 1) / 2));
+        saed_phials.layout[i] = (struct SaedPhial){
+            21 + (36*i + end/2)/end, i == end ? 0 : (i & 1) ? width : -width,
+            330 + (360*i + end/2)/end};
+    }
+    return saed_phials.layout;
+}
+
+/* GU hunter floor ray (type 1). The climb wrapper forces wall type 2.
+   Start each vertical probe at the preceding floor. Reject cliffs, walls
+   and unloaded areas without moving the hunter or the horizontal path. */
+static void full_release_ground(Word actor, float point[3])
+{
+    Word world = FIELD(Word,base,0x21270e0), area = saed_phials.area;
+    if (!area || area >= 32 || !world || (world & 3) || FIELD(uint8_t,actor,0x2505)) return;
+    Word site = base + 0x182ee4;
+    Word entry = FIELD(Word,site,0), tail = FIELD(Word,site,4);
+    if (!((entry == 0xe92d4bf0 && tail == 0xe24dd018) ||
+          (entry == 0xe51ff004 && tail && !(tail & 3)))) return;
+    typedef Word (*Ray)(Word,Word,float*,float*,Word,float*,float*,Word,Word);
+    float from[4] __attribute__((aligned(16))) = {point[0],point[1]+180.f,point[2],0};
+    float to[4] __attribute__((aligned(16))) = {point[0],point[1]-180.f,point[2],0};
+    float hit[4] __attribute__((aligned(16))) = {0}, normal[4] __attribute__((aligned(16))) = {0};
+    if (((Ray)(uintptr_t)site)(world,actor,from,to,area,hit,normal,0,0) == 1 &&
+        normal[1] >= .64f && normal[1] <= 1.001f && hit[1] >= to[1] && hit[1] <= from[1])
+        saed_phials.origin[1] = point[1] = hit[1];
+#ifdef RISE_CB_TRACE_FEEDBACK
+    forge_log(1,"[rise-cb] Full ground x %.1f y %.1f z %.1f normalY %.2f",
+        (double)point[0],(double)point[1],(double)point[2],(double)normal[1]);
+#endif
+}
+
 static void emit_saed_phials(Word actor)
 {
     while (saed_phials.next < saed_phials.count) {
@@ -276,11 +340,12 @@ static void emit_saed_phials(Word actor)
         /* The table's zero-delay child is created on the next shell
            update, never on the parent call. Other times are absolute. */
         if (saed_phials.elapsed + .001f < (step->delay ? (float)step->delay : 1.f)) return;
-        const float point[] = {
+        float point[] = {
             saed_phials.origin[0] + saed_phials.sine * step->forward + saed_phials.cosine * step->side,
             saed_phials.origin[1],
             saed_phials.origin[2] + saed_phials.cosine * step->forward - saed_phials.sine * step->side,
         };
+        if (saed_phials.full) full_release_ground(actor, point);
         bool spawned = spawn_phial_at(actor, point, saed_phials.profile);
 #ifdef RISE_CB_TRACE_FEEDBACK
         forge_log(1,"[rise-cb] SAED bottle %u/%u elapsed %.2f slot %u F%.2f spawned %u",
@@ -318,9 +383,11 @@ static void start_saed_phials(Word actor, unsigned count, enum SaedPhialPath pat
     /* The native discharge also uses equipment attribute 27 for phial type. */
     bool element = FIELD(int16_t, equip, 0x356) != 0;
     saed_phials.full = path == SAED_FULL;
-    saed_phials.path = (path == SAED_AIR || saed_phials.full) ? (element ? air_element_phials : air_impact_phials) :
+    saed_phials.path = path == SAED_AIR ? (element ? air_element_phials : air_impact_phials) :
         (element ? element_phials : impact_phials);
-    if (count > 5 && expansion_enabled(actor)) {
+    if (saed_phials.full) {
+        saed_phials.path = full_release_layout(count);
+    } else if (count > 5 && expansion_enabled(actor)) {
         expand_phial_layout(saed_phials.path, element, count);
         saed_phials.path = saed_phials.layout;
     }
@@ -333,15 +400,17 @@ static void start_saed_phials(Word actor, unsigned count, enum SaedPhialPath pat
     saed_phials.origin[2] = FIELD(float, actor, 0x48);
     saed_phials.sine = hopper_sine(direction);
     saed_phials.cosine = hopper_sine(direction + 16384u);
-    saed_phials.elapsed = saed_phials.full && element ? saed_phials.path[0].delay : 0.f;
+    saed_phials.elapsed = 0.f;
     saed_phials.next = 0;
     saed_phials.count = count;
     if (count) {
-        const float slam[] = {
-            saed_phials.origin[0] + 250.f * saed_phials.sine,
+        float distance = saed_phials.full ? 300.f : 250.f;
+        float slam[] = {
+            saed_phials.origin[0] + distance * saed_phials.sine,
             saed_phials.origin[1],
-            saed_phials.origin[2] + 250.f * saed_phials.cosine,
+            saed_phials.origin[2] + distance * saed_phials.cosine,
         };
+        if (saed_phials.full) full_release_ground(actor, slam);
         spawn_phial_at(actor, slam, path == SAED_COUNTER ? PHIAL_SAED_COUNTER_SLAM : PHIAL_SAED_SLAM);
     }
 #ifdef RISE_CB_TRACE_FEEDBACK

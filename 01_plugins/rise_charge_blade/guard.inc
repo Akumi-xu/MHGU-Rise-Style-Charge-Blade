@@ -62,6 +62,84 @@ static void prepare_ordinary_guard_roll(Word actor)
     roll_pending_guard = true;
 }
 
+/* Only a direct transition into standing/walking guard opens this link.
+   The source action has already relinquished its carrier. */
+static struct { Word actor; float left; bool perfect; } guard_link;
+
+static void arm_guard_link(Word actor, bool perfect)
+{
+    if (is_action(actor,32,0) && expansion_enabled(actor))
+        guard_link = (__typeof__(guard_link)){actor,30.f,perfect};
+}
+
+static bool guard_link_active(Word actor)
+{
+    return actor && guard_link.actor==actor && guard_link.left>0.f &&
+        (is_action(actor,32,0) || is_action(actor,32,1)) &&
+        (FIELD(uint8_t,actor,DRAWN)&1) && FIELD(Word,actor,CB_FORM) &&
+        !FIELD(uint8_t,actor,PHYSICS_MODE) && weapon_action_sample(false);
+}
+
+static bool guard_link_input(Word actor)
+{
+    if (!guard_link_active(actor) || weapon_commands_suppressed(actor)) return false;
+    unsigned keys = FIELD(uint16_t,actor,HUNTER_HELD);
+    unsigned chord = weapon_button() | BUTTON_X;
+    if ((keys & chord)!=chord) return false;
+    if (guard_link.perfect) return !(keys & BUTTON_A) && contains_load_motions(actor);
+    return (keys & BUTTON_A) && expansion_count(actor);
+}
+
+static bool boost_axe_branch(Word actor, float frame)
+{
+    /* Ignore the entry A. Buffer either order of X+A within the branch window. */
+    unsigned held=FIELD(uint16_t,actor,HUNTER_HELD);
+    unsigned keys=held & (BUTTON_X | (axe_follow.released ? BUTTON_A : 0));
+    if (!axe_follow.keys) {
+        if (!keys) return false;
+        axe_follow.first=frame;
+    }
+    /* Recomp's step varies slightly around 1.0. Round elapsed frames once,
+       so 3.999 and 4.001 both admit the second key on the fourth frame. */
+    unsigned elapsed=(unsigned)(frame-axe_follow.first+0.5f);
+    if (elapsed<=4) axe_follow.keys|=keys;
+    keys=axe_follow.keys;
+    if (keys!=(BUTTON_X|BUTTON_A) && elapsed<4 && frame<63.f) return false;
+    if ((keys==BUTTON_A && !expansion_count(actor)) ||
+        (keys==BUTTON_X && !contains_load_motions(actor))) return false;
+    close_morph_hit(actor);
+    morph_actor=0;
+    if (keys==BUTTON_A) {
+        if (!start_ground_release(actor,RELEASE_SHIELD_CUE)) request_action(actor,1,0);
+    } else if (keys==BUTTON_X) {
+        set_blade_form(actor,1);
+        unsigned action=sword_load_action(actor);
+        request_action(actor,16,action);
+        if (is_action(actor,16,action)) {
+            load_action=action;
+            load_committed=true;
+            if (!load_x_follow(actor,true)) request_action(actor,1,0);
+        }
+    } else follow_ground_release(actor,RELEASE_AXE_CUE,release_input_turn(actor));
+    return true;
+}
+
+static bool follow_guard_link(Word actor)
+{
+    bool perfect = guard_link.perfect;
+    guard_link.actor = 0;
+    if (!perfect) return start_ground_release(actor,RELEASE_SHIELD_CUE);
+    /* Use the load carrier only. Bypass its F40 debit and keep the selected
+       scroll's sword/saw routing, including the ordinary hold thresholds. */
+    unsigned action = sword_load_action(actor);
+    request_action(actor,16,action);
+    if (!is_action(actor,16,action)) return false;
+    load_action = action;
+    load_committed = true;
+    if (!load_x_follow(actor,true)) request_action(actor,1,0);
+    return true;
+}
+
 static bool ordinary_guard_follow(Word actor)
 {
     enum OrdinaryGuardPhase phase = ordinary_guard.phase;
@@ -84,6 +162,7 @@ static bool ordinary_guard_follow(Word actor)
     }
     if (weapon_commands_suppressed(actor)) return false;
     unsigned held = FIELD(uint16_t, actor, HUNTER_HELD);
+    if (guard_link_input(actor) && follow_guard_link(actor)) return true;
     unsigned weapon = weapon_button();
     unsigned morph = weapon | BUTTON_X;
     unsigned load = weapon | BUTTON_A;
@@ -119,6 +198,10 @@ static Word update_ordinary_guard(Word actor, Word b, Word c, Word d)
     if (!scroll_menu_open() && ordinary_guard_follow(actor)) {
         ordinary_guard.actor = 0;
         return 0;
+    }
+    if (guard_link.actor==actor && !scroll_menu_open()) {
+        if (!guard_link_active(actor) || (guard_link.left-=cb_passive_step(actor))<=0.f)
+            guard_link.actor=0;
     }
     float frame = FIELD(float, actor, MAIN_FRAME);
     float step = FIELD(float, actor, 0x1c);

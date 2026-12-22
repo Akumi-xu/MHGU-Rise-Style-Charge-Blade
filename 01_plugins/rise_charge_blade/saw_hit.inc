@@ -132,7 +132,7 @@ static bool saw_teeth_visible(Word actor)
     return saw_rotor_clip==SAW_LOOP || (saw_rotor_clip==SAW_COAST && saw_visual_frame<45.f);
 }
 
-static void update_saw_hit(Word actor, uint16_t parent, bool live, unsigned row, unsigned buttons, bool airdash)
+static void settle_saw_contact(Word actor)
 {
     /* Settle an already landed tooth before release closes its window.
        Each secondary hit ID counts once, independently of hitstop or hit rate. */
@@ -146,6 +146,12 @@ static void update_saw_hit(Word actor, uint16_t parent, bool live, unsigned row,
         }
         play_blade_rumble(actor, rumble_guard_saw);
     }
+}
+
+static void update_saw_hit(Word actor, uint16_t parent, bool live, unsigned row, unsigned buttons, bool airdash)
+{
+    unsigned extra = SAW_HIT_STRIDE;
+    settle_saw_contact(actor);
     /* blade_input consumes the initiating ZL+X until X is released. Read
      * only the hold here, never replay a press into Air Dash follow-ups. */
     Word pad = airdash ? gameplay_pad() : 0;
@@ -157,6 +163,7 @@ static void update_saw_hit(Word actor, uint16_t parent, bool live, unsigned row,
     }
     if (saw_attack_actor != actor) {
         if (!live || parent == saw_parent_hit || !FIELD(Word, actor, WEAPON_HIT_TARGET)) return;
+        end_clash_rate(actor);
         saw_attack_actor = actor;
         saw_parent_hit = parent;
         saw_motion = FIELD(uint16_t, actor, MAIN_MOTION);
