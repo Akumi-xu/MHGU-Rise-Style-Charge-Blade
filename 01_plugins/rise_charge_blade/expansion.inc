@@ -309,6 +309,14 @@ static void ex_hits(Word actor, float frame, const struct WeaponHit *hits, unsig
     if (frame >= hit->end) return;
     if (ex.live) ex_close_hit(actor);
     ex.hit = start_weapon_hit(actor,hit,mode,frame);
+    /* The advancing ED1 reaches row 18 late on GU's uppercut carrier.
+       Its window belongs to this clip. Keep the original hit ID and let
+       ex_close_hit close it on exit, interruption or the authored end. */
+    if (ex.mot == 632 || ex.mot == 649) {
+        FIELD(Word,actor,AIR_HIT_FLAGS) &= ~HIT_CANCEL_ON_MOTION_CHANGE;
+        FIELD(float,actor,WEAPON_HIT_DELAY) = 0.f;
+        FIELD(uint8_t,actor,HIT_ENABLE) = 1;
+    }
     ex.live = true;
     ex.contacted = false;
     ex.pending = mode == 0 ? sword_buff_active(actor) && ex.mot != 641 : ex.loaded;

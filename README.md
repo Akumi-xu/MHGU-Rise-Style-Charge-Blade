@@ -8,7 +8,9 @@
 
 红蓝书、翔虫、红剑与电锯、超高压属性斩、十瓶强化和全解放。
 
-**1.7 音效修复**　消除疾翔和斧击多出的机构声，恢复装瓶、蓄力、电锯和反击音效。保留 Boost 按键修复。
+**1.7.0 同版本更新**　修复前移一解首击和瓶爆缺失，补齐四向移动一解起手声。已安装 1.7.0 的玩家请重新下载。
+
+**音效**　消除疾翔和斧击多出的机构声，恢复装瓶、蓄力、电锯和反击音效。保留 Boost 按键修复。
 
 **安装**　MHGU 1.4.0 + Forge Recomp。支持 ARC 差分合并选裁剪版，否则选完整版。只装一个。退出游戏，移走旧版，解压后确认路径为 `mods/RiseChargeBlade/romfs/nativeNX`。
 
@@ -24,7 +26,9 @@
 
 Two scrolls, Wirebugs, charged sword, spinning axe, the high-pressure finisher, ten-phial capacity and Full Release.
 
-**1.7 audio fix** — Removes extra mechanical sounds during Wiredash and axe attacks. Restores reload, charge, spinning axe and counter sounds. Keeps the Boost input fixes.
+**1.7.0 hotfix** — Restores the first hit and phial burst of forward Element Discharge I. Adds windup sounds in all four directions. If you already have 1.7.0, download it again.
+
+**Audio** — Removes extra mechanical sounds during Wiredash and axe attacks. Restores reload, charge, spinning axe and counter sounds. Keeps the Boost input fixes.
 
 **Install** — MHGU 1.4.0 + Forge Recomp. Use ARC-Trimmed if partial ARC merging is supported, otherwise use Full. Install one only. Quit, move the old mod out of mods and extract to `mods/RiseChargeBlade/romfs/nativeNX`.
 

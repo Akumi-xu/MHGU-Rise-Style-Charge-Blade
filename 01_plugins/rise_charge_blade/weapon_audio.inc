@@ -1195,8 +1195,14 @@ static void expansion_audio(Word actor, Word bank, unsigned count, float frame)
     unsigned channel = FIELD(uint8_t,actor,0x111a) ? 13 : 12;
     unsigned kind = ex_move_kind(mot);
     if (kind) {
-        float at = kind == 1 ? 54.f : 24.f;
-        if (last < at && frame >= at) play_positioned_blade_sound(manager,channel,actor,bank,10);
+        /* Use the same axe preparation and sweep as advancing X.
+           The other directions make contact 30 frames earlier. */
+        float prep = kind == 1 ? 38.f : 8.f;
+        float swing = kind == 1 ? 60.f : 30.f;
+        if (last < prep && frame >= prep)
+            play_positioned_blade_sound(manager,channel,actor,bank,choose_blade_variant(12,3,12));
+        if (last < swing && frame >= swing)
+            play_positioned_blade_sound(manager,channel,actor,bank,choose_blade_variant(10,2,10));
     }
     if (!source && ex.sounded<ex.spent) {
         ex.sounded=ex.spent;
