@@ -298,6 +298,51 @@ static void set_field_gait_rate(Word actor)
     FIELD(float, actor, 0x14b4) = speed;
 }
 
+static struct { Word actor,bank; unsigned area,source; float age; } field_neutral;
+
+static bool field_safe_ground(Word actor)
+{
+    return !(FIELD(uint8_t,actor,DRAWN)&1) && !FIELD(uint8_t,actor,PHYSICS_MODE) &&
+        !(FIELD(Word,actor,0x2514)&0x400) && FIELD(Word,base,PAD_SINGLETON) &&
+        !scroll_menu_open() && !forge_graphics_isMenuOpen() && !weapon_commands_suppressed(actor);
+}
+
+static void field_recover(Word actor,const char *reason,unsigned source)
+{
+    unsigned action=FIELD(uint16_t,actor,ACTION_NO),phase=FIELD(uint8_t,actor,5);
+    unsigned stick=FIELD(uint16_t,actor,STICK_MAGNITUDE);
+    float hold=FIELD(float,actor,0x2798),delay=FIELD(float,actor,0x24e4);
+    field_neutral.age=0.f;
+    request_action(actor,1,0);
+    forge_log(2,"[rise-cb] gait %s area=%u act=2:%u phase=%u source=%u stick=%u hold=%.2f delay=%.2f result=%u:%u",
+        reason,FIELD(uint8_t,actor,ROLL_AREA),action,phase,source,stick,(double)hold,(double)delay,
+        FIELD(uint16_t,actor,ACTION_GROUP),FIELD(uint16_t,actor,ACTION_NO));
+}
+
+/* Independent of the movement callback and its cached alias. Count only
+   consecutive neutral simulation frames in the same ground loop. */
+static void field_neutral_tick(Word actor)
+{
+    if (!actor || FIELD(uint16_t,actor,ACTION_GROUP)!=2 ||
+        FIELD(uint16_t,actor,STICK_MAGNITUDE)>=FIELD_STICK_MIN || !field_safe_ground(actor))
+        goto reset;
+    unsigned action=FIELD(uint16_t,actor,ACTION_NO);
+    if (action>FIELD_STOP_ACTION && action!=FIELD_LIGHT_WALK_ACTION) goto reset;
+    unsigned source=current_blade_slot(actor);
+    if (source!=315 && !field_gait_loop(source)) goto reset;
+    unsigned area=FIELD(uint8_t,actor,ROLL_AREA);
+    Word bank=FIELD(Word,actor,0xf18);
+    if (field_neutral.actor!=actor || field_neutral.area!=area ||
+        field_neutral.bank!=bank || field_neutral.source!=source)
+        field_neutral=(__typeof__(field_neutral)){actor,bank,area,source,0.f};
+    float dt=cb_passive_step(actor);
+    if (dt>0.f && dt<=6.f) field_neutral.age+=dt;
+    if (field_neutral.age>=30.f) field_recover(actor,"neutral-timeout",source);
+    return;
+reset:
+    field_neutral.age=0.f;
+}
+
 static Word update_ground_movement(Word actor, Word b, Word c, Word d)
 {
     if (FIELD(uint8_t, actor, DRAWN) & 1) return update_drawn_walk(actor, b, c, d);
@@ -324,7 +369,18 @@ static Word update_ground_movement(Word actor, Word b, Word c, Word d)
     }
 
     Word result = original_movement(actor, b, c, d);
-    if (!field_gait_bound(actor)) return result;
+    if (!field_gait_bound(actor) || !FIELD(uint8_t,actor,5) ||
+        (FIELD(uint8_t,actor,DRAWN)&1) || FIELD(uint8_t,actor,PHYSICS_MODE)) return result;
+    if (is_action(actor,2,FIELD_STOP_ACTION)) {
+        if (field_gait_loop(field_gait.source) && field_safe_ground(actor))
+            field_recover(actor,"stop-loop",field_gait.source);
+        return result;
+    }
+    if (field_run_loop_bound(actor) && FIELD(uint16_t,actor,STICK_MAGNITUDE)<FIELD_STICK_MIN &&
+        FIELD(float,actor,0x2798)<=0.f && FIELD(float,actor,0x24e4)<=0.f && field_safe_ground(actor)) {
+        request_action(actor,2,FIELD_STOP_ACTION);
+        return result;
+    }
     select_field_dash_clip(actor);
     unsigned source = field_gait.source;
     unsigned family = field_start_family(source);

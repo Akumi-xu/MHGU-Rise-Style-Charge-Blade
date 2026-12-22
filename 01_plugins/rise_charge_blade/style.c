@@ -418,7 +418,7 @@ static void install(void)
     installed = true;
 #ifdef CB_EXPANSION_MOUNTS
     cb_install_lens();
-    forge_log(1, "[rise-cb] equipment style ready / 1.6.9 expansion");
+    forge_log(1, "[rise-cb] equipment style ready / 1.6.12 expansion");
 #else
     forge_log(1, "[rise-cb] equipment style ready / 1.5.5");
 #endif
@@ -508,6 +508,7 @@ EXPORT void forge_onUpdate(float dt)
     if (!is_rise_tag(current_tag())) {
         cb_update_skills(0);
         update_cb_hud(0);
+        field_neutral_tick(0);
         expansion_tick(0);
 #ifdef CB_EXPANSION_MOUNTS
         cb_update_lens(0);
@@ -563,6 +564,7 @@ EXPORT void forge_onUpdate(float dt)
     Word manager = FIELD(Word, base, PLAYER_MANAGER);
     Word actor = manager ? call(LOCAL_ACTOR, manager, 0, 0, 0) : 0;
     if (!combat_active(actor)) {
+        field_neutral_tick(0);
         expansion_tick(0);
 #ifdef CB_EXPANSION_MOUNTS
         cb_update_lens(0);
@@ -646,6 +648,7 @@ EXPORT void forge_onUpdate(float dt)
     update_sheathe_follow(actor, false);
 #endif
     cb_passive_timers(actor, scroll_menu_open() || (dash_bound(actor) && wiredash.phase == DASH_HANG));
+    field_neutral_tick(counter_ready ? actor : 0);
     expansion_tick(actor);
 #ifdef CB_EXPANSION_MOUNTS
     cb_update_lens(actor);

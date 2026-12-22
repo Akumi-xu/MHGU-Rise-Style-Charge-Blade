@@ -67,7 +67,10 @@ static void expansion_set_capacity(Word actor, bool ten)
 
 static void expansion_charge(Word actor, bool large)
 {
-    change_phials(actor, large ? (int)expansion_capacity(actor) : 3);
+    /* GU checks Load Up and its compound equivalent on both load tiers.
+       The native phial update clamps the added amount to the active limit. */
+    bool up = call(0x2864c4, actor, 0x89, 0, 0) || call(0x2864c4, actor, 0x134, 0, 0);
+    change_phials(actor, large ? (up ? 10 : 5) : (up ? 5 : 3));
     FIELD(Word, actor, SWORD_GAUGE) = 0;
 }
 

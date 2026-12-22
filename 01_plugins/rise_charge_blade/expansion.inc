@@ -9,7 +9,7 @@ struct ExpansionState {
     unsigned refilled;
     float charged, last_frame, jet_left;
     float impact[3];
-    bool ring;
+    bool ring, step_extended;
     bool live, loaded, pending, fired, early, hold_used, charged_once;
     struct CommandChord chord;
 };
@@ -352,8 +352,17 @@ static bool expansion_step(Word actor, uint16_t desired)
     static const unsigned steps[] = {636,639,638,637};
     if (FIELD(float,actor,ROLL_STAMINA)<150.f ||
         !expansion_start(actor,steps[ex_direction_from(actor,desired)-1])) return false;
-    FIELD(float,actor,ROLL_STAMINA) -= 150.f;
-    FIELD(float,actor,ROLL_INVULNERABILITY) = rise_roll_invulnerability;
+    /* Same single-action cost as GU roll (2DF700). Its final stamina
+       adjustment also passes through the shared Dash Juice hook. */
+    typedef void (__attribute__((pcs("aapcs-vfp"))) *StepCost)(Word,Word,float);
+    ((StepCost)(uintptr_t)(base+0x2a5ebc))(actor,0,-150.f);
+    float prior = FIELD(float,actor,ROLL_INVULNERABILITY);
+    call(0x2a6844,actor,0,0,0);
+    float timer = FIELD(float,actor,ROLL_INVULNERABILITY) + rise_roll_invulnerability - 12.f;
+    FIELD(float,actor,ROLL_INVULNERABILITY) = prior > timer ? prior : timer;
+    /* GU 2E00F4 checks Extender and three compound skills. */
+    ex.step_extended = call(0x2864c4,actor,0xa6,0,0) || call(0x2864c4,actor,0x10b,0,0) ||
+        call(0x2864c4,actor,0x11d,0,0) || call(0x2864c4,actor,0x13e,0,0);
     return true;
 }
 
@@ -635,6 +644,16 @@ static Word expansion_update(Word actor)
 {
     unsigned mot = ex.mot, kind = ex_move_kind(mot);
     float frame = FIELD(float,actor,MAIN_FRAME);
+    if (mot >= 636 && mot <= 639 && ex.step_extended && frame > ex.last_frame && ex.last_frame < 20.f) {
+        /* Integrate only elapsed motion frames. GU movement handles collision. */
+        typedef void (__attribute__((pcs("aapcs-vfp"))) *StepMove)(Word,float,float);
+        bool side = mot == 637 || mot == 638;
+        float speed = side ? 4.f : 5.f;
+        if (mot == 639 || mot == 638) speed = -speed;
+        float until = frame < 20.f ? frame : 20.f;
+        ((StepMove)(uintptr_t)(base+(side ? 0x280254 : 0x280310)))(actor,speed,until-ex.last_frame);
+        ex.last_frame = until;
+    }
     bool end = blade_exit_due(actor,frame,ex.end);
     bool held = !weapon_commands_suppressed(actor) && (FIELD(uint16_t,actor,HUNTER_HELD)&weapon_button());
     if (mot == 641 || mot == 642) {

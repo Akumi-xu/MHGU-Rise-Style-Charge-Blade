@@ -1,14 +1,15 @@
-崛起风格盾斧 v1.6.9-Recomp · 动作扩展
+崛起风格盾斧 v1.6.12-Recomp · 动作扩展
 
 功能
 解放霸体　大解、超解从起手到主动作结束可抵抗小硬直，包括斧模式直出、盾突和二解派生。超解第 65～110 帧、全解放第 65～106 帧还能抵抗较强打断。照常扣血，收招和技能减伤规则不变。
 在 GU 盾斧的崛起风格中使用剑斧连段、红剑、电锯、铁虫丝技、疾替和扩展动作。道具箱的替换技书按 X 进入盾斧设置。武器键默认为 R，分离操作为 ZR。移动斩按书设置。
-超高压属性斩　在当前书装备「高压属性斩」。持剑按武器键+A 装瓶，按住 X 进入红剑蓄力，再点一次 A，继续按住 X 蓄力，松 X 出斩。红盾下最多消耗五瓶，每瓶有独立提示音和亮光。实际扣 2、3、4、5 瓶可分别回复剑能量 10、20、40、60 秒。扣满五瓶上限变为十瓶，出斩后再装瓶。黄能量加三瓶，红能量补到当前上限。到期收回额外容量。回能期间每秒回复 3 点，剑击按实际增加量额外回复 10%，不足 1 点的部分累计结算。
+超高压属性斩　在当前书装备「高压属性斩」。持剑按武器键+A 装瓶，按住 X 进入红剑蓄力，再点一次 A，继续按住 X 蓄力，松 X 出斩。红盾下最多消耗五瓶，每瓶有独立提示音和亮光。实际扣 2、3、4、5 瓶可分别回复剑能量 10、20、40、60 秒。扣满五瓶上限变为十瓶，出斩后再装瓶。黄能量加 3 瓶，红能量加 5 瓶。装填数 UP 改为加 5／10 瓶，不超过当前上限。到期收回额外容量。回能期间每秒回复 3 点，剑击按实际增加量额外回复 10%，不足 1 点的部分累计结算。
 开电锯　装备「高压回填斧斩」后，装瓶时按住 X 蓄力，蓄好松开 X。电锯起手及保持阶段再按 A 仍走电锯。装备「高压属性斩」时也可在蓄力刚开始时再按武器键切入电锯。
 红剑与电锯　红剑生效时变斧会开锯并保留红剑剩余时间，回剑后继续倒计时。地面追加锯击命中有 6 帧卡肉，空中冲刺保留原来的连续锯击。每 5 次追加锯击命中回复 1 瓶。
 追加解放斩　大解挥完按 A。追加起手可按住武器键延迟，松开继续。红盾下追加后按 X+A 接超解。
-全解放斩　地面或空中超解收招时再按 X+A。砸地前可用摇杆转向。全解放会在第 67 帧检查剑能量，低于 30 不装瓶，30～45 加 3 瓶，46 以上补至当前上限，第 104 帧锁定方向并打出所有实存瓶。想连打两轮瓶爆，先装瓶，再用剑攻击攒到黄或红，保留剑能量变斧出超解。刚装满瓶就出超解时，通常没有剑能量可补。
+全解放斩　地面或空中超解收招时再按 X+A。砸地前可用摇杆转向。全解放会在第 67 帧检查剑能量，低于 30 不装瓶，30～45 按黄能量、46 以上按红能量装填，技能和上限与普通装瓶相同，第 104 帧锁定方向并打出所有实存瓶。想连打两轮瓶爆，先装瓶，再用剑攻击攒到黄或红，保留剑能量变斧出超解。刚装满瓶就出超解时，通常没有剑能量可补。
 连招示例　红盾下装好瓶，蓄力二连斩命中后按 X 接回旋斩。再分别按三次 X+A，依次接盾突、超解、全解放。剑攻击命中的次数会影响第二轮瓶数。
+斧模式垫步　攻击后按方向+B。四向垫步支持回避性能、回避距离 UP、体术、对应复合技能和强走药。
 移动斩　红书和蓝书分别设置。关闭时，剑、斧模式的方向+A 均按普通 A 派生。开启时，斧模式方向+A 接移动一解，向前一解后按 A 接移动二解，方向+武器键+A 可回剑滑斩。方向+B 垫步不受影响。
 刀光　普通挥砍使用金白刀风，红剑、带瓶解放斧击和电锯斧击增加赤金色。地面电锯咬合时短暂迸出盾锯火星。
 武器附着　红盾光集中在盾芯，红剑沿剑身分三处附着。大解和超解变形喷气时，两侧同时冒出短烟。二解电弧和全解放扬尘加入持续时间上限。
@@ -23,16 +24,17 @@
 适用于 MHGU 1.4.0 和支持 ARC 差分合并的 Recomp。单装即可，不需要 PC 原 MOD。退出游戏，将旧版盾斧整个目录移到 mods 外。把本包的 romfs 放进 mods/RiseChargeBlade/，确认层级为 mods/RiseChargeBlade/romfs/nativeNX。只启用一个盾斧风格版本。装备盾斧，从道具箱「更改风格・狩技」选择崛起风格，按 A 设置替换技。卸载前先换回原版风格，退出游戏再移走目录。
 测试环境为 Windows Recomp 0.23.4、Forge 2.0.0、单人 60 fps。Android、联机、实体手柄及其他 MOD 混装未验证。
 
-Rise Style Charge Blade v1.6.9-Recomp · Action Expansion
+Rise Style Charge Blade v1.6.12-Recomp · Action Expansion
 
 Features
+Axe steps — Press a direction+B after attacking. All four steps support Evasion, Evade Extender, Constitution, corresponding compound skills and Dash Juice.
 Discharge armor — AED and SAED resist light flinches from startup through the main attack, including axe, Shield Thrust and ED II entries. SAED frames 65–110 and Full Release frames 65–106 also resist stronger hits. Damage, recovery and skill effects are unchanged.
 Use Rise Style sword and axe combos, charged sword, spinning axe, Silkbind skills, Switch Skill Swap and the expanded moves. At the Item Box, press X on a scroll for Charge Blade settings. The weapon button is R by default or ZR with split controls. Sliding Slash is set per scroll.
-High-pressure finisher — Equip Condensed Element Slash on the active scroll. In sword mode press weapon+A to load phials. Hold X to charge the sword, tap A again and keep holding X. Release X to attack. With a charged shield, each phial spent has its own sound and flash. Spending 2, 3, 4 or 5 phials restores sword energy over 10, 20, 40 or 60 seconds. Spending five raises capacity to ten. Reload after the strike. Yellow energy adds three phials and red fills to capacity. Extra capacity expires with the timer. While active, recovery adds 3 energy per second plus 10% of actual sword hit gains. Fractional gains carry over.
+High-pressure finisher — Equip Condensed Element Slash on the active scroll. In sword mode press weapon+A to load phials. Hold X to charge the sword, tap A again and keep holding X. Release X to attack. With a charged shield, each phial spent has its own sound and flash. Spending 2, 3, 4 or 5 phials restores sword energy over 10, 20, 40 or 60 seconds. Spending five raises capacity to ten. Reload after the strike. Yellow adds 3 phials and red adds 5. Load Up raises these amounts to 5 and 10, capped at current capacity. Extra capacity expires with the timer. While active, recovery adds 3 energy per second plus 10% of actual sword hit gains. Fractional gains carry over.
 Spinning axe — Equip Condensed Spinning Slash, hold X while loading and release X once charged. Pressing A during startup or the hold keeps the axe route. With Condensed Element Slash equipped, press the weapon button again just as the sword starts charging to switch to the spinning axe.
 Charged sword and spinning axe — Morphing with a charged sword starts the spinning axe and pauses the sword timer. It resumes in sword mode. Grounded saw ticks have six frames of hitstop. Air Dash keeps its continuous hits. Every five additional saw hits restore one phial.
 AED follow-up — Press A after the AED swing. Hold the weapon button during startup to delay the slash and release to continue. With a charged shield, press X+A after the follow-up to perform SAED.
-Full Release — Press X+A again during recovery from a ground or aerial SAED. Steer with the stick before the slam. At frame 67, sword energy below 30 gives no reload, 30–45 adds three phials and 46 or more fills to capacity. At frame 104, aim locks and all loaded phials fire. For two volleys, load first, then land sword attacks to reach yellow or red before morphing and using SAED. Going straight from a load to SAED usually leaves no energy for another load.
+Full Release — Press X+A again during recovery from a ground or aerial SAED. Steer with the stick before the slam. At frame 67, sword energy below 30 gives no reload, 30–45 uses yellow and 46 or more uses red. Normal Load Up and capacity rules apply. At frame 104, aim locks and all loaded phials fire. For two volleys, load first, then land sword attacks to reach yellow or red before morphing and using SAED. Going straight from a load to SAED usually leaves no energy for another load.
 Example combo — With a charged shield and loaded phials, land a Charged Double Slash, then press X for Roundslash. Press X+A three times in succession for Shield Thrust, SAED and Full Release. The number of sword hits you land affects the second volley.
 Sliding Slash — Set each scroll separately. When disabled, direction+A uses the normal A follow-up in both modes. When enabled, direction+A in axe mode performs moving ED I. Follow a forward ED I with A for moving ED II or use direction+weapon+A to slide back into sword mode. Direction+B still performs a step.
 Swing trails — Normal swings leave a gold-white trail. Charged sword, loaded axe discharges and spinning axe swings add a red-gold accent. Grounded saw contact briefly throws Shield Saw sparks.
