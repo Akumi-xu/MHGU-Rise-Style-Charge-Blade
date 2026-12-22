@@ -261,6 +261,13 @@ __attribute__((section(".entry"))) unsigned test(void){
         book_session.actor=LOCAL;
         book_session.character=CHARACTER;
         ASSERT(book_slide_enabled(LOCAL)==!slot);
+        unsigned active_character=CHARACTER;
+        CHARACTER=BOOK_CHARACTERS;
+        ASSERT(!book_slide_enabled(LOCAL));
+        CHARACTER=active_character;
+        book_session.character=(CHARACTER+1)%BOOK_CHARACTERS;
+        ASSERT(book_slide_enabled(LOCAL)==!slot);
+        book_session.character=CHARACTER;
         scroll_blue=!page;
         ASSERT(book_slide_enabled(LOCAL)==!page);
         KEY(0x40);

@@ -12,6 +12,12 @@ static const unsigned cb_duration_pct[] = {100, 110, 120, 140};
 enum CbDischargePhase { CB_DG_NONE, CB_DG_START, CB_DG_ARMOR, CB_DG_END };
 enum { CB_RELEASE_COMMIT = 29, CB_AED_HIT_END = 71, CB_SAED_HIT_END = 111 };
 
+/* Only the final downswing through the last active hit. No damage reduction. */
+static bool cb_slam_armor(float frame, bool full)
+{
+    return frame >= 65.f && frame < (full ? 107.f : CB_SAED_HIT_END);
+}
+
 static enum CbDischargePhase cb_discharge_strike(float frame, unsigned end, bool pending)
 {
     if (frame < CB_RELEASE_COMMIT) return CB_DG_START;

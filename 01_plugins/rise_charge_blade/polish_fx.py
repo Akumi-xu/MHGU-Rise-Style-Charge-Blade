@@ -301,7 +301,7 @@ def masks():
 # Keep the original emitter lifetimes for synchronized player and phial events.
 STYLES = {
     'pin_impact':('lock',96,'ff3729ff'), 'pin_element':('lock',96,'8deeffff'),
-    'shield_spark':('gu_spark',87,'ffffffdc'), 'red_sword':('gu_red',68,'ffffffbb'),
+    'shield_spark':('gu_spark',87,'ffffffdc'), 'red_sword':('gu_edge',67,'ffffffa8'),
     'saw_rim':('gu_gear',195,'ffffffca'), 'red_shield':('lock',115,'ff433dff'),
     'saed_gu_core':('sb_burst',141,'ffffffff'), 'saed_gu_electric':('sb_split',156,'ffffffe8'),
     'saed_impact':('sb_core',107,'ffffffff'), 'saed_impact_electric':('sb_cage',174,'ffffffff'),
@@ -338,7 +338,7 @@ EXTRA = (
     ('discharge_throat',0x3eca,'gu_spark',70,'ffffffff',0,1,8),
     ('equipment_spark',0x3ecb,'gu_spark',88,'ffffffd8',0,1,5),
     ('discharge_plume',0x3e71,'jet',92,'ff542663',0,1,25),
-    ('shield_power',0x3ed4,'gu_red',110,'ffffff9c',0,82,4),
+    ('shield_power',0x3ed4,'gu_hub',102,'ffffffce',0,82,4),
     ('lock_flash',0x3ed5,'gu_spark',126,'ffe5bfe8',0,3,9),
 )
 

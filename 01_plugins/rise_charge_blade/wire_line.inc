@@ -448,7 +448,7 @@ static void draw_wire_line(Word generator, Word render, Word pass, Word output)
             float lead[3]={0};
 #ifdef CB_EXPANSION_MOUNTS
             if (slot>=WIRE_LINE_SWING) {
-                bool sword=line->variant==BRUSH_EX_EDGE || line->variant==BRUSH_EX_ARC;
+                bool sword=line->variant==BRUSH_EX_EDGE || line->variant==BRUSH_EX_ARC || line->variant==BRUSH_HOT_SWORD;
                 Word model=FIELD(Word,line->actor,sword ? 0x23a0 : 0x23a4);
                 if (sword!=!!FIELD(Word,line->actor,CB_FORM) ||
                     !ex_swing_tip(line->actor,model,sword,lead)) return;

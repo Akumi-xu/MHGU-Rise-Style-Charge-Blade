@@ -8,7 +8,7 @@ struct ChargeGlow {
 };
 enum ChargeGlowIndex {
     SHIELD_SPARK, SWORD_CHARGE_SPARK, SWORD_POWER, SHIELD_POWER, SAW_POWER, MORPH_LOCK, SWORD_IGNITE,
-    ROTOR_HOT, ROTOR_RED, EX_FLAME, EX_EMBER, EX_CORE, EX_CHARGE, EX_JET, EX_PULSE,
+    SWORD_BASE, SWORD_TIP, ROTOR_HOT, ROTOR_RED, EX_FLAME, EX_EMBER, EX_CORE, EX_CHARGE, EX_JET, EX_PULSE,
     EX_CLASH, EX_RING, EX_WAVE, EX_SWITCH, EX_RELEASE, EX_STAGE0, EX_STAGE1, EX_STAGE2,
     EX_STAGE3, EX_STAGE4, EX_STAGE5, EX_STAGE3_RELEASE, SHIELD_PHIAL,
     CHARGE_GLOW_COUNT = SHIELD_PHIAL + SHIELD_PHIAL_EFFECTS };
@@ -114,6 +114,8 @@ static const struct {
     Word *resource;
     unsigned uid;
 } charge_glow_specs[SHIELD_PHIAL] = {
+    [SWORD_BASE] = {&red_sword_resource, RED_SWORD_UID},
+    [SWORD_TIP] = {&red_sword_resource, RED_SWORD_UID},
     [SWORD_POWER] = {&red_sword_resource, RED_SWORD_UID},
     [SWORD_IGNITE] = {&red_sword_start_resource, RED_SWORD_START_UID},
     [SHIELD_POWER] = {&red_shield_resource, RED_SHIELD_UID},
@@ -225,7 +227,8 @@ static Word shield_effect_joint(Word model, unsigned bone)
 static bool charge_light_point(Word actor, unsigned index, float at[3])
 {
     if (index>=EX_FLAME && index<SHIELD_PHIAL) return ex_light_position(actor,index,at);
-    Word model = FIELD(Word, actor, index == SWORD_CHARGE_SPARK || index == SWORD_POWER || index == SWORD_IGNITE ? 0x23a0 : 0x23a4);
+    bool edge=index==SWORD_POWER || index==SWORD_BASE || index==SWORD_TIP;
+    Word model = FIELD(Word, actor, index == SWORD_CHARGE_SPARK || edge || index == SWORD_IGNITE ? 0x23a0 : 0x23a4);
     if (!model || FIELD(Word, model, 0x30) != actor) return false;
     if (index == ROTOR_HOT || index == ROTOR_RED)
         return discharge_rotor_points(actor,index-ROTOR_HOT,at,0);
@@ -236,11 +239,11 @@ static bool charge_light_point(Word actor, unsigned index, float at[3])
         charge_camera_offset(actor,26.f,at);
         return true;
     }
-    if (index == SWORD_POWER) {
-        float length = 78.f + 44.f * hopper_sine((uint16_t)(unsigned)(charge_glow_clock*1365.3333f));
+    if (edge) {
+        float length = index==SWORD_BASE ? 43.f : index==SWORD_TIP ? 117.f : 80.f;
         for (unsigned i=0; i<3; ++i)
             at[i]=FIELD(float,model,0xe0+4*i) + length*FIELD(float,model,0xd0+4*i);
-        charge_camera_offset(actor,19.f,at);
+        charge_camera_offset(actor,11.f,at);
         return true;
     }
     if (index == SAW_POWER) {
@@ -321,6 +324,8 @@ static bool charge_glow_position(Word effect, Word resource, float at[3], float 
     return false;
 }
 
+#include "native_charge.inc"
+
 static void update_charge_glows(Word actor)
 {
     Word manager = FIELD(Word, base, 0x18509e8);
@@ -366,6 +371,8 @@ static void update_charge_glows(Word actor)
     enabled[SAW_POWER] = drawn && !sword && !release_spin && saw_driven(actor) && saw_teeth_visible(actor);
     enabled[SHIELD_POWER] = (sword && red && !loading) || (compress && f>=19.f && f<42.f) || loading;
     if (drawn) ex_light_windows(actor,f,red,enabled);
+    cb_weapon_accents(actor,enabled,drawn,same_view,same_hunter,compress,latch,resonance,f);
+    enabled[SWORD_BASE]=enabled[SWORD_TIP]=enabled[SWORD_POWER];
     int phial = drawn ? shield_phial_layer(actor, red) : -1;
     if (phial >= 0) enabled[phial] = true;
     for (unsigned i = 0; i < CHARGE_GLOW_COUNT; ++i) {
@@ -616,6 +623,9 @@ static bool show_phial_visual(Word actor, const float at[3], enum PhialProfile p
     bool dash = profile == PHIAL_AIRDASH_IMPACT || profile == PHIAL_AIRDASH_ELEMENT;
     if (dash && !source_body_resources[BODY_SRC_AIRDASH_PHIAL_FLASH]) return false;
     bool pressure = profile == PHIAL_HIGH_PRESSURE;
+    if (cb_grind_resource && (pressure || profile==PHIAL_AED_IMPACT || profile==PHIAL_AED_ELEMENT ||
+        profile==PHIAL_AXE_IMPACT || profile==PHIAL_AXE_ELEMENT))
+        cb_burst(actor,at,pressure ? GU_CB_PULSE : GU_CB_HIT);
     bool small = profile == PHIAL_PIN_IMPACT || profile == PHIAL_PIN_ELEMENT ||
         profile == PHIAL_AED_IMPACT || profile == PHIAL_AED_ELEMENT ||
         profile == PHIAL_AXE_IMPACT || profile == PHIAL_AXE_ELEMENT ||

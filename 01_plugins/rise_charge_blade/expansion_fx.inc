@@ -76,7 +76,7 @@ static void ex_light_scale(Word actor, unsigned i, float scale[2])
     if (i==EX_SWITCH) size=.82f+.075f*(f-41.f);
     else if (i==EX_FLAME || i==EX_RELEASE) size=(.68f+.36f*size)*wave;
     else if (i==EX_CHARGE) size=(full || ex.mot==659 ? .84f : .55f+.37f*size)*wave;
-    else if (i==EX_CORE || i>=EX_STAGE0) size*=wave;
+    else if (i==EX_CORE || i>=EX_STAGE0) size*=wave*(i==EX_CORE ? 1.f : .78f);
     else if (i==EX_EMBER) size*=.92f;
     else if (i==EX_JET) size=.8f+.29f*size;
     else if (i==EX_PULSE) size=1.16f;

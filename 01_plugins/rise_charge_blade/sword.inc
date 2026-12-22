@@ -91,6 +91,11 @@ static unsigned blade_sheathe_action(Word actor)
     return action + (FIELD(uint16_t, actor, STICK_MAGNITUDE) >= 50);
 }
 
+static bool expansion_red(Word actor)
+{
+    return FIELD(Word, actor, SHIELD_CHARGE) == RED_SHIELD && FIELD(float, actor, SHIELD_TIME) > 0.f;
+}
+
 static bool sword_buff_active(Word actor)
 {
     return actor && actor == sword_buff_actor && sword_buff_left > 0.f;
@@ -159,8 +164,7 @@ static bool bind_sword_blended(Word actor, enum SwordMove move, float start, uns
     sword_hit_live = sword_phial_pending = false;
     sword_art_slot = NO_ART_SLOT;
     sword_pressure_turn = (struct BladeEntryTurn){0};
-    pressure_burst_pending = move == SWORD_PRESSURE && FIELD(Word, actor, SHIELD_CHARGE) == RED_SHIELD &&
-        FIELD(float, actor, SHIELD_TIME) > 0.f;
+    pressure_burst_pending = move == SWORD_PRESSURE && expansion_red(actor);
     if (move == SWORD_PRESSURE && !FIELD(Word, actor, CB_FORM)) set_blade_form(actor, 1);
     if (pressure_burst_pending) {
         sword_buff_actor = actor;
@@ -179,6 +183,11 @@ static void finish_sword(Word actor, unsigned group, unsigned action)
 
 static void next_sword_at_blended(Word actor, enum SwordMove move, float start, unsigned blend)
 {
+    /* Morph, landing and roll can carry a buffered direction across frames. */
+    if (move >= SWORD_SLIDE_FORWARD && move <= SWORD_SLIDE_RIGHT && !book_slide_enabled(actor)) {
+        move = SWORD_CHARGE_START;
+        start = 0.f;
+    }
     unsigned action = sword_motions[move].action;
     /* Rise nodes 4052/4053 request feedback on the successful Lv2 branch.
        They name no PadType, so use the short Sunbreak tap for this cue. */
@@ -287,8 +296,8 @@ static void update_sword_hit(Word actor, const struct SwordMotion *motion, float
             sword_hits_started |= bit;
             sword_hit_live = true;
             sword_phial_pending = (sword_buff_active(actor) && sword_move != SWORD_SHIELD) ||
-                (sword_move == SWORD_SHIELD && i == 1 && FIELD(Word, actor, SHIELD_CHARGE) == RED_SHIELD) ||
-                (sword_move == SWORD_ELEMENT_ROUND && FIELD(Word, actor, SHIELD_CHARGE) == RED_SHIELD);
+                (((sword_move == SWORD_SHIELD && i == 1) || sword_move == SWORD_ELEMENT_ROUND) &&
+                 expansion_red(actor));
         }
     }
 }
@@ -450,6 +459,10 @@ static bool commit_sword_command(Word actor, const struct SwordMotion *motion, f
         (!(sword_buffer & (1u << SWORD_EVADE)) || FIELD(float, actor, ROLL_STAMINA) < 150.f)) &&
         commit_sword_art(actor)) return true;
     unsigned buffer = sword_buffer;
+    if ((buffer & (1u << SWORD_SLIDE)) && !book_slide_enabled(actor)) {
+        buffer &= ~(1u << SWORD_SLIDE);
+        if (sword_move != SWORD_DOUBLE && sword_move != SWORD_SHORT) buffer |= 1u << SWORD_A;
+    }
     /* Shield thrust (4159) and the four sliding slashes (4164/4168/4176/4180)
        check load and an available guard before morph. Shield thrust also checks sliding slash first. */
     if (shield_or_slide) {

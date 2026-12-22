@@ -175,6 +175,14 @@ def native_masks() -> dict[str, bytes]:
                    (glow, (102, 102), (128, 128), 0, .68),
                    (latch, (198, 122), (128, 128), 16))
     return {
+        # Separate shield hub and blade mounts. Use only w14 textures.
+        "hub": _light(sprite((glow,(212,212),(128,128),0,.62),
+                             (latch,(177,177),(128,128),0,.79),
+                             (glint,(92,92),(128,128),0,.85)),8,.62,
+                      (255,38,10),(255,147,48)),
+        "edge": _light(sprite((glow,(205,205),(128,128),0,.76),
+                              (flare,(105,105),(128,128),0,.65)),8,.68,
+                       (255,46,18),(255,163,80)),
         "red": _light(red, 6, .44, (255, 46, 23), (255, 184, 122)),
         "splash": _light(water, 4, .55),
         "flame": _light(fire, 4, .57),

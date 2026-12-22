@@ -5,7 +5,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 from package_v015 import ROOT, OUT, PLUGIN, PRIVATE, WEAPON
 
-VERSION = "1.6.4"
+VERSION = "1.6.9"
 NAME = f"Rise-Style-Charge-Blade_v{VERSION}-Recomp-ARC-Trimmed.zip"
 LANGUAGES = ("chS", "chT", "eng", "fre", "ger", "ita", "spa")
 BANKS = ("attached_phial_audio", "audio", "contact_audio", "expansion_audio", "field_audio", "ground_audio",

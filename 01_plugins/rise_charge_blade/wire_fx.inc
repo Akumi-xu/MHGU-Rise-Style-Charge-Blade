@@ -1,5 +1,25 @@
 /* Private equipment and scroll effects, plus the common Rise Wirebug bank. */
 static Word wire_archive, wire_manager, wire_handle;
+static Word cb_resources[16];
+#define cb_grind_resource cb_resources[2]
+static const char *const cb_paths[]={
+    "effect/cbnative/ember",
+    "effect/cbnative/clash",
+    "effect/cbnative/grind",
+    "effect/cbnative/dust",
+    "effect/cbnative/chip",
+    "effect/cbnative/sand",
+    "effect/cbnative/refill",
+    "effect/cbnative/guard",
+    "effect/cbnative/lock",
+    "effect/cbnative/arc",
+    "effect/cbnative/pulse",
+    "effect/cbnative/heat",
+    "effect/cbnative/rim",
+    "effect/cbnative/hit",
+    "effect/cbnative/vent",
+    "effect/cbnative/mist",
+};
 static Word scroll_glow_resource[3];
 enum {
 #define SOURCE_BODY_LAYER(id, path, uid, delay, life) BODY_SRC_##id,
@@ -150,6 +170,7 @@ static bool load_wire_fx(void)
     unsigned count = FIELD(Word, wire_archive, 0x68);
     if (!objects || !count) return false;
     Word pel = 0;
+    for (unsigned j=0;j<sizeof cb_paths/sizeof *cb_paths;++j) cb_resources[j]=0;
     for (unsigned j=0;j<EX_LIGHT_COUNT;++j) expansion_lights[j]=0;
     for (unsigned i = 0; i < count; ++i) {
         Word object = FIELD(Word, objects, 4 * i);
@@ -161,6 +182,8 @@ static bool load_wire_fx(void)
             return false;
         }
         if (!(child & 1)) return false;
+        for (unsigned j=0;j<sizeof cb_paths/sizeof *cb_paths;++j)
+            if (wire_path_matches(object,cb_paths[j])) cb_resources[j]=object;
         if (wire_path_matches(object, "effect/rise_cb/shield_power")) red_shield_resource = object;
         if (wire_path_matches(object, "effect/rise_cb/lock_flash")) lock_flash_resource = object;
         for (unsigned j=0;j<EX_LIGHT_COUNT;++j)
@@ -362,7 +385,7 @@ static void draw_wirebug_glow(Word generator, Word render, Word pass, Word outpu
                 FIELD(uint8_t, generator, 0x46) == 0) {
                 if (breathing) {
                     float wave=hopper_sine((uint16_t)(unsigned)(charge_glow_clock*1365.3333f));
-                    guard_scale[0]=guard_scale[1]=resource==saw_rim_resource ? 1.f+.05f*wave : 1.f+.13f*wave;
+                    guard_scale[0]=guard_scale[1]=resource==saw_rim_resource ? 1.f+.05f*wave : 1.f+.06f*wave;
                 }
                 scaled_particle=particle;
                 for (unsigned sample=0;sample<2;++sample) {

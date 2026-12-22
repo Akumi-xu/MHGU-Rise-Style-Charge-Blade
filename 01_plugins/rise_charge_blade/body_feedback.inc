@@ -416,7 +416,7 @@ static Word emit_body_feedback_fx(Word actor, enum BodyFeedbackKind kind, bool s
         burst->count = sizeof(source_casing_cues) / sizeof(*source_casing_cues);
     } else if (kind >= BODY_RELEASE_STEAM) {
         burst->red_exhaust = burst->slot != load_motions[PRESSURE_START].slot ||
-            (load_bound(actor) && load_phase == PRESSURE_START && FIELD(Word, actor, SHIELD_CHARGE) == RED_SHIELD);
+            (load_bound(actor) && load_phase == PRESSURE_START && expansion_red(actor));
         burst->cues = SOURCE_STEAM_JETS ? source_steam_cues : steam_cues;
         burst->count = SOURCE_STEAM_JETS ? sizeof(source_steam_cues) / sizeof(*source_steam_cues) :
             sizeof(steam_cues) / sizeof(*steam_cues);
@@ -462,6 +462,20 @@ static bool emit_sword_charge_flash(Word actor)
 
 static void emit_blade_steam_fx(Word actor, bool counter_timeout)
 {
+    /* MOT 87 F9 is shared by ground AED and SAED. Other vents include CPP. */
+    if (!counter_timeout && release_active(actor) && release_stage==RELEASE_WINDUP &&
+        current_blade_slot(actor)==release_motions[RELEASE_WINDUP].slot) {
+        for (unsigned side=0;side<2;++side) {
+            float at[3];
+            steam_origin(actor,side!=0,at);
+            uint16_t face=FIELD(uint16_t,actor,HEADING);
+            float spread=side ? -52.f : 52.f;
+            at[0]+=spread*hopper_sine(face+0x4000u);
+            at[2]-=spread*hopper_sine(face);
+            at[1]+=38.f;
+            cb_burst(actor,at,GU_CB_VENT);
+        }
+    }
     Word effect = emit_body_feedback_fx(actor, counter_timeout ? BODY_TIMEOUT_STEAM : BODY_RELEASE_STEAM, false);
     if (effect) {
         unsigned slot = current_blade_slot(actor);

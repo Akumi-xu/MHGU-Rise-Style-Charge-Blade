@@ -1,9 +1,9 @@
 static struct {
     Word actor;
     float time, gauge_fraction;
-    unsigned original_capacity, original_level, sword_gauge;
+    unsigned original_capacity, original_level;
     float original_time;
-    bool extended, had_sword_hit, boosted;
+    bool extended, boosted;
 } recovery;
 static Word expansion_meter;
 

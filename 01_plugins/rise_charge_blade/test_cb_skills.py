@@ -36,6 +36,8 @@ static bool discharge_damage;
 static Word original_airdash_hp(Word actor, Word delta, Word c, Word d) {return delta;}
 static Word original_airdash_flinch(Word actor, Word b, Word c, Word d) {return 0;}
 static Word original_hit_resistance(Word actor, Word type, Word c, Word d) {return 0;}
+static struct {unsigned mot;} ex;
+static bool expansion_bound(Word actor){return actor==A;}
 /* CONTACT_CALLBACKS */
 static unsigned calls;
 static float __attribute__((pcs("aapcs-vfp"))) scale(Word collider) {calls++;return .8f;}
@@ -52,6 +54,21 @@ static float sword_buff_left;
 #define CHECK(expr) do {if (!(expr)) return __LINE__;} while(0)
 static bool NEAR(float a, float b) { return a-b<.00001f && b-a<.00001f; }
 __attribute__((section(".entry"))) int run(void) {
+    ex.mot=643;
+    CHECK(expansion_armor(A,0.f) && expansion_armor(A,40.99f) && !expansion_armor(A,41.f));
+    CHECK(!expansion_armor(B,10.f));
+    ex.mot=644;
+    CHECK(expansion_armor(A,0.f) && expansion_armor(A,26.99f) && !expansion_armor(A,27.f));
+    CHECK(!cb_slam_armor(64.99f,false) && cb_slam_armor(65.f,false));
+    CHECK(cb_slam_armor(110.99f,false) && !cb_slam_armor(111.f,false));
+    for(unsigned mot=630;mot<=659;mot++){
+        ex.mot=mot;
+        CHECK(expansion_armor(A,1.f)==(mot==643 || mot==644));
+        CHECK(!expansion_armor(A,64.99f) && !expansion_armor(B,70.f));
+        CHECK(expansion_armor(A,65.f)==(mot==657 || mot==658));
+        CHECK(expansion_armor(A,106.99f)==(mot==657 || mot==658));
+        CHECK(!expansion_armor(A,107.f));
+    }
     book_session.actor=sword_buff_actor=A;
     book_session.remaining[0]=sword_buff_left=90.f;
     FIELD(uint8_t,A,PHYSICS_MODE)=1;
@@ -242,6 +259,7 @@ src=src.replace("/* PASSIVE_CLOCKS */", "\n".join((
     function(style,"static void cb_passive_timers("))))
 armor=(cb/"airdash.inc").read_text(encoding="utf8")
 src=src.replace("/* CONTACT_CALLBACKS */",
+    function((cb/"expansion.inc").read_text(encoding="utf8"),"static bool expansion_armor(") + "\n" +
     function(armor,"static bool hunter_evade_type(") + "\n" +
     function(armor,"static bool hunter_contact_can_evade(") + "\n" +
     armor[armor.index("static Word airdash_hp("):armor.index("/* Only one of these readers")])

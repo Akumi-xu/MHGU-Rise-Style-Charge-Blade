@@ -138,8 +138,9 @@ static void buffer_ready(Word actor, const struct ReadyMotion *motion, float fra
         ready_roll_heading = action_input_heading(actor);
     }
     if ((pressed & BUTTON_A) && ready_before(&motion->element, frame)) {
-        ready_buffer |= 1u << (directional ? READY_ELEMENT_ONE : READY_ELEMENT_TWO);
-        if (directional) ready_element_heading = action_input_heading(actor);
+        bool moving = directional && book_slide_enabled(actor);
+        ready_buffer |= 1u << (moving ? READY_ELEMENT_ONE : READY_ELEMENT_TWO);
+        if (moving) ready_element_heading = action_input_heading(actor);
     }
     if ((pressed & BUTTON_X) && !((held & weapon) && ready_phase == READY_SUCCESS_SWORD) &&
         ready_before(&motion->slash, frame)) {
@@ -232,7 +233,8 @@ static bool ready_success_input(Word actor,float frame)
     unsigned recent=recent_chord_press(actor,&ready_ex.chord,held);
     if (fresh && !(held & weapon_button())) {
         bool both=(held&(fresh|recent))==xa;
-        bool dir=FIELD(uint16_t,actor,STICK_MAGNITUDE)>=50;
+        bool dir=FIELD(uint16_t,actor,STICK_MAGNITUDE)>=50 &&
+            (fresh!=BUTTON_A || both || book_slide_enabled(actor));
         float start=fresh==BUTTON_A ? (dir ? 10.f : 5.f) : (dir ? 5.f : 10.f);
         if (both || !hit || frame>=start) {
             ready_ex.keys=both ? xa : fresh;

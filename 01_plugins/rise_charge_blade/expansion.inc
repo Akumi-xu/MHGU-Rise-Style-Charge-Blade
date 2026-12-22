@@ -72,7 +72,7 @@ static bool ex_play(Word actor, unsigned mot, float start, unsigned blend)
     if (!!FIELD(Word, actor, CB_FORM) != sword) set_blade_form(actor, sword);
     if (mot == 643 || mot == 644) {
         static const unsigned seconds[] = {0,0,10,20,40,60};
-        if (FIELD(Word, actor, SHIELD_CHARGE) == RED_SHIELD) {
+        if (expansion_red(actor)) {
             sword_buff_actor = actor;
             sword_buff_left = cb_power_time(SWORD_BUFF_LENGTH);
         }
@@ -111,11 +111,6 @@ static bool expansion_start(Word actor, unsigned mot)
     return true;
 }
 
-static bool expansion_red(Word actor)
-{
-    return FIELD(Word, actor, SHIELD_CHARGE) == RED_SHIELD && FIELD(float, actor, SHIELD_TIME) > 0.f;
-}
-
 static void ex_gauge(Word actor, float value)
 {
     unsigned current = FIELD(Word, actor, SWORD_GAUGE);
@@ -127,6 +122,8 @@ static void ex_gauge(Word actor, float value)
     if (recovery.gauge_fraction < 0.f) recovery.gauge_fraction = 0.f;
     FIELD(Word, actor, SWORD_GAUGE) = current+amount > 100 ? 100 : current+amount;
 }
+
+#include "pressure_gain.inc"
 
 static void expansion_tick(Word actor)
 {
@@ -158,15 +155,10 @@ static void expansion_tick(Word actor)
     if (ex_bonus.actor && current_blade_slot(actor) != ex_bonus.slot) ex_bonus.actor = 0;
     if (recovery.time > 0.f) {
         if (step > recovery.time) step = recovery.time;
-        unsigned gauge = FIELD(Word, actor, SWORD_GAUGE);
-        if (recovery.had_sword_hit && gauge > recovery.sword_gauge)
-            ex_gauge(actor,(gauge-recovery.sword_gauge)*.1f);
         ex_gauge(actor,step*.05f);
-        recovery.sword_gauge = FIELD(Word,actor,SWORD_GAUGE);
-        recovery.had_sword_hit = sword_active(actor) && sword_hit_live;
         recovery.time -= step;
         if (recovery.time <= 0.f) {
-            recovery.boosted = recovery.had_sword_hit = false;
+            recovery.boosted = false;
             recovery.gauge_fraction = 0.f;
         }
     }
@@ -212,7 +204,7 @@ static void ex_charge(Word actor, float frame)
 {
     static const unsigned at[] = {49,69,89,109,129};
     float previous = ex.charged;
-    if (ex.mot == 641) ex.charged = blade_exit_due(actor,frame,109) ? 109.f : frame;
+    if (ex.mot == 641) ex.charged = frame < 109.f ? frame : 109.f;
     else {
         float delta = frame-ex.last_frame;
         ex.charged += delta < 0.f ? delta+10.f : delta;
@@ -233,13 +225,16 @@ static void ex_charge(Word actor, float frame)
         ex.early = ex.charged < 26.f;
         ex_play(actor,ex.charged < 33.f ? 645 : 643,0.f,4);
     } else if (ex.mot == 641 && blade_exit_due(actor,frame,109)) {
-        ex_play(actor,642,0.f,0);
+        /* The exit test predicts the next frame. Debit only once 642 is
+           actually sampled, including any unsampled tail of 641. */
+        if (ex_play(actor,642,0.f,0)) ex.last_frame=ex.charged-109.f;
     }
 }
 
 static bool expansion_armor(Word actor, float frame)
 {
-    return expansion_bound(actor) && ((ex.mot == 643 && frame < 41.f) || (ex.mot == 644 && frame < 27.f));
+    return expansion_bound(actor) && ((ex.mot == 643 && frame < 41.f) || (ex.mot == 644 && frame < 27.f) ||
+        ((ex.mot == 657 || ex.mot == 658) && cb_slam_armor(frame, true)));
 }
 
 static bool expansion_counter(Word actor, float frame)

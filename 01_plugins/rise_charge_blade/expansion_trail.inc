@@ -87,7 +87,10 @@ static void ex_swing_trail(Word actor)
         }
     }
     set_wire_path(WIRE_LINE_SWING,actor,trail.path,sword ? BRUSH_EX_EDGE : BRUSH_EX_AXE);
-    set_wire_path(WIRE_LINE_SWING+1,actor,trail.path,sword ? BRUSH_EX_ARC : BRUSH_EX_AXE_HALO);
+    bool hot=!airdash_bound(actor) && (sword ? sword_buff_active(actor) && sword_active(actor) :
+        axe_active(actor) && (axe_loaded || saw_buff_active(actor)));
+    set_wire_path(WIRE_LINE_SWING+1,actor,trail.path,hot ? (sword ? BRUSH_HOT_SWORD : BRUSH_HOT_AXE) :
+        (sword ? BRUSH_EX_ARC : BRUSH_EX_AXE_HALO));
     return;
 stop:
     trail.actor=0;

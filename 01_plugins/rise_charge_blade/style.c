@@ -418,7 +418,7 @@ static void install(void)
     installed = true;
 #ifdef CB_EXPANSION_MOUNTS
     cb_install_lens();
-    forge_log(1, "[rise-cb] equipment style ready / 1.6.4 expansion");
+    forge_log(1, "[rise-cb] equipment style ready / 1.6.9 expansion");
 #else
     forge_log(1, "[rise-cb] equipment style ready / 1.5.5");
 #endif
@@ -474,6 +474,7 @@ EXPORT void forge_onUpdate(float dt)
 #endif
         }
         if (counter_ready) {
+            install_pressure_gain();
             install_cb_damage_skills();
             install_hopper();
             install_morph_equipment();

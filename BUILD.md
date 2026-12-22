@@ -1,4 +1,8 @@
-# v1.6.4-Recomp
+# v1.6.9-Recomp
+
+原生粒子构建需要本地 GU 特效索引。使用本地 atlas.sqlite、动作值工作簿及游戏转储运行 `python 06_tools/gu_effects/index.py`，生成 `05_reference/MHGU数据图鉴/原生特效素材库/effects.sqlite`。
+
+Native effects require a local GU index. Run `python 06_tools/gu_effects/index.py` with your local atlas.sqlite, motion workbook and game dump to generate effects.sqlite.
 
 在已配置的 MHGU 工作区运行以下命令。旧版 build.ps1 仅供历史参考。需要 Python 3.13、Arm GNU、自己的 MHGU 与曙光转储、Steam 安装及本地音画工具。将动作扩展的三份 MOTLIST 和两份 BNK 放在同一目录。仓库不分发这些输入。
 
@@ -14,9 +18,9 @@ Run in a configured MHGU workspace. The root build.ps1 is for older builds. Supp
 python -B 01_plugins/rise_charge_blade/build.py --full --expansion "$env:CB_EXPANSION" --local-source-feedback --recorded-audio-steam "$env:RISE_STEAM" --output "$run/build"
 ```
 
-使用本地 work.ps1 生成的任务目录。将已验收的 v1.6.3 差分目录复制到 ship，替换插件和 rise_cb_line.arc，实测后用 package_expansion.py 传入任务目录打包。
+使用本地 work.ps1 生成的任务目录。将已验收的 v1.6.8 差分目录复制到 ship，替换插件，实测后用 package_expansion.py 传入任务目录打包。
 
-Use a task directory from the local work.ps1 helper. Stage the validated v1.6.3 ARC-Trimmed tree under ship, replace the plugin and rise_cb_line.arc, playtest and pass the task directory to package_expansion.py.
+Use a task directory from the local work.ps1 helper. Stage the validated v1.6.8 ARC-Trimmed tree under ship, replace the plugin, playtest and pass the task directory to package_expansion.py.
 
 在成品目录保留对应版本裁剪包，使用新的任务目录和本地 MHGU 1.4.0 转储生成完整版。
 

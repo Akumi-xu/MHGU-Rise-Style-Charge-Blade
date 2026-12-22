@@ -238,9 +238,30 @@ def trails(original,dest,output):
     (output/'expansion_brushes.h').write_text('\n'.join(header)+'\n','ascii')
 
 
+def heated_trails(line,output):
+    from polish_fx import ROOT,DIR,EFX,REQUESTS,entries,extend,finish,line_effect,rgba
+    members=entries(line.read_bytes())
+    gu=ROOT/'04_assets/MHGU_romfs/romfs/nativeNX/arc/shell/pl'
+    flash=entries((gu/'com.arc').read_bytes())['effect/cm/cm139_000',EFX][1]
+    template=entries((gu/'w07.arc').read_bytes())['effect/cm/cm120_070',EFX][1]
+    rows,header=[],[]
+    for i,(name,width,mask) in enumerate((('hot_sword',70.,'veil_sword'),('hot_axe',112.,'veil_axe'))):
+        uid=0x3f6c+i
+        fx=line_effect(flash,template,180,DIR+'brush_'+mask,13,width,1.4,rgba('ff5928bd'))
+        rows.append((name,uid,bytes(fx)))
+        header.append(f'CB_BRUSH({name.upper()}, "{DIR}{name}", {uid})')
+    extend(members,REQUESTS,rows)
+    finish(members,REQUESTS,line)
+    with (output/'expansion_brushes.h').open('a',encoding='ascii') as f:
+        f.write('\n'.join(header)+'\n')
+
+
 def build(source, output):
     audio(source,output)
     wire = output / "romfs/nativeNX/arc/forge/rise_cb_wire.arc"
     lights(wire,wire)
+    from build_native_charge import merge
+    merge(wire)
     line=wire.with_name('rise_cb_line.arc')
     trails(line,line,output)
+    heated_trails(line,output)

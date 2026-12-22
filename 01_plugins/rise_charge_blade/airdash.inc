@@ -134,21 +134,24 @@ static Word airdash_damage(Word actor, Word b, Word c, Word d)
     float frame = FIELD(float, actor, MAIN_FRAME);
     bool strike = discharge_phase(actor) == CB_DG_ARMOR;
     bool reduced = strike || (airdash_bound(actor) && airdash_protection(frame) > 0.f);
-    bool advance = advance_armored(actor) || expansion_armor(actor, frame);
-    /* Keep the baseline light-flinch rule outside the optional strike. */
-    bool release = release_active(actor) && (release_stage == RELEASE_AED || release_stage == RELEASE_SAED);
+    bool advance = advance_armored(actor);
+    bool expanded = expansion_armor(actor, frame);
+    /* Axe, shield thrust and ED II share the windup. Stop at recovery or a shield cancel. */
+    bool release = release_stage <= RELEASE_SAED && release_active(actor);
+    bool slam = release && release_stage == RELEASE_SAED && cb_slam_armor(frame, false);
+    bool armored = advance || expanded || slam;
     /* FSM 4054, 4068/4069 and 4074 grant light super armor. Check the
      * active move as draw transitions can reuse a native motion slot. */
     bool light = release || roll_draw_armored(actor) || (sword_active(actor) &&
         ((sword_move == SWORD_RUSH && frame < 180.f) ||
          (sword_move == SWORD_DOUBLE && frame >= 45.f && frame < 125.f)));
-    if (!reduced && !advance && !light) return original_airdash_damage(actor, b, c, d);
+    if (!reduced && !armored && !light) return original_airdash_damage(actor, b, c, d);
     int hp = FIELD(int16_t, actor, 0x13d6);
     Word old_flinch = flinch_owner, old_hyper = hyper_armor_owner, old_reduced = reduced_damage_owner;
     bool old_discharge = discharge_damage;
     discharge_damage = strike;
     flinch_owner = actor;
-    hyper_armor_owner = reduced || advance ? actor : 0;
+    hyper_armor_owner = reduced || armored ? actor : 0;
     reduced_damage_owner = reduced ? actor : 0;
     Word result = original_airdash_damage(actor, b, c, d);
     discharge_damage = old_discharge;
@@ -160,7 +163,8 @@ static Word airdash_damage(Word actor, Word b, Word c, Word d)
             strike ? "Discharge" : "Air Dash", type, (double)frame, hp, FIELD(int16_t, actor, 0x13d6));
     else
         forge_log(1, "[rise-cb] %s armored contact %u at %.1f: HP %d to %d",
-            advance ? "Morphing Advance" : "Weapon", type, (double)frame, hp, FIELD(int16_t, actor, 0x13d6));
+            slam ? "SAED" : release ? "Release light" : expanded ? "Expansion" : advance ? "Morphing Advance" : "Weapon",
+            type, (double)frame, hp, FIELD(int16_t, actor, 0x13d6));
     return result;
 }
 

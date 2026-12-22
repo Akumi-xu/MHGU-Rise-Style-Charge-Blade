@@ -180,8 +180,11 @@ static bool write_book_selection(unsigned page, unsigned slot, unsigned value)
 static bool book_slide_enabled(Word actor)
 {
     unsigned page = actor && actor == scroll_book_actor && scroll_blue ? 1u : 0u;
-    if (!actor || actor != book_session.actor) return !book_selection(page, BOOK_SLOTS);
-    return !(skill_save.options & (1u << (2 * book_session.character + page)));
+    /* A missing character is not an explicit On choice. Never queue a
+       slide using another hunter's cached page during a session change. */
+    unsigned c = book_character();
+    if (!actor || c >= BOOK_CHARACTERS || !load_skills()) return false;
+    return !(skill_save.options & (1u << (2 * c + page)));
 }
 
 static void update_book_arts(Word actor)
