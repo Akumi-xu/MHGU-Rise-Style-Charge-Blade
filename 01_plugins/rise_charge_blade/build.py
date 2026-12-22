@@ -14,6 +14,9 @@ from nro import convert
 
 
 def main(output, full=False, local_source_feedback=False, trace_feedback=False, recorded_audio_steam=None, expansion=None):
+    if expansion and not (full and local_source_feedback and recorded_audio_steam and
+                          (recorded_audio_steam / "re_chunk_000.pak").is_file()):
+        raise ValueError("Expansion needs --full --local-source-feedback --recorded-audio-steam RISE_DIR (including plugin builds from scratch)")
     cc = os.environ.get("ARM_CC") or shutil.which("arm-none-eabi-gcc")
     if not cc:
         cc = next((ROOT / ".tools/arm-embedded-gcc").glob("*/bin/arm-none-eabi-gcc.exe"), None)

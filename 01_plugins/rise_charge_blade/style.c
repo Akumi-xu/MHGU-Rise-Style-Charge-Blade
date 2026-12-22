@@ -311,6 +311,10 @@ static unsigned cb_skill_level(enum CbSkill skill);
 #include "ready_wire_line.inc"
 #include "discharge_wire.inc"
 #include "weapon_audio.inc"
+#ifdef CB_EXPANSION_MOUNTS
+_Static_assert(CB_HAS_RECORDED_SOUND && RISE_CB_SOURCE_PHIAL_AUDIO,
+               "Rebuild expansion with --local-source-feedback --recorded-audio-steam RISE_DIR");
+#endif
 #include "charge_hud.inc"
 #endif
 
@@ -418,7 +422,7 @@ static void install(void)
     installed = true;
 #ifdef CB_EXPANSION_MOUNTS
     cb_install_lens();
-    forge_log(1, "[rise-cb] equipment style ready / 1.6.20 expansion");
+    forge_log(1, "[rise-cb] equipment style ready / 1.7.0 expansion + recorded audio");
 #else
     forge_log(1, "[rise-cb] equipment style ready / 1.5.5");
 #endif

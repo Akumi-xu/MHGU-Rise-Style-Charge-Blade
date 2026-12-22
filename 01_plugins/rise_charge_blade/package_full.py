@@ -49,9 +49,8 @@ def full(run, expansion=False):
     subprocess.run([sys.executable, "-B", ROOT / ".tools/arcBarber-1.3/arctool.py",
                     "merge", stock, delta, "--out", merged, "--jobs", "4"], check=True)
     if expansion:
-        notes = notes.replace("支持 ARC 差分合并的 Recomp。", "支持 Forge 的 Recomp。完整版无需合并 ARC，和裁剪版二选一。")
-        notes = notes.replace("Recomp build with partial ARC merging.", "Forge-enabled Recomp build. Full needs no ARC merging. Install only one edition.")
-        notes = notes.replace("-Recomp ·", "-Recomp-Full ·")
+        from package_expansion import quick_guide
+        notes = quick_guide(full=True).replace("\n", "\r\n")
     else:
         notes = full_notes(notes)
     with ZipFile(run / dest.name, "x", ZIP_DEFLATED, compresslevel=8) as z:
