@@ -256,10 +256,10 @@ static void steer_boost_leap(Word actor, float frame)
 
 static bool boost_chord(Word actor)
 {
-    unsigned mask=weapon_button()|BUTTON_A|BUTTON_B;
+    unsigned mask=weapon_button()|BUTTON_X|BUTTON_A;
     return expansion_enabled(actor) && !weapon_commands_suppressed(actor) &&
         (FIELD(uint16_t,actor,HUNTER_PRESSED)&mask) &&
-        (FIELD(uint16_t,actor,HUNTER_HELD)&(mask|BUTTON_X))==mask;
+        (FIELD(uint16_t,actor,HUNTER_HELD)&(mask|BUTTON_B))==mask;
 }
 
 static bool boost_sword_update(Word actor,float frame)

@@ -113,7 +113,7 @@ static void notes_commands(Word ui, unsigned page)
         ROW(NOTE_X,"开锯后，斧攻击时长按可连续锯击","Hold on axe hits for extra saw strikes.");
         ROW(NOTE_A,"高压属性斩蓄力中再按一次，转入超高压","Press during Element Slash charge for Overcharge.");
         ROW(NOTE_X,"保持蓄力，松开出斩。盾强化时最多消耗五瓶","Release to strike. Charged shield uses up to 5 phials.");
-        ROW(zr ? NOTE_ZR "+" NOTE_A "+" NOTE_B : NOTE_R "+" NOTE_A "+" NOTE_B,"剑斧两模式直接启动增幅，剑模式推方向跳跃","Boost in either mode. Tilt in Sword to leap.");
+        ROW(zr ? NOTE_ZR "+" NOTE_X "+" NOTE_A : NOTE_R "+" NOTE_X "+" NOTE_A,"剑斧两模式直接启动增幅，剑模式推方向跳跃","Boost in either mode. Tilt in Sword to leap.");
         ROW(zr ? NOTE_ZR "+" NOTE_A : NOTE_R "+" NOTE_A,"斧模式原地防御装瓶，不启动增幅（反击重视变形斩）","In Axe, stand still with Counter Morph to guard-load.");
         ROW(en ? "Boost" : "增幅","启动时回复30点剑能量。普通30秒，五瓶超高压60秒","Gain 30 energy. Lasts 30s, or 60s with 5 phials.");
         break;

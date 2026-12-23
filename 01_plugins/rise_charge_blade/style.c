@@ -428,7 +428,7 @@ static void install(void)
 #ifdef CB_EXPANSION_MOUNTS
     install_cb_notes();
     cb_install_lens();
-    forge_log(1, "[rise-cb] equipment style ready / 1.9.0 expansion + recorded audio");
+    forge_log(1, "[rise-cb] equipment style ready / 2.0.0 expansion + recorded audio");
 #else
     forge_log(1, "[rise-cb] equipment style ready / 1.5.5");
 #endif

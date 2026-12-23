@@ -15,7 +15,7 @@ static struct {
 
 static void check_late_boost(Word actor, Word held, Word pressed, bool busy)
 {
-    Word mask = weapon_button() | BUTTON_A | BUTTON_B;
+    Word mask = weapon_button() | BUTTON_X | BUTTON_A;
     Word keys = held & mask;
     Word area = FIELD(uint8_t,actor,ROLL_AREA);
     bool idle = scroll_idle(actor) || ordinary_guard_bound(actor);
@@ -23,7 +23,7 @@ static void check_late_boost(Word actor, Word held, Word pressed, bool busy)
     if (pressed & mask) forge_log(1,"[rise-cb] chord %x edge %x hunter %x phys %x age %.2f idle %u",
         held,pressed,FIELD(uint16_t,actor,HUNTER_HELD),FIELD(Word,gameplay_pad(),PAD_HELD),(double)boost_window.age,idle);
 #endif
-    if (busy || !keys || (held & (BUTTON_X | BUTTON_Y)) ||
+    if (busy || !keys || (held & (BUTTON_B | BUTTON_Y)) ||
         !(FIELD(uint8_t,actor,DRAWN)&1) || FIELD(uint8_t,actor,PHYSICS_MODE) ||
         guard_link_active(actor) || morph_recoil_active(actor)) {
         boost_window.actor = 0;
@@ -41,12 +41,15 @@ static void check_late_boost(Word actor, Word held, Word pressed, bool busy)
     bool sword = boost_window.sword;
     unsigned group = FIELD(uint16_t,actor,ACTION_GROUP);
     unsigned action = FIELD(uint16_t,actor,ACTION_NO);
-    /* GU may enter the native roll a tick before binding its Rise motion. */
-    bool roll = group == 1 && roll_action(action);
+    /* X/A may have started a grounded attack or sword-to-axe morph.
+       Only promote the uninterrupted chord recorded at idle above. */
+    bool attack = group == 16 && action < ENERGY_BLADE_ACTION &&
+        !load_bound(actor) && !morph_active(actor);
+    bool to_axe = sword && morph_active(actor) && morph_action == MORPH_TO_AXE;
     bool loading = sword && load_bound(actor) && !load_committed &&
         (load_phase == LOAD_DRY_START || load_phase == LOAD_NORMAL);
     bool morph = !sword && morph_active(actor) && morph_action == MORPH_TO_SWORD && !morph_boost_requested;
-    if (boost_window.age > 5.01f || (!idle && !roll && !loading && !morph)) {
+    if (boost_window.age > 5.01f || (!idle && !attack && !to_axe && !loading && !morph)) {
         boost_window.actor = 0;
         return;
     }
@@ -68,10 +71,6 @@ static void check_late_boost(Word actor, Word held, Word pressed, bool busy)
     unsigned target = sword ? sword_load_action(actor) : MORPH_TO_SWORD;
     if (!is_action(actor,16,target)) original_action(actor,16,target,0);
     if (!is_action(actor,16,target)) return;
-    if (roll) {
-        roll_actor = roll_pending_actor = 0;
-        FIELD(float,actor,ROLL_INVULNERABILITY) = 0.f;
-    }
     if (sword) start_direct_sword_boost(actor,target);
     else bind_morph_entry(actor,target,MORPH_SWORD_MAIN_SLOT,10,true);
 }

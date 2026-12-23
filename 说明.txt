@@ -1,7 +1,7 @@
-﻿凌光盾斧 v1.9.0-Recomp
+凌光盾斧 v2.0.0-Recomp
 
 安装
-MHGU 1.4.0 + Forge Recomp。裁剪版需要支持 ARC 差分合并。两个版本只装一个。
+MHGU 1.4.0 + Forge Recomp。支持 ARC 差分合并选裁剪版，否则选完整版。两个版本只装一个。
 1. 退出游戏，将旧版盾斧目录移出 mods。
 2. 放入 romfs，确认路径为 mods/RiseChargeBlade/romfs/nativeNX。
 3. 装备盾斧，在道具箱「更改风格・狩技」选凌光风格。
@@ -10,7 +10,8 @@ MHGU 1.4.0 + Forge Recomp。裁剪版需要支持 ARC 差分合并。两个版�
 
 按键速查　武器键默认 R，分离操作为 ZR
 蓄力　剑模式长按 A，剑身闪光时松开使出二连斩。剑能量变黄或红后装瓶。
-装瓶　武器键+A 装瓶。剑、斧在 5 帧内按齐武器键+A+B 启动增幅，剑模式推方向可跳跃。
+完全充能反击　成功时装满瓶，已满瓶则增加 30 点剑能量（上限 100）。
+装瓶　武器键+A 装瓶。剑、斧在 5 帧内按齐武器键+X+A 启动增幅，剑模式推方向可跳跃。
 派生　剑模式装瓶时按住 X+A 到派生时机可直接大解或超解。选「盾突」或提前松手时，再按一次 X+A。
 菠萝瓶　装瓶溢出时瓶口亮起金冠。优先消耗，瓶爆威力 1.6 倍，开盾每瓶 40 秒（普通瓶 25 秒）。
 增幅　启动加 30 点剑能量，超解装填和全解准备提速 30 秒。金色双箭头最后 5 秒闪烁。
@@ -33,10 +34,10 @@ MHGU 1.4.0 + Forge Recomp。裁剪版需要支持 ARC 差分合并。两个版�
 
 ────────────────────────────
 
-Radiant Ascension Charge Blade v1.9.0-Recomp
+Radiant Ascension Charge Blade v2.0.0-Recomp
 
 Install
-MHGU 1.4.0 + Forge Recomp. ARC-Trimmed requires partial ARC merging. Install one edition only.
+MHGU 1.4.0 + Forge Recomp. Choose ARC-Trimmed if partial ARC merging is supported, otherwise choose Full. Install one edition only.
 1. Quit and move the old Charge Blade folder outside mods.
 2. Copy romfs into mods/RiseChargeBlade/ so it contains romfs/nativeNX.
 3. Equip a Charge Blade and choose Radiant Ascension at the Item Box.
@@ -45,7 +46,8 @@ Guide   Hunter's Notes → Weapon Controls → Charge Blade → Radiant Ascensio
 
 Controls · Weapon = R by default or ZR with split controls
 Sword      Hold A, release at the flash for a double slash. Load at yellow or red.
-Load       Weapon+A loads. Press Weapon+A+B within 5 frames for Boost.
+Counter Peak Performance fills missing phials or grants 30 sword energy at full stock (max 100).
+Load       Weapon+A loads. Press Weapon+X+A within 5 frames for Boost.
            Tilt in Sword mode to leap.
 Follow-up  Hold X+A through the sword reload window for AED or SAED.
            If you release early or select Shield Thrust, press X+A again.

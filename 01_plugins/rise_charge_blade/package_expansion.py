@@ -6,7 +6,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 from package_v015 import ROOT, PLUGIN, PRIVATE, WEAPON
 
 OUT = ROOT / "02_build/成品MOD/凌光盾斧"
-VERSION = "1.9.0"
+VERSION = "2.0.0"
 NAME = f"Radiant-Ascension-Charge-Blade_v{VERSION}-Recomp-ARC-Trimmed.zip"
 LANGUAGES = ("chS", "chT", "eng", "fre", "ger", "ita", "spa")
 BANKS = ("attached_phial_audio", "audio", "contact_audio", "expansion_audio", "field_audio", "ground_audio",
@@ -30,7 +30,8 @@ MHGU 1.4.0 + Forge Recomp。{zh}两个版本只装一个。
 
 按键速查　武器键默认 R，分离操作为 ZR
 蓄力　剑模式长按 A，剑身闪光时松开使出二连斩。剑能量变黄或红后装瓶。
-装瓶　武器键+A 装瓶。剑、斧在 5 帧内按齐武器键+A+B 启动增幅，剑模式推方向可跳跃。
+完全充能反击　成功时装满瓶，已满瓶则增加 30 点剑能量（上限 100）。
+装瓶　武器键+A 装瓶。剑、斧在 5 帧内按齐武器键+X+A 启动增幅，剑模式推方向可跳跃。
 派生　剑模式装瓶时按住 X+A 到派生时机可直接大解或超解。选「盾突」或提前松手时，再按一次 X+A。
 菠萝瓶　装瓶溢出时瓶口亮起金冠。优先消耗，瓶爆威力 1.6 倍，开盾每瓶 40 秒（普通瓶 25 秒）。
 增幅　启动加 30 点剑能量，超解装填和全解准备提速 30 秒。金色双箭头最后 5 秒闪烁。
@@ -65,7 +66,8 @@ Guide   Hunter's Notes → Weapon Controls → Charge Blade → Radiant Ascensio
 
 Controls · Weapon = R by default or ZR with split controls
 Sword      Hold A, release at the flash for a double slash. Load at yellow or red.
-Load       Weapon+A loads. Press Weapon+A+B within 5 frames for Boost.
+Counter Peak Performance fills missing phials or grants 30 sword energy at full stock (max 100).
+Load       Weapon+A loads. Press Weapon+X+A within 5 frames for Boost.
            Tilt in Sword mode to leap.
 Follow-up  Hold X+A through the sword reload window for AED or SAED.
            If you release early or select Shield Thrust, press X+A again.

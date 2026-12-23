@@ -1093,6 +1093,9 @@ static Word guard_contact(Word actor, Word kind, Word hit, Word damage)
                       morph_guard || discharge_gp, can_counter, damage ? FIELD(int, damage, 0) : -1);
 #endif
     }
+    /* Capture stock before native contact and before CPP fills missing phials. */
+    unsigned cpp_cap = can_counter ? expansion_capacity(actor) : 0;
+    bool cpp_full = cpp_cap && expansion_count(actor) == cpp_cap;
     Word result = original_contact(actor, can_counter ? 0 : kind, hit, damage);
     unsigned reaction = FIELD(uint16_t, actor, ACTION_GROUP) == 32 ? FIELD(uint16_t, actor, ACTION_NO) : 0;
     if (can_ready && reaction) {
@@ -1184,10 +1187,11 @@ static Word guard_contact(Word actor, Word kind, Word hit, Word damage)
         spawn_guard_phial(actor, heading, guard_morph);
     if (can_counter && reaction >= 3 && reaction <= 5) {
         set_blade_form(actor, 1);
-        change_phials(actor, expansion_capacity(actor));
+        if (cpp_full) grant_boost_energy(actor);
+        else change_phials(actor, expansion_capacity(actor));
         counter_protection_left = 45.f;
         counter_phase = PREPARE_SUCCESS;
-        forge_log(1, "[rise-cb] native guard contact filled phials");
+        forge_log(1, "[rise-cb] native guard contact %s", cpp_full ? "full stock: sword energy" : "filled phials");
     }
     if (rise_guard && grinder_scope && grinder_scope->actor == actor && grinder_scope->level)
         grinder_scope->charge = kind == 2 ? -10 : kind == 1 ? -2 : -1;
