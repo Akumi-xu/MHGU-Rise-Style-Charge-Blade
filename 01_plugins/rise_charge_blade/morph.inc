@@ -567,7 +567,7 @@ static bool commit_morph_command(Word actor, bool sword, float frame, float star
     return false;
 }
 
-static bool bind_morph(Word actor, unsigned action, unsigned slot, unsigned entry_blend)
+static bool bind_morph_entry(Word actor, unsigned action, unsigned slot, unsigned entry_blend, bool late_boost)
 {
     if (!contains_motion_set(actor, &slot, 1)) return false;
     unsigned previous = current_blade_slot(actor);
@@ -596,7 +596,7 @@ static bool bind_morph(Word actor, unsigned action, unsigned slot, unsigned entr
     morph_link = (struct InputLink){0};
     morph_art_slot = NO_ART_SLOT;
     morph_standard = scroll_selects_normal_morph(actor);
-    morph_boost_requested = action==MORPH_TO_SWORD && slot==MORPH_SWORD_MAIN_SLOT && boost_chord(actor);
+    morph_boost_requested = action==MORPH_TO_SWORD && slot==MORPH_SWORD_MAIN_SLOT && (late_boost || boost_chord(actor));
     if (morph_boost_requested) morph_standard=false;
     morph_load_guard = action==MORPH_TO_SWORD && (morph_boost_requested || morph_load_chord(actor));
     morph_boost_started = morph_loaded = morph_load_checked = false;
@@ -605,6 +605,11 @@ static bool bind_morph(Word actor, unsigned action, unsigned slot, unsigned entr
     morph_hit_live = morph_phial_pending = morph_gp_sound_played = false;
     if (action == MORPH_TO_SWORD) set_blade_form(actor, slot != MORPH_ED2_COUNTER);
     return true;
+}
+
+static bool bind_morph(Word actor, unsigned action, unsigned slot, unsigned entry_blend)
+{
+    return bind_morph_entry(actor,action,slot,entry_blend,false);
 }
 
 static bool start_combo_morph(Word actor, unsigned action, unsigned slot)

@@ -5,12 +5,83 @@ static Call native_blade_input;
 static Word input_actor, swallowed, last_mapped;
 static bool dash_sheathe;
 
+/* Keep the first command responsive. Only a still-held chord that began
+ * on the ground can promote its own startup to Boost. */
+static struct {
+    Word actor, keys, area;
+    float age;
+    bool sword;
+} boost_window;
+
+static void check_late_boost(Word actor, Word held, Word pressed, bool busy)
+{
+    Word mask = weapon_button() | BUTTON_A | BUTTON_B;
+    Word keys = held & mask;
+    Word area = FIELD(uint8_t,actor,ROLL_AREA);
+    bool idle = scroll_idle(actor) || ordinary_guard_bound(actor);
+#ifdef RISE_CB_TRACE_FEEDBACK
+    if (pressed & mask) forge_log(1,"[rise-cb] chord %x edge %x hunter %x phys %x age %.2f idle %u",
+        held,pressed,FIELD(uint16_t,actor,HUNTER_HELD),FIELD(Word,gameplay_pad(),PAD_HELD),(double)boost_window.age,idle);
+#endif
+    if (busy || !keys || (held & (BUTTON_X | BUTTON_Y)) ||
+        !(FIELD(uint8_t,actor,DRAWN)&1) || FIELD(uint8_t,actor,PHYSICS_MODE) ||
+        guard_link_active(actor) || morph_recoil_active(actor)) {
+        boost_window.actor = 0;
+        return;
+    }
+    if (boost_window.actor != actor || boost_window.area != area ||
+        (keys & boost_window.keys) != boost_window.keys) {
+        boost_window.actor = 0;
+        if (idle && keys != mask && (pressed & keys))
+            boost_window = (__typeof__(boost_window)){actor,keys,area,0.f,FIELD(Word,actor,CB_FORM)!=0};
+        return;
+    }
+    boost_window.keys = keys;
+    boost_window.age += cb_passive_step(actor);
+    bool sword = boost_window.sword;
+    unsigned group = FIELD(uint16_t,actor,ACTION_GROUP);
+    unsigned action = FIELD(uint16_t,actor,ACTION_NO);
+    /* GU may enter the native roll a tick before binding its Rise motion. */
+    bool roll = group == 1 && roll_action(action);
+    bool loading = sword && load_bound(actor) && !load_committed &&
+        (load_phase == LOAD_DRY_START || load_phase == LOAD_NORMAL);
+    bool morph = !sword && morph_active(actor) && morph_action == MORPH_TO_SWORD && !morph_boost_requested;
+    if (boost_window.age > 5.01f || (!idle && !roll && !loading && !morph)) {
+        boost_window.actor = 0;
+        return;
+    }
+    if (keys != mask) return;
+    boost_window.actor = 0;
+    /* The shoulder can reach GU's filtered held field two ticks later.
+       Use the mapped, unswallowed sample for the entire chord. */
+    if (idle || !(pressed & mask) || !expansion_enabled(actor) || weapon_commands_suppressed(actor)) return;
+
+    if (morph && morph_slot == MORPH_SWORD_MAIN_SLOT) {
+        /* The axe entry already owns the correct motion. Do not restart it. */
+        morph_standard = false;
+        morph_load_guard = morph_boost_requested = true;
+        morph_buffer = 0;
+        axe_follow = (__typeof__(axe_follow)){0};
+        commit_morph_boost(actor);
+        return;
+    }
+    unsigned target = sword ? sword_load_action(actor) : MORPH_TO_SWORD;
+    if (!is_action(actor,16,target)) original_action(actor,16,target,0);
+    if (!is_action(actor,16,target)) return;
+    if (roll) {
+        roll_actor = roll_pending_actor = 0;
+        FIELD(float,actor,ROLL_INVULNERABILITY) = 0.f;
+    }
+    if (sword) start_direct_sword_boost(actor,target);
+    else bind_morph_entry(actor,target,MORPH_SWORD_MAIN_SLOT,10,true);
+}
+
 static Word blade_input(Word actor, Word b, Word c, Word d)
 {
     Word pad = FIELD(Word, base, PAD_SINGLETON);
     Word physical = gameplay_pad();
     if (!pad || !physical || !combat_active(actor) || scroll_menu_open() || forge_graphics_isMenuOpen()) {
-        if (input_actor == actor) input_actor = 0;
+        if (input_actor == actor) input_actor = boost_window.actor = 0;
         return native_blade_input(actor, b, c, d);
     }
 
@@ -19,6 +90,7 @@ static Word blade_input(Word actor, Word b, Word c, Word d)
     bool shared = !book_selection(0, BOOK_SPLIT);
     if (input_actor != actor || shared_weapon_r != shared) {
         input_actor = actor;
+        boost_window.actor = 0;
         shared_weapon_r = shared;
         swallowed = last_mapped = 0;
         dash_sheathe = false;
@@ -79,8 +151,10 @@ static Word blade_input(Word actor, Word b, Word c, Word d)
     joy->pressed = edge & ~swallowed;
     joy->released = ((raw.released & ~managed) | (prior & ~mapped & managed) |
         (prior & swallowed)) & ~previous;
+    Word held = joy->held, pressed = joy->pressed;
     Word result = native_blade_input(actor, b, c, d);
     *joy = raw;
+    check_late_boost(actor,held,pressed,busy);
 
     if (!shared && !drawn && !busy && (presses & weapon))
         replace_ground_draw(actor, 16, 0);

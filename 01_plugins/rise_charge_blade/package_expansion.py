@@ -29,7 +29,7 @@ MHGU 1.4.0 + Forge Recomp。{zh}两个版本只装一个。
 
 按键速查　武器键默认 R，分离操作为 ZR
 蓄力　剑模式长按 A，剑身闪光时松开使出二连斩。剑能量变黄或红后装瓶。
-装瓶　武器键+A 装瓶。剑、斧同时按武器键+A+B 直接增幅，剑模式推方向可跳跃。
+装瓶　武器键+A 装瓶。剑、斧在 5 帧内按齐武器键+A+B 启动增幅，剑模式推方向可跳跃。
 派生　剑模式装瓶后按 X+A 出大解或超解。选「盾突」时，再按一次 X+A。
 菠萝瓶　装瓶溢出时瓶口亮起金冠。优先消耗，瓶爆威力 1.6 倍，开盾每瓶 40 秒（普通瓶 25 秒）。
 增幅　启动加 30 点剑能量，金色双箭头亮起 30 秒。最后 5 秒闪烁。
@@ -62,7 +62,7 @@ Guide   Hunter's Notes → Weapon Controls → Charge Blade → Rise Style. Use 
 
 Controls · Weapon = R by default or ZR with split controls
 Sword      Hold A, release at the flash for a double slash. Load at yellow or red.
-Load       Weapon+A loads. Press Weapon+A+B for Boost in either mode.
+Load       Weapon+A loads. Press Weapon+A+B within 5 frames for Boost.
            Tilt in Sword mode to leap.
 Follow-up  Press X+A after loading in Sword mode for AED or SAED.
            With Shield Thrust selected, press X+A again to discharge.
