@@ -44,6 +44,7 @@ static void close_saw_attack(Word actor);
 static void update_saw_hit(Word actor, uint16_t parent, bool live, unsigned row, unsigned buttons, bool airdash);
 static bool expansion_start(Word actor, unsigned mot);
 static float full_push_weight(Word actor);
+static bool full_separation_active(Word actor);
 static bool expansion_bound(Word actor);
 static bool expansion_release_input(Word actor, bool super, float frame);
 static bool expansion_aed_input(Word actor, float frame);
@@ -149,7 +150,7 @@ static void expansion_set_capacity(Word actor, bool ten)
 }
 
 /* GU skillTypeData tree 45, plus Nightcloak Soul and its true variant.
-   Only the inserted quick reload borrows these gunner speed tiers. */
+   Only the ground SAED preparation borrows these gunner speed tiers. */
 static float quick_reload_rate(Word actor)
 {
     if (call(0x2864c4,actor,96,0,0) || call(0x2864c4,actor,278,0,0) ||
@@ -193,4 +194,12 @@ static unsigned full_release_load(Word actor)
     unsigned load = sword_load_action(actor);
     if (load != 35 && load != 3) return 0;
     return expansion_charge(actor, load == 35);
+}
+
+/* Reserve a full rack for the next discharge. Manual reload and Boost
+   activation still allow upgrading an already full rack. */
+static unsigned auto_discharge_load(Word actor)
+{
+    if (expansion_count(actor)>=expansion_capacity(actor)) return 0;
+    return full_release_load(actor);
 }

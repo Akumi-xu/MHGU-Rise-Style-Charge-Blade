@@ -153,7 +153,7 @@ static void draw_scroll_hud_editor(void)
 #ifndef RISE_LS_ITEMS
 EXPORT void forge_onImGuiRender(void)
 {
-    if (igCollapsingHeader_TreeNodeFlags("崛起风格 HUD", 0) && prepare_radial_editor()) draw_scroll_hud_editor();
+    if (igCollapsingHeader_TreeNodeFlags("凌光风格 HUD", 0) && prepare_radial_editor()) draw_scroll_hud_editor();
 }
 
 #endif

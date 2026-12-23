@@ -71,6 +71,7 @@ enum { MOCK_DELTA = 0x2ad4f4 };
     function('expansion_phials.inc','static unsigned expansion_charge('),
     function('load.inc','static unsigned sword_load_action('),
     function('expansion_phials.inc','static unsigned full_release_load('),
+    function('expansion_phials.inc','static unsigned auto_discharge_load('),
     function('phial_hit.inc','static unsigned over_damage('),
     function('expansion_phials.inc','static bool five_phial_active('),
     function('expansion_phials.inc','static bool boost_routes_active('),
@@ -139,6 +140,12 @@ __attribute__((section(".entry"))) int run(void) {
         unsigned fill=n+input>cap ? cap : n+input;
         unsigned over=charged+input-(fill-n);
         if (over>cap) over=cap;
+        unsigned automatic=auto_discharge_load(A);
+        CHECK(stock==(n==cap?n:fill) && over_count(A)==(n==cap?charged:over));
+        CHECK(automatic==(n==cap?0:fill-n+over-charged));
+        CHECK(FIELD(Word,A,SWORD_GAUGE)==(automatic?0:e));
+        stock=n; recovery.over=charged;
+        FIELD(Word,A,SWORD_GAUGE)=e;
         unsigned add=full_release_load(A);
         CHECK(add==fill-n+over-charged && stock==fill && recovery.over==over);
         CHECK(FIELD(Word,A,SWORD_GAUGE)==(add?0:e));

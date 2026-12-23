@@ -2,7 +2,7 @@
 enum ReleaseStage {
     RELEASE_AXE_CUE, RELEASE_SWORD_CUE, RELEASE_ED2_CUE, RELEASE_WINDUP,
     RELEASE_AED, RELEASE_SAED, RELEASE_AED_END, RELEASE_SAED_END,
-    RELEASE_SHIELD_CUE, RELEASE_SCROLL_BRIDGE, RELEASE_SCROLL_WINDUP, RELEASE_QUICK,
+    RELEASE_SHIELD_CUE, RELEASE_SCROLL_BRIDGE, RELEASE_SCROLL_WINDUP,
 };
 enum {
     GROUND_RELEASE_ACTION = 40, GROUND_AED_ACTION = 46, GROUND_SAED_ACTION = 59,
@@ -27,7 +27,6 @@ static const struct ReleaseMotion release_motions[] = {
     [RELEASE_SHIELD_CUE]    = {GROUND_RELEASE_ACTION, RELEASE_SHIELD_CUE_SLOT,  28},
     [RELEASE_SCROLL_BRIDGE] = {GROUND_RELEASE_ACTION, 228, 41},
     [RELEASE_SCROLL_WINDUP] = {GROUND_RELEASE_ACTION, 87,  14},
-    [RELEASE_QUICK] = {GROUND_SAED_ACTION, 0, 0},
 };
 static Word release_actor;
 static enum ReleaseStage release_stage;
@@ -39,6 +38,9 @@ static bool release_advance_locked, release_rumbled, release_loaded, release_sla
 static unsigned release_hits_started;
 static bool release_extra_buffer, release_from_full;
 static float gp_full_hold;
+/* Owned by the accepted X+A, across all its ground windup clips. */
+static float saed_load_hold, saed_chord_age;
+enum { DISCHARGE_HOLD_STEPS = 12 };
 static unsigned release_follow;
 static uint16_t release_follow_heading;
 
@@ -69,21 +71,21 @@ static struct {
     unsigned next, count, area, over;
 } saed_phials;
 
-/* EX48/49 borrow the grounded SAED action. Keep its hit cursor and
-   heading: returning through stage_release would replay the first hit. */
-static bool try_saed_reload(Word actor);
 static struct {
-    unsigned slot, latch, end;
     float rate;
     bool checked, added;
 } saed_reload;
+
+static unsigned discharge_feedback_slot(Word actor)
+{
+    return current_blade_slot(actor);
+}
 
 static bool release_active(Word actor)
 {
     const struct ReleaseMotion *motion = &release_motions[release_stage];
     return actor && release_actor == actor && is_action(actor, 16, motion->action) &&
-        (release_stage==RELEASE_QUICK ? current_blade_slot(actor)==saed_reload.slot :
-         FIELD(uint16_t, actor, MAIN_MOTION) == 0x500 + motion->slot);
+        FIELD(uint16_t, actor, MAIN_MOTION) == 0x500 + motion->slot;
 }
 
 static void close_release_hit(Word actor)
@@ -114,7 +116,7 @@ static bool stage_release(Word actor, enum ReleaseStage stage)
         stage == RELEASE_SHIELD_CUE ? 6 : 0;
     if (stage == RELEASE_AED && from_super) blend = BLADE_ENTRY_TURN_FRAMES;
     if (!is_action(actor, 16, motion->action) || !contains_motion_set(actor, &slot, 1) ||
-        !play_blade_motion_blended(actor, slot, start, 1.f, blend)) return false;
+        !play_blade_motion_blended(actor, private_motion_slot(actor,slot), start, 1.f, blend)) return false;
     /* T11 belongs to the sword / block entry only. T4 is a new
        transform on shield cancel, regardless of the phial count. */
     if (stage>=RELEASE_AED && stage<=RELEASE_SAED_END && expansion_enabled(actor))
@@ -167,6 +169,35 @@ static void sample_release_aim(Word actor)
     release_aim = release_facing + limit_blade_turn(turn, RELEASE_TURN_LIMIT);
 }
 
+/* Include the frames while GU buffers the original chord. Never change
+   this attack's decision for a later press in the recovery window. */
+static void track_saed_chord(Word actor, unsigned held, unsigned pressed, bool busy)
+{
+    const unsigned xa=BUTTON_X|BUTTON_A;
+    if (busy || (held&(xa|BUTTON_B|weapon_button()))!=xa) {
+        saed_chord_age=0.f;
+        return;
+    }
+    if (pressed&xa) saed_chord_age=0.f;
+    else if (saed_chord_age<=0.f) return;
+    if (saed_chord_age<DISCHARGE_HOLD_STEPS) saed_chord_age+=command_input_step(actor);
+}
+
+static void sample_saed_hold(Word actor, bool first)
+{
+    const unsigned xa=BUTTON_X|BUTTON_A;
+    if (first) saed_load_hold=0.f;
+    else if (saed_load_hold<=0.f || saed_load_hold>=DISCHARGE_HOLD_STEPS) return;
+    unsigned held=FIELD(uint16_t,actor,HUNTER_HELD);
+    if (weapon_commands_suppressed(actor) || (held&(xa|weapon_button()|BUTTON_B))!=xa ||
+        (!first && (FIELD(uint16_t,actor,HUNTER_PRESSED)&xa))) {
+        saed_load_hold=0.f;
+        return;
+    }
+    if (first && saed_chord_age>0.f) saed_load_hold=saed_chord_age;
+    else saed_load_hold+=command_input_step(actor);
+}
+
 static bool start_ground_release(Word actor, enum ReleaseStage cue)
 {
     static const unsigned slots[] = {89, 82, 88, 87, 86, 84, 85, 83, 228, RELEASE_SHIELD_CUE_SLOT, 208};
@@ -177,6 +208,7 @@ static bool start_ground_release(Word actor, enum ReleaseStage cue)
     release_aim = release_facing = FIELD(uint16_t, actor, HEADING);
     sample_release_aim(actor);
     if (!stage_release(actor, cue)) return false;
+    sample_saed_hold(actor,true);
     if (cue != RELEASE_SWORD_CUE) set_blade_form(actor, 0);
     return true;
 }
@@ -201,6 +233,7 @@ static bool five_guard_release(Word actor, int16_t turn)
     if (!start_ground_release(actor,RELEASE_SAED)) return false;
     if (FIELD(uint16_t,actor,STICK_MAGNITUDE)<50) release_aim=release_facing+turn;
     release_counter_morph=true;
+    saed_load_hold=0.f; /* The GP branch owns this press even if Boost expires. */
     /* Start counter SAED immediately. Only a confirmed, boosted GP can
        upgrade its opening, before any strike or phial debit. */
     unsigned xa=BUTTON_X|BUTTON_A;
@@ -224,7 +257,7 @@ static bool gp_full_requested(Word actor, float frame)
         return false;
     }
     gp_full_hold+=command_input_step(actor);
-    if (gp_full_hold<12.f) return false;
+    if (gp_full_hold<DISCHARGE_HOLD_STEPS) return false;
     gp_full_hold=0.f;
     return true;
 }
@@ -540,26 +573,31 @@ static void end_saed_reload_rate(Word actor)
 
 static bool saed_reload_cue(Word actor,float frame)
 {
-    return release_stage==RELEASE_QUICK && saed_reload.added &&
-        frame>=saed_reload.latch && frame<saed_reload.latch+12.f && release_active(actor);
+    return release_stage==RELEASE_SAED && saed_reload.added &&
+        frame>=64.f && frame<76.f && release_active(actor);
 }
 
+/* Keep the original sweep and both hit windows. Only adjust the gap
+   after the first hit. Recheck energy at the single load event. */
 static void update_saed_reload(Word actor,float frame)
 {
-    if (!saed_reload.checked && frame>=saed_reload.latch) {
+    if (frame<48.f || !expansion_enabled(actor)) return;
+    bool reload=saed_load_hold>=DISCHARGE_HOLD_STEPS || !expansion_count(actor);
+    if (!saed_reload.checked && !saed_reload.rate && frame<64.f &&
+        reload && can_fill_phials(actor)) {
+        unsigned load=sword_load_action(actor);
+        if (load==3 || load==35) {
+            saed_reload.rate=quick_reload_rate(actor)*(boost_routes_active(actor) ? 1.2f : 1.f);
+            if (saed_reload.rate!=1.f) set_main_motion_rate(actor,saed_reload.rate);
+        }
+    }
+    if (!saed_reload.checked && frame>=64.f) {
         saed_reload.checked=true;
-        saed_reload.added=full_release_load(actor)!=0;
+        saed_reload.added=reload && full_release_load(actor)!=0;
         release_loaded=expansion_count(actor)>0;
         if (saed_reload.added) play_blade_rumble(actor,rumble_windup);
     }
-    float advance=cb_passive_step(actor)*FIELD(float,actor,MAIN_MOTION_RATE);
-    if (frame+advance+.001f<saed_reload.end) return;
-    end_saed_reload_rate(actor);
-    if (!play_blade_motion_blended(actor,release_motions[RELEASE_SAED].slot,65.f,1.f,9)) {
-        finish_release(actor,1,0);
-        return;
-    }
-    release_stage=RELEASE_SAED;
+    if (frame>=84.f && saed_reload.rate) end_saed_reload_rate(actor);
 }
 
 static bool update_ground_release(Word actor)
@@ -571,9 +609,9 @@ static bool update_ground_release(Word actor)
     }
     float frame = FIELD(float, actor, MAIN_FRAME);
     unsigned length = release_motions[release_stage].length;
-    if (release_stage==RELEASE_QUICK) {
-        update_saed_reload(actor,frame);
-    } else if (release_stage <= RELEASE_ED2_CUE) {
+    if (release_stage<=RELEASE_WINDUP || release_stage==RELEASE_SAED)
+        sample_saed_hold(actor,false);
+    if (release_stage <= RELEASE_ED2_CUE) {
         if (frame >= length - 20) {
             sample_release_aim(actor);
             release_cancel |= read_release_cancel(actor);
@@ -627,10 +665,7 @@ static bool update_ground_release(Word actor)
             } else if (release_advance_locked) {
                 face_heading(actor, release_facing);
             }
-            /* Only the grounded attack has this window. GP hold commits
-               before F12, shield/AED cancels before F29. */
-            if (super && frame>=64.f && frame<65.f+cb_passive_step(actor) &&
-                    !saed_reload.checked && try_saed_reload(actor)) return true;
+            if (super) update_saed_reload(actor,frame);
             update_release_hits(actor, super, frame);
             if (!super && expansion_aed_input(actor, frame)) return true;
             if (blade_exit_due(actor, frame, length) && stage_release(actor, super ? RELEASE_SAED_END : RELEASE_AED_END))

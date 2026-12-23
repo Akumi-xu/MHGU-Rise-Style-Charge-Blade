@@ -94,6 +94,10 @@ static Word airdash_monster_body_push(Word manager, Word actor, Word monster, Wo
         else if (hopper_phase == HOPPER_LAND) weight = frame/14.f;
     } else {
         weight = saed_body_push_weight(actor);
+        /* Full weight can still include a deep overlap. Keep the cap
+           through the exit step so the end of the fade cannot eject us. */
+        if (weight>0.f && full_separation_active(actor))
+            leap_limit=1.5f+8.f*weight*weight*weight;
         if (load_phase==BOOST_LEAP && load_bound(actor)) {
             float f=FIELD(float,actor,MAIN_FRAME);
             /* EX60 lifts the pelvis, while GU keeps the player on the floor.
@@ -105,7 +109,7 @@ static Word airdash_monster_body_push(Word manager, Word actor, Word monster, Wo
             }
         }
     }
-    if (weight >= 1.f) return original_monster_body_push(manager, actor, monster, d);
+    if (weight >= 1.f && !leap_limit) return original_monster_body_push(manager, actor, monster, d);
 
     /* Keep other contacts and terrain resolution; filter only this monster's horizontal push. */
     enum { BODY_PUSH_X = 0x1040, BODY_PUSH_Z = 0x1048 };
@@ -165,7 +169,7 @@ static Word airdash_damage(Word actor, Word b, Word c, Word d)
     bool advance = advance_armored(actor);
     bool expanded = expansion_armor(actor, frame);
     /* Axe, shield thrust and ED II share the windup. Stop at recovery or a shield cancel. */
-    bool release = (release_stage <= RELEASE_SAED || release_stage==RELEASE_QUICK) && release_active(actor);
+    bool release = release_stage <= RELEASE_SAED && release_active(actor);
     bool slam = release && release_stage == RELEASE_SAED && cb_slam_armor(frame, false);
     bool armored = advance || expanded || slam;
     /* FSM 4054, 4068/4069 and 4074 grant light super armor. Check the

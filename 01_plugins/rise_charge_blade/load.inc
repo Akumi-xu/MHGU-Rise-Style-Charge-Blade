@@ -75,6 +75,7 @@ static bool stage_load(Word actor, enum LoadPhase phase)
     if (phase == LOAD_TO_UP) blend = 4;
     if (phase == LOAD_TO_SHIELD && load_action != 3) blend = 4;
     if (phase == LOAD_TO_AXE && load_phase != LOAD_DRY) blend = 8;
+    if (load_phase==BOOST_LEAP && phase==LOAD_TO_SHIELD) blend=8;
     /* The loaded transitions first present F1. Dry reload and the two
        sustained loops have a distinct F0 sample in the training log. */
     float start = phase == BOOST_FEED ? 20.f : phase == LOAD_DRY_END ? 76.f :
@@ -226,6 +227,10 @@ static bool update_loading_commands(Word actor, float frame)
 static struct { bool released, kept, x, combo, entry_a; float shield, slash, x_time; } boost_input;
 static struct BladeEntryTurn boost_turn;
 static bool boost_jet;
+static bool boost_leap_exhaust(float frame)
+{
+    return frame>=46.f && frame<94.f;
+}
 
 static void steer_boost_leap(Word actor, float frame)
 {
@@ -242,7 +247,10 @@ static void steer_boost_leap(Word actor, float frame)
     uint16_t facing = FIELD(uint16_t,actor,HEADING);
     int delta = (int16_t)(action_input_heading_from(actor,boost_turn.from)-facing);
     /* GU stick adaptation: a quarter turn in 0.4 s. */
-    int limit = (int)(dt*(16384.f/24.f)+.5f);
+    /* EX60 touches down around F90. Settle the final aim before the
+       weapon closes at F115, without changing the airborne turn. */
+    float settle=frame<=88.f ? 1.f : (108.f-frame)/20.f;
+    int limit = (int)(dt*(16384.f/24.f)*settle+.5f);
     if (delta) face_heading(actor,facing+limit_blade_turn(delta,limit));
 }
 
@@ -264,7 +272,7 @@ static bool boost_sword_update(Word actor,float frame)
     bool leap = load_phase==BOOST_LEAP;
     float t=leap ? frame : frame+75.f;
     if (leap) steer_boost_leap(actor,frame);
-    if (leap && !boost_jet && t>=43.f && t<110.f) {
+    if (leap && !boost_jet && boost_leap_exhaust(t)) {
         emit_blade_steam_fx(actor,false);
         boost_jet=true;
     }

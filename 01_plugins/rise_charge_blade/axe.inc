@@ -38,7 +38,18 @@ static int16_t axe_release_turn;
 static const struct AxeTransition *axe_transition;
 static unsigned axe_slot, axe_commands, axe_art_slot, axe_next_hit;
 static unsigned axe_move_direction, axe_exit_step;
-static float axe_exit_frame;
+static float axe_exit_frame, axe_full_exit;
+
+/* Integrated 18-frame step with four-frame ramps. Differencing the
+   cumulative curve preserves total travel across hitstop and 30/60 fps. */
+static float blade_step_progress(float f)
+{
+    if (f<=0.f) return 0.f;
+    if (f>=18.f) return 18.f;
+    float x=f<9.f ? f : 18.f-f;
+    float d=(x<4.f ? x*x*.125f : x-2.f)*(18.f/14.f);
+    return f<9.f ? d : 18.f-d;
+}
 static uint16_t axe_hit_id, axe_evade_heading, axe_rush_heading;
 static struct BladeEntryTurn axe_turn;
 static bool axe_hit_live, axe_loaded, axe_phial_pending, axe_jump_recovery;
@@ -91,7 +102,7 @@ static bool bind_axe_blended(Word actor, enum AxeMove move, float start, unsigne
     axe_transition = 0;
     axe_commands = axe_next_hit = 0;
     axe_move_direction = axe_exit_step = 0;
-    axe_exit_frame = 0.f;
+    axe_exit_frame = axe_full_exit = 0.f;
     axe_link = (struct InputLink){0};
     axe_release_turn = 0;
     axe_art_slot = NO_ART_SLOT;
@@ -378,7 +389,7 @@ static bool update_axe(Word actor)
         float until = frame<18.f ? frame : 18.f;
         if (!FIELD(uint8_t,actor,PHYSICS_MODE))
             ((ExitMove)(uintptr_t)(base+(axe_exit_step==2 ? 0x280310 : 0x280254)))(
-                actor,axe_exit_step==4 ? 4.f : -4.f,until-axe_exit_frame);
+                actor,axe_exit_step==4 ? 4.f : -4.f,blade_step_progress(until)-blade_step_progress(axe_exit_frame));
         axe_exit_frame=until;
         if (until>=18.f) axe_exit_step=0;
     }

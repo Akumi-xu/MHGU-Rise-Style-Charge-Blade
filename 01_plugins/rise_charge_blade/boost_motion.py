@@ -1,10 +1,42 @@
-"""Convert Ascendance 2ad91002 wpEX09_00 motions 48, 49 and 60 to Rise inputs."""
+"""Convert Ascendance 2ad91002 wpEX09_00 motions 48, 49, 50 and 60 to Rise inputs."""
 from pathlib import Path
 import struct
 import sys
 
 from build_draw_mounts import MHR_MOTION_FORMAT_CODEC, MotionList, Pak, RISE_PAK
-from rise_motion import Curve, read
+from rise_motion import Curve, read, qslerp
+
+
+class SuperCurve:
+    """Map EX50 contact and discharge to the existing GU attack clock."""
+    def __init__(self, curve, lead, rest, rotation):
+        self.lead, self.rest, self.rotation = lead, rest, rotation
+        self.curve = curve
+        self.values = curve.values
+
+    def sample(self, frame):
+        # The high EX50 arc misses GU's low target during the first hit.
+        # Preserve MOT133 through its last active frame, then ease into EX50.
+        if frame >= 63:
+            return self.source(frame)
+        start = self.lead.sample(frame) if self.lead else self.rest
+        if frame <= 47:
+            return start
+        u = (frame-47)/16
+        u = u*u*(3-2*u)
+        end = self.source(frame)
+        if self.rotation:
+            return qslerp(start, end, u)
+        return tuple(x+(y-x)*u for x,y in zip(start, end))
+
+    def source(self, frame):
+        # Both body and hand sockets use this mapping. EX49 rejoins at 88.
+        for start, src, end, dst in ((0, 0, 40, 36), (40, 36, 64, 64),
+                                     (64, 64, 88, 82), (88, 82, 110, 104),
+                                     (110, 104, 142, 139)):
+            if frame <= end:
+                return self.curve.sample(src + (frame-start)*(dst-src)/(end-start))
+        return self.curve.sample(min(152, frame-3))
 
 
 class Leap(MotionList):
@@ -22,13 +54,24 @@ class Leap(MotionList):
                     if name in names and kind in kinds:
                         out[name, kind] = Curve(data, base, offset, kind == 1)
                     offset += 20
-        return out
+        if mid != 663:
+            return out
+        pak = Pak(RISE_PAK)
+        try:
+            native = MotionList(pak.data(87161))
+        finally:
+            pak.f.close()
+        lead = native.curves(133, names)
+        bones = {j["name"]: j for j in native.skeleton(133)}
+        return {k: SuperCurve(v, lead.get(k), bones[k[0]]["quat" if k[1] else "pos"], k[1])
+                for k, v in out.items()}
 
 
 # Donor ID, source offset, end frame, Rise intermediate, GU slot, feature key.
 BOOST_CLIPS = (
     (60, 521840, 219, 660, 463, "CB_BOOST_LEAP"),
     (48, 341456, 45, 661, 464, "CB_QUICK_NORMAL"),
+    (50, 376160, 152, 663, 466, "CB_BOOST_SAED"),
     (49, 361376, 22, 662, 465, "CB_QUICK_BOOST"),
 )
 

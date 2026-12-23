@@ -238,7 +238,7 @@ static Word describe(Word down, Word kind, Word row, Word page)
     set_text(down, 2, 2, style_name);
     set_text(down, 3, 2, is_rise_tag(current_tag()) ?
         CB_TEXT("按 A 设置替换技。", "Press A to choose Switch Skills.") :
-        CB_TEXT("装备崛起风格后可设置朱之书和苍之书的替换技。", "Equip Rise Style to edit both scrolls."));
+        CB_TEXT("装备凌光风格后可设置朱之书和苍之书的替换技。", "Equip Radiant Ascension to edit both scrolls."));
     return result;
 }
 

@@ -65,7 +65,7 @@ static enum CbDischargePhase discharge_phase(Word actor)
         !cb_skill_level(CB_DISCHARGE_GUARD)) return CB_DG_NONE;
     if (release_active(actor)) {
         switch (release_stage) {
-        case RELEASE_QUICK: case RELEASE_AXE_CUE: case RELEASE_SWORD_CUE: case RELEASE_ED2_CUE: case RELEASE_WINDUP:
+        case RELEASE_AXE_CUE: case RELEASE_SWORD_CUE: case RELEASE_ED2_CUE: case RELEASE_WINDUP:
             return CB_DG_START;
         case RELEASE_AED: case RELEASE_SAED: {
             bool super = release_stage == RELEASE_SAED;

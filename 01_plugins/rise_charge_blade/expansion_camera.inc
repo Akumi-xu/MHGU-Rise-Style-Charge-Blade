@@ -139,7 +139,12 @@ static void cb_update_lens(Word actor)
         return;
     }
     if (cb_lens.pulling) cb_lens.age+=cb_passive_step(actor);
-    if (slot && !cb_lens.triggered && frame>=(full ? 104.f : 20.f)) {
+    /* An empty start can gain phials during the swing. */
+    if (super && !air && !cb_lens.loaded && release_loaded && saed_reload.added) {
+        cb_lens.loaded=true;
+        cb_lens.triggered=false;
+    }
+    if (slot && !cb_lens.triggered && frame>=(full ? 100.f : 20.f)) {
         cb_lens.triggered=true;
         /* Landing joins MOT133 late. Do not replay its ground windup. */
         if (full || (cb_lens.loaded && !air)) {
@@ -148,7 +153,7 @@ static void cb_update_lens(Word actor)
             cb_lens.full=full;
         }
     }
-    if (slot && !cb_lens.shook && (full || cb_lens.loaded) && frame>=(full ? 108.f : 110.f)) {
+    if (slot && !cb_lens.shook && (full || cb_lens.loaded) && frame>=(full ? 104.f : 110.f)) {
         cb_lens.shook=true;
         call(0x2a063c,actor,15,0x400,0);
 #ifdef RISE_CB_TRACE_FEEDBACK
@@ -158,9 +163,9 @@ static void cb_update_lens(Word actor)
     if (!cb_lens.pulling) return;
     float age=cb_lens.age;
     bool impact=cb_lens.full;
-    float rise=impact ? 7.f : 108.f, end=impact ? 16.f : 108.f, fall=impact ? 30.f : 90.f;
+    float rise=impact ? 6.f : 108.f, end=impact ? 9.f : 108.f, fall=impact ? 24.f : 90.f;
     float u=age/rise;
-    float weight=u*(2.f-u);
+    float weight=impact ? u*u*(3.f-2.f*u) : u*(2.f-u);
     if (age>=rise) weight=1.f;
     if (age>end) {
         u=(age-end)/fall;
@@ -169,7 +174,7 @@ static void cb_update_lens(Word actor)
     if (age>=end+fall) { cb_lens.pulling=false; weight=0.f; }
     /* GU's 50 degree vertical lens and 490-unit default boom make the
        unscaled Rise +36/+3 combination shrink the hunter threefold. */
-    cb_lens.distance=(impact ? -82.f : 80.f)*weight;
+    cb_lens.distance=(impact ? -70.f : 80.f)*weight;
     cb_lens.fov=impact ? 0.f : 10.f*weight;
     /* Let the phial chain resolve sharply after the strike. The camera
        itself completes its slower return while the effect fades out. */

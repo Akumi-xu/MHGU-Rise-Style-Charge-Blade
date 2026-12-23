@@ -82,7 +82,7 @@ static void notes_commands(Word ui, unsigned page)
 #define ROW(key,zh,eng) notes_row(ui,n++,key,en ? eng : zh)
     switch (page) {
     case 0:
-        notes_text(ui,3,2,en ? "Rise Style  /  Sword" : "崛起风格　剑模式");
+        notes_text(ui,3,2,en ? "Radiant Ascension  /  Sword" : "凌光风格　剑模式");
         ROW(NOTE_X,"连续按下使出斩击，命中积蓄剑能量","Slash repeatedly to build energy.");
         ROW(NOTE_A,"长按蓄力，剑身闪光时松开使出二连斩","Hold, then release at the flash for a double slash.");
         ROW(NOTE_XA,"突进斩","Forward Slash");
@@ -94,7 +94,7 @@ static void notes_commands(Word ui, unsigned page)
         ROW(NOTE_DIR "+" NOTE_B,"攻击后向指定方向垫步","Step after an attack.");
         break;
     case 1:
-        notes_text(ui,3,2,en ? "Rise Style  /  Axe" : "崛起风格　斧模式");
+        notes_text(ui,3,2,en ? "Radiant Ascension  /  Axe" : "凌光风格　斧模式");
         ROW(NOTE_X,"上捞斩","Rising Slash");
         ROW(NOTE_A,"属性解放斩，再按一次接二解","Element Discharge. Repeat for Discharge II.");
         ROW(NOTE_XA,"高输出属性解放斩（大解），盾强化时改为超解","AED. With a charged shield, use SAED.");
@@ -102,11 +102,11 @@ static void notes_commands(Word ui, unsigned page)
         ROW(en ? "Back+" NOTE_X : "后+" NOTE_X,"超解起手时改为大解","During SAED windup, switch to AED.");
         ROW(NOTE_A,"大解后接追加解放斩","After AED, use Follow-up Discharge.");
         ROW(NOTE_XA,"超解后再按一次，接全解放斩","After SAED, press again for Full Release.");
-        ROW(NOTE_XA,"地面超解起手长按，黄或红能量可快速装瓶","Hold as ground SAED starts to load at yellow or red.");
+        ROW(NOTE_XA,"地面超解点按只补空瓶，长按装填或强化","SAED: tap loads if empty. Hold to load or upgrade.");
         ROW(zr ? NOTE_ZR : NOTE_R,"平时按下，变形为剑","Outside windup, morph to Sword.");
         break;
     case 2:
-        notes_text(ui,3,2,en ? "Rise Style  /  Power" : "崛起风格　强化");
+        notes_text(ui,3,2,en ? "Radiant Ascension  /  Power" : "凌光风格　强化");
         ROW(NOTE_X,"装瓶时长按蓄力，松开使出当前书的强化招式","Hold during loading, release for the equipped skill.");
         ROW(NOTE_X,"高压属性斩　盾强化时使剑也得到强化","Element Slash charges the sword with shield up.");
         ROW(NOTE_X,"高压回填斧斩　开启电锯","Condensed Spinning Slash activates the saw.");
@@ -118,7 +118,7 @@ static void notes_commands(Word ui, unsigned page)
         ROW(en ? "Boost" : "增幅","启动时回复30点剑能量。普通30秒，五瓶超高压60秒","Gain 30 energy. Lasts 30s, or 60s with 5 phials.");
         break;
     case 3:
-        notes_text(ui,3,2,en ? "Rise Style  /  Wirebug" : "崛起风格　翔虫与疾替");
+        notes_text(ui,3,2,en ? "Radiant Ascension  /  Wirebug" : "凌光风格　翔虫与疾替");
         ROW(NOTE_ZL "+" NOTE_XA,"疾替　切换红书与蓝书","Switch Skill Swap between red and blue scrolls.");
         ROW(NOTE_ZL "+" NOTE_X,"拔刀时使出变形前进或空中冲刺","Drawn: Morphing Advance or Air Dash.");
         ROW(NOTE_ZL "+" NOTE_A,"拔刀时使出完全充能反击、击斧跳跃或随机应变之架势","Drawn: Counter Peak, Axe Hopper or Ready Stance.");
@@ -160,14 +160,14 @@ static Word notes_draw(Word ui, Word b, Word c, Word d)
     call(0x54533c,scene,0x13,0,0);
     if (!tips) notes_commands(ui,page);
     else {
-        notes_text(ui,3,2,CB_TEXT("崛起风格　推荐连段","Rise Style  /  Combos"));
+        notes_text(ui,3,2,CB_TEXT("凌光风格　推荐连段","Radiant Ascension  /  Combos"));
         notes_text(ui,0x11,1,CB_TEXT(
             "<COL 008000FF>【先强化盾】</COL>\r\n"
             "剑模式蓄力二连斩，剑能量变黄或红后装瓶。\r\n"
             "变斧使出大解，起手按防御键，消耗瓶强化盾。\r\n"
             "<COL 008000FF>【超解接全解放】</COL>\r\n"
             "盾强化后再装瓶，用剑攻击，攒到黄色以上。\r\n"
-            "变斧后点按X+A超解，长按可先装瓶。\r\n"
+            "X+A超解，点按只补空瓶，长按装填或强化。\r\n"
             "趁收招再按一次相同按键，接全解放斩。\r\n"
             "砸地前自动装瓶，剑能量不足时不装瓶。\r\n"
             "<COL 008000FF>【增幅中，红盾防御点成功】</COL>\r\n"
@@ -177,7 +177,7 @@ static Word notes_draw(Word ui, Word b, Word c, Word d)
             "Morph to Axe. Press Guard as AED starts.\r\n"
             "<COL 008000FF>SAED into Full Release</COL>\r\n"
             "Load again, then build yellow or red energy.\r\n"
-            "In Axe, tap X+A for SAED or hold to reload first.\r\n"
+            "X+A: tap loads if empty. Hold to load or upgrade.\r\n"
             "Repeat the input in recovery to reload and slam.\r\n"
             "Below yellow, the slam will not reload.\r\n"
             "<COL 008000FF>Boost + charged shield guard point</COL>\r\n"

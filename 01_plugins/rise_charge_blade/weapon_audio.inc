@@ -1117,7 +1117,7 @@ static void update_charge_events(Word actor, unsigned slot, float frame, Word ba
             /* MOT 110 F40, never the dry reload or its shared tail. */
             clicks = CLICK;
             cue = CB_LIVE_BOTTLE;
-        } else if (load_phase == BOOST_LEAP && frame>=43.f && frame<100.f) {
+        } else if (load_phase == BOOST_LEAP && boost_leap_exhaust(frame)) {
             cue = CB_LIVE_EXHAUST;
         } else if (load_phase == BOOST_DRAW) {
             if (frame >= 23.f) cue = CB_LIVE_EXHAUST;
@@ -1334,7 +1334,7 @@ static void update_weapon_audio(Word actor)
     if (scroll_bank && FIELD(Word, scroll_bank, 0x68) < LOCAL_SOURCE_CHARGE) scroll_bank = 0;
     bool local_charge = scroll_bank && FIELD(Word, scroll_bank, 0x68) >= LOCAL_SOURCE_BANK_COUNT;
     update_scroll_feedback(actor, gu_request, rise_request, rise_count, scroll_bank);
-    unsigned current = current_blade_slot(actor);
+    unsigned current = discharge_feedback_slot(actor);
     float frame = FIELD(float, actor, MAIN_FRAME);
 #if RISE_CB_SOURCE_PHIAL_AUDIO && defined(RISE_LS_ITEMS)
     bool crest = false;

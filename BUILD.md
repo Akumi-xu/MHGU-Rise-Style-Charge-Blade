@@ -1,4 +1,4 @@
-# v1.8.0-Recomp
+# v1.9.0-Recomp
 
 原生粒子构建需要本地 GU 特效索引。使用本地 atlas.sqlite、动作值工作簿及游戏转储运行 `python 06_tools/gu_effects/index.py`，生成 `05_reference/MHGU数据图鉴/原生特效素材库/effects.sqlite`。
 

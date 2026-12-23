@@ -93,9 +93,7 @@ static unsigned weapon_button(void) { return weapon; }
 #define book_reload_thrust(a) reload_thrust
 #define cb_passive_step(a) 1.f
 /* No quick-load animation or gauge transaction in this input fixture. */
-static struct { bool checked; } saed_reload;
 #define update_saed_reload(a,f) ((void)0)
-#define try_saed_reload(a) false
 #define expansion_start(a,m) ((out=500+(m)),true)
 #define expansion_aed_input(a,f) false
 #define expansion_step(a,h) false
@@ -161,7 +159,7 @@ static void sword(float frame, unsigned edge, unsigned held, int angle) {
 static void reset(enum SwordMove move) {
     out=0; capture=false; slides=true;
     recovery=(typeof(recovery)){0};
-    gp_full_hold=0.f;
+    gp_full_hold=saed_load_hold=saed_chord_age=0.f;
     FIELD(Word,1,SHIELD_CHARGE)=0; FIELD(float,1,SHIELD_TIME)=0;
     sword_move=move; sword_buffer=0; sword_link=(struct InputLink){0};
     roll_commands=0; roll_link=(struct InputLink){0}; roll_art=NO_ART_SLOT;
@@ -348,6 +346,33 @@ unsigned replay(void) {
         pad(i<2?X:weapon,i<2?X:weapon,-32768); update_ground_release(1);
         CHECK(out==(i==0?400+RELEASE_AED:i==2?400+RELEASE_SHIELD_CUE:0));
     }
+    /* Distinguish a continuous hold from a repeated tap or another command. */
+    reset(SWORD_VERTICAL);
+    for (int duration=11;duration<=13;duration++) {
+        pad(X|A,X|A,0); sample_saed_hold(1,true);
+        pad(0,X|A,0);
+        for (int i=1;i<duration;i++) sample_saed_hold(1,false);
+        pad(0,0,0); sample_saed_hold(1,false);
+        CHECK((saed_load_hold>=12)==(duration>=12));
+    }
+    for (int cause=0;cause<4;cause++) {
+        pad(X|A,X|A,0); sample_saed_hold(1,true);
+        pad(cause==0?X:0,(X|A)|(cause==1?B:0)|(cause==2?weapon:0),0);
+        capture=cause==3; sample_saed_hold(1,false); capture=false;
+        pad(0,X|A,0);
+        for (int i=0;i<20;i++) sample_saed_hold(1,false);
+        CHECK(!saed_load_hold);
+    }
+    for (int length=11;length<=12;length++) {
+        for (int f=0;f<length;f++) {
+            pad(f?0:X|A,X|A,0);
+            track_saed_chord(1,X|A,f?0:X|A,false);
+            if (f>=4) sample_saed_hold(1,f==4);
+        }
+        CHECK((saed_load_hold>=12)==(length==12));
+        track_saed_chord(1,0,0,false);
+        CHECK(!saed_chord_age);
+    }
     /* GP shortcut needs both an active Boost on this hunter and red shield.
        Neutral stick inherits the counter turn. Movement uses the live aim. */
     reset(SWORD_VERTICAL);
@@ -370,6 +395,7 @@ unsigned replay(void) {
         for (int until=10;until<=14;until+=2) {
             pad(X|A,X|A,0);
             CHECK(five_guard_release(1,0));
+            CHECK(!saed_load_hold);
             bool full=false;
             for (int f=step;f<18;f+=step) {
                 pad(0,f<until ? X|A : X,0);

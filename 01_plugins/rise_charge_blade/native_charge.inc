@@ -158,7 +158,8 @@ static void tick_arts(Word actor,bool drawn,bool saw,float frame)
     if (full) saw=false;
     bool building=bound && ((ex.mot==641 && frame>=24.f) || ex.mot==642) &&
         expansion_red(actor) && expansion_count(actor) && ex.spent<=5;
-    bool cutting=tier && frame<38.f;
+    /* Keep the paid blade through MOT 643 recovery. The bound motion owns its lifetime. */
+    bool cutting=tier!=0;
     unsigned wheel=WHEEL_RING;
     /* Leave the native ring its fade time before SWING F14, the first
        aerial discharge handoff. The rotor and teeth stay live. */

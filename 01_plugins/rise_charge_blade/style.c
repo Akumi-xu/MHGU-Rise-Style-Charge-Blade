@@ -207,7 +207,7 @@ static bool cb_menu_english(void)
 }
 
 #define CB_TEXT(zh, en) (cb_menu_english() ? (en) : (zh))
-#define style_name CB_TEXT("崛起风格", "Rise Style")
+#define style_name CB_TEXT("凌光风格", "Radiant Ascension")
 
 static unsigned rise_style_node(void)
 {
@@ -384,7 +384,7 @@ EXPORT void forge_onLoad(PluginInitParam *params)
     params->major = 2;
     params->minor = 0;
     params->patch = 0;
-    const char name[] = "Rise Charge Blade Style";
+    const char name[] = "Radiant Ascension Charge Blade";
     for (unsigned i = 0; i < sizeof(name); ++i)
         params->name[i] = name[i];
 }
@@ -428,7 +428,7 @@ static void install(void)
 #ifdef CB_EXPANSION_MOUNTS
     install_cb_notes();
     cb_install_lens();
-    forge_log(1, "[rise-cb] equipment style ready / 1.8.0 expansion + recorded audio");
+    forge_log(1, "[rise-cb] equipment style ready / 1.9.0 expansion + recorded audio");
 #else
     forge_log(1, "[rise-cb] equipment style ready / 1.5.5");
 #endif
@@ -727,7 +727,7 @@ EXPORT void forge_onUpdate(float dt)
     }
     if (release_actor && (release_actor != actor || !release_active(actor))) {
         if (release_actor == actor) {
-            if (release_stage==RELEASE_QUICK) end_saed_reload_rate(actor);
+            if (release_stage==RELEASE_SAED) end_saed_reload_rate(actor);
             close_release_hit(actor);
         }
         release_actor = 0;

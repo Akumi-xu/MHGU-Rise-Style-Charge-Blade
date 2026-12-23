@@ -4,7 +4,7 @@
 static bool discharge_rotor_active(Word actor)
 {
     if (!actor || !(FIELD(uint8_t,actor,DRAWN)&1)) return false;
-    unsigned slot=current_blade_slot(actor);
+    unsigned slot=discharge_feedback_slot(actor);
     return (slot==release_motions[RELEASE_SAED].slot || slot==air_motions[AIR_SAED].attack) &&
            SHIELD_WINDOW(actor,saw_ribbon_windows);
 }
@@ -14,7 +14,7 @@ static bool discharge_rotor_points(Word actor, unsigned side, float *tip, float 
     if (side >= 2 || !discharge_rotor_active(actor)) return false;
     Word model=FIELD(Word,actor,0x23a4);
     if (!model || FIELD(Word,model,0x30)!=actor) return false;
-    unsigned slot=current_blade_slot(actor);
+    unsigned slot=discharge_feedback_slot(actor);
     bool air=slot==air_motions[AIR_SAED].attack;
     const struct DischargeRotorKey *keys=air ? discharge_168 : discharge_133;
     const int8_t *tips=air ? discharge_tips_168 : discharge_tips_133;

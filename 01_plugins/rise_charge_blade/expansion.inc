@@ -9,7 +9,7 @@ struct ExpansionState {
     bool contacted;
     uint16_t hit, heading, entry_yaw;
     unsigned refilled;
-    float charged, last_frame, jet_left, voice_delay;
+    float charged, last_frame, jet_left, voice_delay, follow_frame;
     float impact[3];
     bool ring, step_extended;
     bool live, loaded, pending, fired, early, hold_used, charged_once;
@@ -39,12 +39,27 @@ static bool expansion_bound(Word actor)
         current_blade_slot(actor) == ex.slot;
 }
 
+static bool full_separation_active(Word actor)
+{
+    if (release_from_full && release_stage==RELEASE_SAED_END && release_active(actor))
+        return FIELD(float,actor,MAIN_FRAME)<76.f; /* shared recovery starts at F34 */
+    if (axe_full_exit>0.f && !axe_transition && axe_active(actor))
+        return FIELD(float,actor,MAIN_FRAME)<42.f;
+    return expansion_bound(actor) && (ex.mot==657 || ex.mot==658);
+}
+
 static float full_push_weight(Word actor)
 {
-    if (release_stage==RELEASE_QUICK && release_active(actor)) return 0.f;
-    if (!expansion_bound(actor) || (ex.mot != 657 && ex.mot != 658)) return 1.f;
+    if (!actor) return 1.f;
     float f = FIELD(float,actor,MAIN_FRAME);
-    return f <= 106.f ? 0.f : f >= 124.f ? 1.f : (f-106.f)/18.f;
+    /* The buffered X branch can leave Full before separation is restored.
+       Carry only the remaining fade into that one axe action. */
+    if (axe_full_exit>0.f && !axe_transition && axe_active(actor)) f+=axe_full_exit;
+    else if (!expansion_bound(actor) || (ex.mot!=657 && ex.mot!=658)) return 1.f;
+    if (f <= 108.f) return 0.f;
+    if (f >= 138.f) return 1.f;
+    float u=(f-108.f)/30.f;
+    return u*u*(3.f-2.f*u);
 }
 
 static void ex_close_hit(Word actor)
@@ -139,6 +154,11 @@ static bool expansion_start(Word actor, unsigned mot)
 {
     if (!expansion_enabled(actor) || FIELD(uint8_t, actor, PHYSICS_MODE) ||
         !(FIELD(uint8_t, actor, DRAWN) & 1)) return false;
+    /* A held Boost GP has already played the shared counter lead-in. */
+    bool gp_entry=mot==657 && release_actor==actor && release_stage==RELEASE_SAED &&
+        release_counter_morph && release_active(actor);
+    float start=gp_entry ? FIELD(float,actor,MAIN_FRAME) : 0.f;
+    if (start>12.f) start=12.f;
     if (axe_actor == actor) { close_axe_hit(actor); axe_actor = 0; }
     if (release_actor == actor) { close_release_hit(actor); release_actor = 0; }
     if (air_actor == actor) finish_air(actor);
@@ -150,7 +170,7 @@ static bool expansion_start(Word actor, unsigned mot)
     ex = (struct ExpansionState){0};
     if (!is_action(actor,16,EXP_CARRIER)) request_action(actor,16,EXP_CARRIER);
     if (!is_action(actor,16,EXP_CARRIER)) return false;
-    if (!ex_play(actor, mot, 0.f, mot == 630 ? 4 : 8)) return false;
+    if (!ex_play(actor, mot, start, gp_entry ? 12 : mot == 630 ? 4 : 8)) return false;
     ex.entry_yaw = FIELD(uint16_t,actor,HEADING);
     if ((mot==657 || mot==658) && boost_routes_active(actor)) {
         ex.boosted_full=true;
@@ -223,7 +243,7 @@ static unsigned boost_rank(Word actor)
     if (release_active(actor)) {
         if (release_stage<=RELEASE_WINDUP || release_stage==RELEASE_AED ||
             (release_stage==RELEASE_AED_END && FIELD(float,actor,MAIN_FRAME)<=20.f)) return 3;
-        if (release_stage==RELEASE_QUICK || release_stage==RELEASE_SAED || (release_stage==RELEASE_SAED_END && !release_from_full)) return 4;
+        if (release_stage==RELEASE_SAED || (release_stage==RELEASE_SAED_END && !release_from_full)) return 4;
     }
     if (axe_active(actor)) {
         if (axe_move==AXE_ELEMENT_ONE) return 1;
@@ -865,7 +885,9 @@ static bool ex_follow(Word actor, float frame)
             return true;
         }
         if (mot == 631 && expansion_red(actor)) {
-            return ex_play(actor,640,0,8);
+            if (!ex_play(actor,640,0,8)) return false;
+            sample_saed_hold(actor,true);
+            return true;
         }
         ex_leave(actor);
         follow_ground_release(actor,RELEASE_AXE_CUE,release_input_turn(actor));
@@ -908,50 +930,32 @@ static bool ex_follow(Word actor, float frame)
     } else return false;
     return true;
 }
-static bool try_saed_reload(Word actor)
-{
-#if defined(CB_QUICK_NORMAL) && defined(CB_QUICK_BOOST)
-    unsigned keys=FIELD(uint16_t,actor,HUNTER_HELD);
-    if (weapon_commands_suppressed(actor) ||
-        (keys & (EXP_XA | weapon_button() | BUTTON_B)) != EXP_XA ||
-        !can_fill_phials(actor) || !expansion_enabled(actor)) return false;
-    unsigned action=sword_load_action(actor);
-    if (action!=3 && action!=35) return false;
-    bool fast=boost_routes_active(actor);
-    unsigned slot=fast ? CB_QUICK_BOOST : CB_QUICK_NORMAL;
-    if (!contains_motion_set(actor,&slot,1)) return false;
-    close_release_hit(actor);
-    if (!play_blade_motion_blended(actor,private_motion_slot(actor,slot),0.f,1.f,fast ? 6 : 9)) {
-        finish_release(actor,1,0);
-        return true;
-    }
-    saed_reload=(__typeof__(saed_reload)){slot,fast ? 14u : 25u,fast ? 22u : 45u,
-                                          quick_reload_rate(actor),false,false};
-    release_stage=RELEASE_QUICK;
-    set_main_motion_rate(actor,saed_reload.rate);
-    return true;
-#else
-    (void)actor;
-    return false;
-#endif
-}
-
 static bool full_axe_follow(Word actor, float frame)
 {
-    if (frame < 114.f || !ex.fired || weapon_commands_suppressed(actor)) return false;
+    if (!ex.fired || frame<110.f) return false;
+    if (weapon_commands_suppressed(actor)) {
+        ex.keys=0;
+        return false;
+    }
     unsigned press = FIELD(uint16_t,actor,HUNTER_PRESSED);
     unsigned held = FIELD(uint16_t,actor,HUNTER_HELD);
     if ((press & (BUTTON_A | BUTTON_B | weapon_button())) ||
-        (held & (BUTTON_A | weapon_button()))) {
+        (held & (BUTTON_A | BUTTON_B | weapon_button()))) {
         ex.keys = 0;
         return false;
     }
     if (press & BUTTON_X) {
         ex.keys = BUTTON_X;
-        ex.direction = expansion_direction(actor);
-        ex.heading = action_input_heading(actor);
+        ex.follow_frame = frame;
+        ex.direction = 0;
     }
-    if (!ex.keys || frame < 124.f) return false;
+    if (!ex.keys) return false;
+    /* Accept the stick just after X. Keep short taps through neutral. */
+    if (frame<=ex.follow_frame+4.f && FIELD(uint16_t,actor,STICK_MAGNITUDE)>=50) {
+        ex.heading=action_input_heading(actor);
+        ex.direction=ex_direction_from(actor,ex.heading);
+    }
+    if (frame<124.f || (frame<ex.follow_frame+2.f && frame+2.f<ex.end)) return false;
     unsigned dir = ex.direction;
     uint16_t goal = ex.heading;
     ex_leave(actor);
@@ -961,6 +965,7 @@ static bool full_axe_follow(Word actor, float frame)
         next_axe_at_blended(actor,AXE_DOWN,0.f,8);
         if (axe_active(actor) && axe_move==AXE_DOWN) axe_exit_step=dir;
     }
+    if (axe_active(actor)) axe_full_exit=frame;
     return true;
 }
 
@@ -1020,9 +1025,12 @@ static Word expansion_update(Word actor)
             ex_play(actor,631,frame < 36.f ? 21.f : frame < 84.f ? 36.f : 40.f,4);
         return 0;
     } else if (mot == 640) {
+        sample_saed_hold(actor,false);
         if (end) {
+            float hold=saed_load_hold;
             ex_leave(actor);
             if (start_ground_release(actor,RELEASE_SAED)) {
+                saed_load_hold=hold;
                 play_blade_motion(actor,84,33.f,1.f);
                 release_hits_started = 0;
             } else request_action(actor,1,0);
@@ -1062,16 +1070,20 @@ static Word expansion_update(Word actor)
                 face_heading(actor,facing+limit_blade_turn((int16_t)(goal-facing),speed));
             }
         }
-        if (!ex.travel && frame >= 86.f) {
-            ex.travel = 2;
-            ex.last_frame = 86.f;
-            if (frame < 104.f && FIELD(uint16_t,actor,STICK_MAGNITUDE) >= 50 &&
-                !weapon_commands_suppressed(actor)) {
-                uint16_t goal = action_input_heading_from(actor,ex.entry_yaw);
-                int delta = (int16_t)(goal-ex.entry_yaw);
-                if (delta >= -17000 && delta <= 17000)
-                    ex.travel = delta <= -8192 ? 3 : delta >= 8192 ? 4 : 1;
+        /* Capture a brief direction before the step. A rear input or
+           suppressed controls cancel a queued step. Never steer mid-step. */
+        if (!ex.travel && frame>=81.f && frame<104.f) {
+            if (weapon_commands_suppressed(actor)) ex.direction=0;
+            else if (steering) {
+                int delta=(int16_t)(action_input_heading_from(actor,ex.entry_yaw)-ex.entry_yaw);
+                ex.direction=(delta < -17000 || delta > 17000) ? 0 :
+                    delta <= -8192 ? 3 : delta >= 8192 ? 4 : 1;
             }
+        }
+        if (!ex.travel && frame >= 86.f) {
+            ex.travel = ex.direction && frame<104.f ? ex.direction : 2;
+            ex.direction=0;
+            ex.last_frame = 86.f;
 #ifdef RISE_CB_TRACE_FEEDBACK
             forge_log(1,"[rise-cb] Full travel %u",ex.travel);
 #endif
@@ -1081,14 +1093,14 @@ static Word expansion_update(Word actor)
             float until = frame < 104.f ? frame : 104.f;
             float speed = ex.travel == 1 ? 6.f : ex.travel == 3 ? -4.f : 4.f;
             if (!FIELD(uint8_t,actor,PHYSICS_MODE))
-                ((Travel)(uintptr_t)(base+(ex.travel==1 ? 0x280310 : 0x280254)))(actor,speed,until-ex.last_frame);
+                ((Travel)(uintptr_t)(base+(ex.travel==1 ? 0x280310 : 0x280254)))(actor,speed,blade_step_progress(until-86.f)-blade_step_progress(ex.last_frame-86.f));
             ex.last_frame = until;
         }
         static const struct WeaponHit cuts[] = {{36,53,18,23},{94,101,32,24},{100,106,43,24}};
         ex_hits(actor,frame,cuts,3,6);
         if (!ex.charged_once && frame >= 67.f) {
             ex.charged_once = true;
-            ex.refilled = full_release_load(actor);
+            ex.refilled = auto_discharge_load(actor);
         }
         if (!ex.fired && frame >= 104.f) {
             ex.fired = true;

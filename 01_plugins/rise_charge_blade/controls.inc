@@ -81,7 +81,7 @@ static Word blade_input(Word actor, Word b, Word c, Word d)
     Word pad = FIELD(Word, base, PAD_SINGLETON);
     Word physical = gameplay_pad();
     if (!pad || !physical || !combat_active(actor) || scroll_menu_open() || forge_graphics_isMenuOpen()) {
-        if (input_actor == actor) input_actor = boost_window.actor = 0;
+        if (input_actor == actor) { input_actor = boost_window.actor = 0; saed_chord_age=0.f; }
         return native_blade_input(actor, b, c, d);
     }
 
@@ -90,6 +90,7 @@ static Word blade_input(Word actor, Word b, Word c, Word d)
     bool shared = !book_selection(0, BOOK_SPLIT);
     if (input_actor != actor || shared_weapon_r != shared) {
         input_actor = actor;
+        saed_chord_age=0.f;
         boost_window.actor = 0;
         shared_weapon_r = shared;
         swallowed = last_mapped = 0;
@@ -152,6 +153,7 @@ static Word blade_input(Word actor, Word b, Word c, Word d)
     joy->released = ((raw.released & ~managed) | (prior & ~mapped & managed) |
         (prior & swallowed)) & ~previous;
     Word held = joy->held, pressed = joy->pressed;
+    track_saed_chord(actor,held,pressed,busy);
     Word result = native_blade_input(actor, b, c, d);
     *joy = raw;
     check_late_boost(actor,held,pressed,busy);

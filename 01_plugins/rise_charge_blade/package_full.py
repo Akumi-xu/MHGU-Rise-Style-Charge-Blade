@@ -18,15 +18,15 @@ def full_notes(notes):
 def full(run, expansion=False):
     stock = ROOT / "04_assets/MHGU_romfs/romfs"
     delta, merged = run / "delta", run / "merged"
-    source = NAME
+    source, output = NAME, OUT
     if expansion:
-        from package_expansion import NAME as source
-    dest = OUT / (Path(source).stem.removesuffix("-ARC-Trimmed") + "-Full.zip")
+        from package_expansion import NAME as source, OUT as output
+    dest = output / (Path(source).stem.removesuffix("-ARC-Trimmed") + "-Full.zip")
     if dest.exists() or not (run / ".mhgu-task").is_file():
         raise ValueError("Use a fresh task and a new output name")
     delta.mkdir()
     assets = {}
-    with ZipFile(OUT / source) as src:
+    with ZipFile(output / source) as src:
         for entry in src.infolist():
             if entry.is_dir():
                 continue

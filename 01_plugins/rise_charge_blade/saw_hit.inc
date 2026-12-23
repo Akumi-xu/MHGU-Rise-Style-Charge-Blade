@@ -16,7 +16,7 @@ static float saw_visual_frame;
 
 static bool shield_effect_window(Word actor, const struct ShieldFxWindow *windows, unsigned count)
 {
-    unsigned slot = current_blade_slot(actor);
+    unsigned slot = discharge_feedback_slot(actor);
     float frame = FIELD(float, actor, MAIN_FRAME);
     return slot < count && frame >= windows[slot].first && frame < windows[slot].end;
 }

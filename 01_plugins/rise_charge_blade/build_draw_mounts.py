@@ -45,6 +45,7 @@ def write_draw_mounts(output, expansion=None):
         pc_holds = {s.motion_id: weapon_hold_properties(s.payload.value)
                     for s in doc.slots if s.payload and s.motion_id in BODY_SLOTS}
         weapon_slots.update(WEAPON_SLOTS)
+        weapon_slots[663] = weapon_slots[133]
         weapon_slots[658] = WEAPON_SLOTS[657]
         jobs.extend((motion, slot, pc, pc_holds) for motion, slot in BODY_SLOTS.items())
         lines.append("#define CB_EXPANSION_MOUNTS 1")
@@ -78,9 +79,9 @@ def write_draw_mounts(output, expansion=None):
                 raise ValueError(f"Unsupported WeaponHold {states} in MOT {motion} F{frame}")
             # REasy MHR weapon_attachment checks left then right for AttachMain/Sub or AttachAll.
             parents = [next((i for i, value in enumerate(states) if value in (wanted, 4)), 2) for wanted in (2, 3)]
-            # EX48/49 have no WeaponHold keys. The converter's sword
+            # EX48/49/50 have no WeaponHold keys. The converter's sword
             # default would detach the shield during a two-handed SAED.
-            if motion in (661, 662):
+            if motion in (661, 662, 663):
                 parents = [0, 0]
             samples.append("    {{%d,%d},{%d,%d}}," % (*ids, *parents))
     if len(poses) > 65536:
