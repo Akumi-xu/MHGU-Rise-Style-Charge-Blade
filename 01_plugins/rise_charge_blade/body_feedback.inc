@@ -455,16 +455,24 @@ static Word emit_body_feedback_fx(Word actor, enum BodyFeedbackKind kind, bool s
 
 static bool emit_sword_charge_flash(Word actor)
 {
-    Word effect = emit_body_feedback_fx(actor, BODY_CHARGE, false);
-    if (effect) forge_log(1, "[rise-cb] sword charge torso FX %x", effect);
-    return effect != 0;
+    /* GU w14_000 group 1, with its original joint, mask and scale. */
+    Word handle=FIELD(Word,actor,0x3304);
+    Word proof=handle ? emit_blade_pel(actor,handle,0,505) : 0;
+#ifdef RISE_CB_TRACE_FEEDBACK
+    forge_log(1,"[rise-cb] GU charge flash 505 F%.1f proof %x",(double)FIELD(float,actor,MAIN_FRAME),proof);
+#endif
+    return proof!=0;
 }
 
 static void emit_blade_steam_fx(Word actor, bool counter_timeout)
 {
-    /* MOT 87 F9 is shared by ground AED and SAED. Other vents include CPP. */
+    /* Only the shared discharge windup and confirmed CPP timeout vent here.
+       Keep the independent sword pressure, saw and morph cues below. */
+    if (counter_timeout && mount_art(actor,ART_STEAM,VENT_CPP)) return;
     if (!counter_timeout && release_active(actor) && release_stage==RELEASE_WINDUP &&
         current_blade_slot(actor)==release_motions[RELEASE_WINDUP].slot) {
+        bool super=expansion_red(actor) && !(release_cancel & RELEASE_CANCEL_TO_AED);
+        if (mount_art(actor,ART_STEAM,super ? VENT_SAED : VENT_AED)) return;
         for (unsigned side=0;side<2;++side) {
             float at[3];
             steam_origin(actor,side!=0,at);

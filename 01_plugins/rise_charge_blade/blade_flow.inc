@@ -205,8 +205,6 @@ static void advance_seal(Word actor)
     bool drawn=actor && (FIELD(uint8_t,actor,DRAWN)&1);
     bool sword=drawn && FIELD(Word,actor,CB_FORM);
     bool red=sword && FIELD(Word,actor,SHIELD_CHARGE)==RED_SHIELD && FIELD(float,actor,SHIELD_TIME)>0.f;
-    bool charging=sword && sword_active(actor) &&
-        (sword_move==SWORD_CHARGE_START || sword_move==SWORD_CHARGE_HOLD);
     bool loading=drawn && load_bound(actor) && (load_phase==PRESSURE_START || load_phase==PRESSURE_LOOP ||
         load_phase==LOAD_SAW_START || load_phase==LOAD_SAW_LOOP);
     bool release=drawn && release_active(actor) && release_loaded &&
@@ -221,10 +219,12 @@ static void advance_seal(Word actor)
        ring here would spin independently of the moving equipment. */
     if (release) release=frame<(release_stage==RELEASE_AED ? 59.f :
         saw_ribbon_windows[release_motions[RELEASE_SAED].slot].first);
-    Word model=drawn ? FIELD(Word,actor,charging ? 0x23a0 : 0x23a4) : 0;
-    bool active=(red || charging || loading || release || thrust || latch) &&
+    /* Leave the idle shield to GU's material, including during Boost.
+       Only mechanical actions own a temporary rim. */
+    Word model=drawn ? FIELD(Word,actor,0x23a4) : 0;
+    bool active=(loading || release || thrust || latch) &&
         model && FIELD(Word,model,0x30)==actor;
-    Word joint=active && !charging ? shield_effect_joint(model,0) : 0;
+    Word joint=active ? shield_effect_joint(model,0) : 0;
     float clock=charge_glow_clock;
     for (unsigned k=0;k<2;++k) {
         unsigned slot=WIRE_LINE_CHARGE+k;
@@ -234,28 +234,25 @@ static void advance_seal(Word actor)
         }
         float age=wire_line_owned(&wire_lines[slot],actor) ? wire_lines[slot].age+FIELD(float,actor,0x1c) : 0.f;
         if (age>150.f) {clear_wire_line(slot,actor); age=0.f;}
-        bool charged=charging && (sword_move==SWORD_CHARGE_HOLD || frame>=37.f);
-        float r=charging ? (charged ? 15.f : 26.f) : release ? 61.f : thrust ? 52.f : loading ? 47.f : latch ? 53.f : 39.f;
-        float speed=charging || release || loading || latch ? 2730.6667f : 682.6667f;
+        float r=release ? 61.f : thrust ? 52.f : loading ? 47.f : 53.f;
+        float speed=release || loading || latch ? 2730.6667f : 682.6667f;
         for (unsigned n=0;n<13;++n) {
             float u=n/12.f;
-            uint16_t ang=(uint16_t)(unsigned)(clock*speed+32768.f*k+u*(charging ? 29127.f : 21600.f));
+            uint16_t ang=(uint16_t)(unsigned)(clock*speed+32768.f*k+u*21600.f);
             float rim=r;
             if (feeding) rim *= frame<40.f ? (1.3f-(frame-16.f)*.035f) : .46f+(frame-40.f)*.058f;
             if (loading || latch || release) rim += 8.f*hopper_sine((uint16_t)(n*23771u+ang));
-            else if (red && !charging) rim -= (n==3 || n==9) ? 12.f : 0.f;
+            else if (red) rim -= (n==3 || n==9) ? 12.f : 0.f;
             float dx=rim*hopper_sine(ang), dy=rim*hopper_sine(ang+16384u);
-            float along=charging ? 39.f+88.f*u : 0.f;
             for (unsigned j=0;j<3;++j) {
                 float origin=joint ? FIELD(float,joint,48+4*j) :
-                    FIELD(float,model,0xe0+4*j)+(sword && !charging ? 46.f : 0.f)*FIELD(float,model,0xd0+4*j);
+                    FIELD(float,model,0xe0+4*j)+(sword ? 46.f : 0.f)*FIELD(float,model,0xd0+4*j);
                 path[k][n][j]=origin+dx*FIELD(float,model,0xb0+4*j)+
-                    dy*FIELD(float,model,(charging ? 0xc0 : 0xd0)+4*j)+along*FIELD(float,model,0xd0+4*j);
+                    dy*FIELD(float,model,0xd0+4*j);
             }
             charge_camera_offset(actor,9.f,path[k][n]);
         }
-        enum WireLineVariant variant=charging ? (charged ? BRUSH_EMBER : BRUSH_CHARGE) :
-            release || loading || latch ? (k ? BRUSH_EMBER : BRUSH_CHARGE) :
+        enum WireLineVariant variant=release || loading || latch ? (k ? BRUSH_EMBER : BRUSH_CHARGE) :
             thrust && !red ? BRUSH_EMBER : BRUSH_SEAL;
         set_wire_layer(slot,actor,path[k][0],path[k][12],variant,age);
         if (wire_lines[slot].actor==actor) wire_lines[slot].path=path[k];

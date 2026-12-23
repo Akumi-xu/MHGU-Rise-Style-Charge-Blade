@@ -1,17 +1,3 @@
-/* Sunbreak GUI layers are front-to-back in c_axe. Draw them back-to-front. */
-static void cb_icon_layer(void *draw, TextureRef atlas, Vec2 center, float scale,
-                          unsigned index, unsigned alpha, const float *focus)
-{
-    const float *uv = cb_icon_uv[index];
-    if (focus) alpha = (unsigned)focus[2];
-    if (!alpha) return;
-    float w = (focus ? focus[0] : uv[6]) * scale;
-    float h = (focus ? focus[1] : uv[7]) * scale;
-    Vec2 p = {center.x + uv[4]*scale - .5f*w, center.y + uv[5]*scale - .5f*h};
-    ImDrawList_AddImage(draw, atlas, p, (Vec2){p.x+w,p.y+h},
-        (Vec2){uv[0],uv[1]}, (Vec2){uv[2],uv[3]}, 0xffffffu | (alpha << 24));
-}
-
 static void draw_phial_selection(void *draw, TextureRef atlas, float x, float y, float k)
 {
     Word marks=__atomic_load_n(&cb_hud_phials,__ATOMIC_ACQUIRE);
@@ -19,11 +5,11 @@ static void draw_phial_selection(void *draw, TextureRef atlas, float x, float y,
     bool paid=(marks&8)!=0;
     const float *uv=cb_select_uv;
     for (unsigned i=0; i<count; ++i) {
-        float cx=x+(101.f+16.f*i)*k;
+        float cx=x+(100.f+16.f*i)*k;
         unsigned flash=paid || i+1==count ? pulse : 0;
         unsigned alpha=paid ? pulse : 212u+flash/6;
         float w=(8.6f+flash*.008f)*k, h=(23.f+flash*.028f)*k;
-        Word tint=flash>130 ? 0xedffff : 0x54d6ff;
+        Word tint=flash>130 ? 0xfff4df : 0xffac95;
         ImDrawList_AddImage(draw,atlas,(Vec2){cx-w,y-h},(Vec2){cx+w,y+h},
             (Vec2){uv[0],uv[1]},(Vec2){uv[2],uv[3]},(alpha<<24)|tint);
         ImDrawList_AddRectFilled(draw,(Vec2){cx-3.f*k,y-3.f*k},(Vec2){cx+3.f*k,y+6.f*k},
@@ -38,12 +24,44 @@ static void cb_draw_meter(void *draw, const Viewport *view, Word origin, Word st
     if (view->size.x < 1280.f*k) k = view->size.x / 1280.f;
     float x = view->pos.x + (view->size.x-1280.f*k)*.5f + (int16_t)origin*k;
     float y = view->pos.y + ((int16_t)(origin>>16) + 14.f)*k;
-    static const unsigned start[] = {0,3,7}, effect[] = {0,1,3};
     static const float center[] = {17.f,43.f,73.f};
+    Word bottles=__atomic_load_n(&cb_bottle_hud,__ATOMIC_ACQUIRE);
+    unsigned capacity=bottles&15, stock=(bottles>>4)&15, over=(bottles>>8)&15;
+    unsigned pulse=(bottles>>12)&15, energy=bottles>>16;
+    Word tint=energy>=46 ? 0xff4138ffu : 0xff29ecffu;
+    for (unsigned i=0;i<capacity;++i) {
+        float cx=x+(100.f+16.f*i)*k;
+        Vec2 tl={cx-11.55f*k,y-18.9f*k},br={cx+11.55f*k,y+18.9f*k};
+        const float *uv=cb_bottle_uv[i<stock];
+        ImDrawList_AddImage(draw,atlas,tl,br,(Vec2){uv[0],uv[1]},(Vec2){uv[2],uv[3]},0xffffffffu);
+        if (energy>=30 || (pulse && i<over)) {
+            Word color=energy>=30 ? tint : (pulse*24u<<24)|0x006cffffu;
+            for (unsigned layer=3;layer>=2;--layer) {
+                uv=cb_bottle_uv[layer];
+                ImDrawList_AddImage(draw,atlas,tl,br,(Vec2){uv[0],uv[1]},(Vec2){uv[2],uv[3]},color);
+            }
+        }
+        if (i<over) {
+            uv=cb_over_uv;
+            ImDrawList_AddImage(draw,atlas,(Vec2){cx-8*k,y-28*k},(Vec2){cx+8*k,y+13.6f*k},
+                (Vec2){uv[0],uv[1]},(Vec2){uv[2],uv[3]},0xffffffffu);
+        }
+    }
     draw_phial_selection(draw,atlas,x,y,k);
+    Word timer=__atomic_load_n(&boost_icon,__ATOMIC_ACQUIRE);
+    if (timer) {
+        /* Twin gold chevrons below the shield. The phial ring stays independent. */
+        float bx=x+43.f*k, by=y+26.f*k;
+        Word gold=timer<=300 && (timer/15)%2 ? 0xff5086bb : 0xff44dfff;
+        ImDrawList_AddCircleFilled(draw,(Vec2){bx,by},12.f*k,0xe51b120c,24);
+        for (int row=0;row<2;row++) for (int j=-6;j<=6;j++) {
+            float dx=bx+j*k,dy=by+(row*6-7+(j<0?-j:j)*.65f)*k;
+            ImDrawList_AddRectFilled(draw,(Vec2){dx-k,dy},(Vec2){dx+k,dy+3*k},gold,0.f,0);
+        }
+    }
     unsigned meter = __atomic_load_n(&expansion_meter, __ATOMIC_ACQUIRE);
     if (meter) {
-        unsigned index = meter & 255, energy = index - 1, cap = (meter >> 8) & 255;
+        unsigned index = meter & 255, energy = index - 1, cap = capacity;
         Word alpha = meter & 0xff000000u;
         Word tint = alpha | (energy < 30 ? 0xf3f6ff : energy < 46 ? 0x36d5ff : 0x424aff);
         float cx = x + (117.f + 16.f*cap)*k, u = .68f*k;
@@ -57,18 +75,18 @@ static void cb_draw_meter(void *draw, const Viewport *view, Word origin, Word st
     }
     for (unsigned i = 0; i < 3; ++i) {
         unsigned cell = (state >> (8*i)) & 255;
-        Vec2 point = {x + center[i]*k, y};
-        float scale = .52f*k;
-        unsigned base_icon = start[i];
-        cb_icon_layer(draw, atlas, point, scale, base_icon, 255, 0);
-        if (!cell) continue;
-        unsigned alpha = cell >= CB_HUD_WARNING ? cb_timeup[cell-CB_HUD_WARNING] : 255;
-        if (i != 1 || cell > 10)
-            cb_icon_layer(draw, atlas, point, scale, base_icon+1, alpha, 0);
-        if (cell < CB_HUD_STEADY) {
-            cb_icon_layer(draw, atlas, point, scale, base_icon+2, 255, cb_focus[effect[i]][cell-1]);
-            if (i == 1)
-                cb_icon_layer(draw, atlas, point, scale, base_icon+3, 255, cb_focus[2][cell-1]);
+        float cx=x+center[i]*k;
+        /* Each pair shares its source pivot. Only the active layer grows
+           on activation. A low timer fades it back toward the idle icon. */
+        unsigned alpha=cell>=CB_HUD_WARNING ? cb_timeup[cell-CB_HUD_WARNING] : 255;
+        for (unsigned active=0; active<=1; ++active) {
+            if (active ? !cell : cell && alpha==255) continue;
+            float zoom=active && cell<CB_HUD_STEADY ? 1.f+.012f*(16-cell) : 1.f;
+            float h=17.4f*k*zoom, w=i ? h : .75f*h;
+            const float *uv=cb_icon_uv[2*i+active];
+            Word opacity=active ? alpha : 255;
+            ImDrawList_AddImage(draw,atlas,(Vec2){cx-w,y-h},(Vec2){cx+w,y+h},
+                (Vec2){uv[0],uv[1]},(Vec2){uv[2],uv[3]},0xffffffu|(opacity<<24));
         }
     }
 }

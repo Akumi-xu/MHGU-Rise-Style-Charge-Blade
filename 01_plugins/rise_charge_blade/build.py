@@ -5,6 +5,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 
 PROJECT = Path(__file__).resolve().parent
 ROOT = PROJECT.parents[1]
@@ -36,14 +37,25 @@ def main(output, full=False, local_source_feedback=False, trace_feedback=False, 
 
     output.mkdir(parents=True, exist_ok=True)
     romfs = output / "romfs"
-    if full:
-        if expansion:
-            from build_expansion_motions import main as build_expansion
-            build_expansion(expansion, romfs)
-        else:
+    if expansion:
+        from build_expansion_motions import main as build_expansion, BODY_FILE, MAIN_FILE, SUB_FILE
+        from boost_motion import BOOST_CLIPS, bake
+        default = ROOT / "05_reference/参考MOD/Ascendance-Backport-2ad91002/natives/STM/Motion/Player/Weapon/Wp09/wpEX09_00/wpEX09_00.motlist.992"
+        with TemporaryDirectory(dir=output) as temp:
+            inputs = expansion
+            if not all((inputs / f"boost_ex{mid}.528").is_file() for mid, *_ in BOOST_CLIPS):
+                inputs = Path(temp)
+                for name in (BODY_FILE, MAIN_FILE, SUB_FILE):
+                    shutil.copyfile(expansion / name, inputs / name)
+                bake(Path(os.environ.get("CB_EX60", default)), recorded_audio_steam, inputs)
+            build_expansion(inputs, romfs)
+            write_draw_mounts(output / "draw_mount_data.h", inputs)
+    else:
+        if full:
             build_motions(romfs)
+        write_draw_mounts(output / "draw_mount_data.h")
+    if full:
         build_phials(GU_ROMFS, romfs)
-    write_draw_mounts(output / "draw_mount_data.h", expansion)
     write_root_turns(output / "root_turn_data.h")
     write_field_slope_data(output / "field_slope_data.h")
     write_wire_wait_data(output / "wire_wait_data.h")

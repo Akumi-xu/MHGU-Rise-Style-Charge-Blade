@@ -265,7 +265,19 @@ static void install_morph_equipment(void)
 
 /* Opt in on the neutral axe counter morph. Leave directional slide,
    Ready Stance, ED2 and the ordinary morph book on their existing paths. */
-static bool morph_load_guard, morph_load_checked;
+static bool morph_load_guard, morph_load_checked, morph_boost_started, morph_loaded;
+enum { MORPH_SLIDE_LAST = 5 };
+
+static bool boost_chord(Word actor);
+static bool morph_boost_requested;
+
+static void commit_morph_boost(Word actor)
+{
+    if (!morph_load_guard || !morph_boost_requested || morph_boost_started) return;
+    morph_boost_started=true;
+    start_entry_boost(actor);
+}
+
 static struct { bool released; unsigned keys; float first; } axe_follow;
 
 static bool morph_load_chord(Word actor)
@@ -584,8 +596,11 @@ static bool bind_morph(Word actor, unsigned action, unsigned slot, unsigned entr
     morph_link = (struct InputLink){0};
     morph_art_slot = NO_ART_SLOT;
     morph_standard = scroll_selects_normal_morph(actor);
-    morph_load_guard = morph_load_chord(actor);
-    morph_load_checked = false;
+    morph_boost_requested = action==MORPH_TO_SWORD && slot==MORPH_SWORD_MAIN_SLOT && boost_chord(actor);
+    if (morph_boost_requested) morph_standard=false;
+    morph_load_guard = action==MORPH_TO_SWORD && (morph_boost_requested || morph_load_chord(actor));
+    morph_boost_started = morph_loaded = morph_load_checked = false;
+    if (morph_boost_requested) commit_morph_boost(actor);
     axe_follow = (__typeof__(axe_follow)){0};
     morph_hit_live = morph_phial_pending = morph_gp_sound_played = false;
     if (action == MORPH_TO_SWORD) set_blade_form(actor, slot != MORPH_ED2_COUNTER);
@@ -627,7 +642,7 @@ static bool update_morph(Word actor)
         return bind_morph(actor, action, initial_morph_slot(actor, sword), 0);
     float frame = FIELD(float, actor, MAIN_FRAME);
     step_blade_entry_turn(actor, &morph_entry_turn, frame);
-    if (sword && frame <= 5.f && !weapon_commands_suppressed(actor) &&
+    if (sword && !morph_boost_requested && frame <= MORPH_SLIDE_LAST && !weapon_commands_suppressed(actor) &&
         (FIELD(uint16_t,actor,HUNTER_HELD) & BUTTON_A) && expansion_direction(actor) &&
         expansion_enabled(actor) && book_slide_enabled(actor)) {
         close_morph_hit(actor);
@@ -637,7 +652,10 @@ static bool update_morph(Word actor)
         return true;
     }
     if (sword && morph_slot == MORPH_SWORD_MAIN_SLOT) {
-        if (frame <= 20.f && morph_load_chord(actor)) morph_load_guard = true;
+        if (!morph_load_guard && frame <= 20.f && morph_load_chord(actor)) {
+            morph_load_guard=true;
+        }
+        if (frame > MORPH_SLIDE_LAST) commit_morph_boost(actor);
         if (morph_load_guard && !(FIELD(uint16_t,actor,HUNTER_HELD)&BUTTON_A))
             axe_follow.released=true;
         if (weapon_commands_suppressed(actor)) {
@@ -647,10 +665,9 @@ static bool update_morph(Word actor)
         if (morph_load_guard && !morph_load_checked && frame >= 45.f) {
             morph_load_checked = true;
             unsigned loaded = full_release_load(actor);
+            morph_loaded = loaded != 0;
 #ifdef RISE_CB_TRACE_FEEDBACK
             forge_log(1,"[rise-cb] axe guard load F%.2f +%u", (double)frame,loaded);
-#else
-            (void)loaded;
 #endif
         }
     }

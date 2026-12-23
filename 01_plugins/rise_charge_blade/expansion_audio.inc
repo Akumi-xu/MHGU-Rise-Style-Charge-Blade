@@ -80,8 +80,9 @@ static bool expansion_source_audio(Word actor,unsigned mot,float frame,float las
         {657,27,EX_SOUND_FULL_START,2},{657,27,EX_SOUND_FULL_EDGE,2},{657,28,EX_SOUND_FULL_CORE,1},
         {657,57,EX_SOUND_IMPACT,1},{657,58,EX_SOUND_FULL_LOAD,1},{657,63,EX_SOUND_DRAW,1},
         {657,68,EX_SOUND_LATCH,1},{657,68,EX_SOUND_FULL_CHARGE,1},{657,71,EX_SOUND_LOCK,1},
-        {657,85,EX_SOUND_DRAW,1},{657,88,EX_SOUND_FULL_FALL,1},{657,93,EX_SOUND_FULL_SLAM,2},
-        {657,93,EX_SOUND_FULL_CRACK,2},{657,104,EX_SOUND_IMPACT,1},{657,106,EX_SOUND_LOCK,1},
+        {657,85,EX_SOUND_DRAW,1},{657,88,EX_SOUND_FULL_FALL,1},{657,93,EX_SOUND_FULL_CRACK,2},
+        /* Both slam variants peak 5-6 frames after onset. Align with the F104 release. */
+        {657,99,EX_SOUND_FULL_SLAM,2},{657,104,EX_SOUND_IMPACT,1},{657,106,EX_SOUND_LOCK,1},
     };
     static uint8_t history[EX_SOUND_COUNT];
     for (unsigned i=0;i<sizeof(keys)/sizeof(*keys);++i) {

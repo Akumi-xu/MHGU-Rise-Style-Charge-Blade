@@ -51,6 +51,7 @@ static Call native_open, native_tick, native_description, native_status_large, n
 static Call native_reset, native_register, native_apply, native_clear, native_swap;
 static Call native_preview, native_preview_label;
 static bool book_slide_enabled(Word actor);
+static bool book_reload_thrust(Word actor);
 
 static Word call(Word offset, Word a, Word b, Word c, Word d)
 {
@@ -374,6 +375,10 @@ static Word paint_preview(Word ui, Word b, Word c, Word d)
     return result;
 }
 
+#ifdef CB_EXPANSION_MOUNTS
+#include "hunter_notes.inc"
+#endif
+
 EXPORT void forge_onLoad(PluginInitParam *params)
 {
     params->major = 2;
@@ -421,8 +426,9 @@ static void install(void)
     }
     installed = true;
 #ifdef CB_EXPANSION_MOUNTS
+    install_cb_notes();
     cb_install_lens();
-    forge_log(1, "[rise-cb] equipment style ready / 1.7.0 expansion + recorded audio");
+    forge_log(1, "[rise-cb] equipment style ready / 1.8.0 expansion + recorded audio");
 #else
     forge_log(1, "[rise-cb] equipment style ready / 1.5.5");
 #endif
@@ -720,7 +726,10 @@ EXPORT void forge_onUpdate(float dt)
         axe_actor = 0;
     }
     if (release_actor && (release_actor != actor || !release_active(actor))) {
-        if (release_actor == actor) close_release_hit(actor);
+        if (release_actor == actor) {
+            if (release_stage==RELEASE_QUICK) end_saed_reload_rate(actor);
+            close_release_hit(actor);
+        }
         release_actor = 0;
     }
     if (native_morph_actor && (native_morph_actor != actor || !is_action(actor, 16, native_morph_action)))

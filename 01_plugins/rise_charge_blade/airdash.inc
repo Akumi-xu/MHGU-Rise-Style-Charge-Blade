@@ -27,6 +27,8 @@ static uint16_t airdash_rush_heading, airdash_discharge_heading, airdash_morph_h
 static bool airdash_entry_sword, airdash_hit_live, airdash_hit_started, airdash_lifted;
 static uint8_t airdash_ground_mode, airdash_ground_jump;
 static float airdash_ground_gravity, airdash_peak, airdash_takeoff_y, airdash_lift;
+enum { GLIDE_HEIGHT = 575, GLIDE_STEPS = 44 };
+static float glide_age, glide_entry_speed, glide_mean_speed, glide_landing_peak;
 static float airdash_miss_protection, airdash_burst_protection;
 static Word positioned_phial_owner;
 static const float *positioned_phial_point;
@@ -75,6 +77,7 @@ static float saed_body_push_weight(Word actor);
 static Word airdash_monster_body_push(Word manager, Word actor, Word monster, Word d)
 {
     float weight;
+    float leap_limit = 0.f;
     if (airdash_bound(actor) && airdash_phase != AIRDASH_LAND_STOP) {
         weight = 0.f;
         if (airdash_phase >= AIRDASH_LAND) {
@@ -82,8 +85,25 @@ static Word airdash_monster_body_push(Word manager, Word actor, Word monster, Wo
             float duration = airdash_phase == AIRDASH_LAND_SMALL ? 8.f : 14.f;
             if (frame > 0.f) weight = frame / duration;
         }
+    } else if (hopper_weapon_bound(actor)) {
+        float frame = FIELD(float,actor,MAIN_FRAME);
+        weight = 1.f;
+        if (hopper_phase == HOPPER_START && frame >= HOPPER_SLAM_START-12.f)
+            weight = frame < HOPPER_SLAM_START ? (HOPPER_SLAM_START-frame)/12.f : 0.f;
+        else if (hopper_phase == HOPPER_AIR) weight = 0.f;
+        else if (hopper_phase == HOPPER_LAND) weight = frame/14.f;
     } else {
         weight = saed_body_push_weight(actor);
+        if (load_phase==BOOST_LEAP && load_bound(actor)) {
+            float f=FIELD(float,actor,MAIN_FRAME);
+            /* EX60 lifts the pelvis, while GU keeps the player on the floor.
+               A deep overlap can still shove the hunter at the start of a
+               linear fade. Limit the horizontal contribution during recovery. */
+            if (f>=30.f && f<130.f) {
+                weight=f<40.f ? (40.f-f)/10.f : f<96.f ? 0.f : (f-96.f)/34.f;
+                leap_limit=2.f+16.f*weight*weight*weight;
+            }
+        }
     }
     if (weight >= 1.f) return original_monster_body_push(manager, actor, monster, d);
 
@@ -92,6 +112,12 @@ static Word airdash_monster_body_push(Word manager, Word actor, Word monster, Wo
     float x = FIELD(float, actor, BODY_PUSH_X);
     float z = FIELD(float, actor, BODY_PUSH_Z);
     Word result = original_monster_body_push(manager, actor, monster, d);
+    if (leap_limit>0.f) {
+        float dx=FIELD(float,actor,BODY_PUSH_X)-x;
+        float dz=FIELD(float,actor,BODY_PUSH_Z)-z;
+        float span=(dx<0.f ? -dx : dx)+(dz<0.f ? -dz : dz);
+        if (span*weight>leap_limit) weight=leap_limit/span;
+    }
     FIELD(float, actor, BODY_PUSH_X) = x + weight * (FIELD(float, actor, BODY_PUSH_X) - x);
     FIELD(float, actor, BODY_PUSH_Z) = z + weight * (FIELD(float, actor, BODY_PUSH_Z) - z);
     return result;
@@ -134,23 +160,27 @@ static Word airdash_damage(Word actor, Word b, Word c, Word d)
     if (!eligible || !combat_active(actor)) return original_airdash_damage(actor, b, c, d);
     float frame = FIELD(float, actor, MAIN_FRAME);
     bool strike = discharge_phase(actor) == CB_DG_ARMOR;
-    bool reduced = strike || (airdash_bound(actor) && airdash_protection(frame) > 0.f);
+    bool cpp = counter_protected(actor);
+    bool reduced = strike || cpp || (airdash_bound(actor) && airdash_protection(frame) > 0.f);
     bool advance = advance_armored(actor);
     bool expanded = expansion_armor(actor, frame);
     /* Axe, shield thrust and ED II share the windup. Stop at recovery or a shield cancel. */
-    bool release = release_stage <= RELEASE_SAED && release_active(actor);
+    bool release = (release_stage <= RELEASE_SAED || release_stage==RELEASE_QUICK) && release_active(actor);
     bool slam = release && release_stage == RELEASE_SAED && cb_slam_armor(frame, false);
     bool armored = advance || expanded || slam;
     /* FSM 4054, 4068/4069 and 4074 grant light super armor. Check the
      * active move as draw transitions can reuse a native motion slot. */
-    bool light = release || roll_draw_armored(actor) || (sword_active(actor) &&
+    /* EX60 SuperArmor ends before F146. No invulnerability, damage
+       reduction or launch resistance, and no effect on a normal reload. */
+    bool leap_light = load_phase==BOOST_LEAP && load_bound(actor) && frame>=20.f && frame<146.f;
+    bool light = leap_light || release || expansion_light_armor(actor,frame) || roll_draw_armored(actor) || (sword_active(actor) &&
         ((sword_move == SWORD_RUSH && frame < 180.f) ||
          (sword_move == SWORD_DOUBLE && frame >= 45.f && frame < 125.f)));
     if (!reduced && !armored && !light) return original_airdash_damage(actor, b, c, d);
     int hp = FIELD(int16_t, actor, 0x13d6);
     Word old_flinch = flinch_owner, old_hyper = hyper_armor_owner, old_reduced = reduced_damage_owner;
     bool old_discharge = discharge_damage;
-    discharge_damage = strike;
+    discharge_damage = strike || cpp;
     flinch_owner = actor;
     hyper_armor_owner = reduced || armored ? actor : 0;
     reduced_damage_owner = reduced ? actor : 0;
@@ -161,7 +191,7 @@ static Word airdash_damage(Word actor, Word b, Word c, Word d)
     reduced_damage_owner = old_reduced;
     if (reduced)
         forge_log(1, "[rise-cb] %s protected contact %u at %.1f: HP %d to %d",
-            strike ? "Discharge" : "Air Dash", type, (double)frame, hp, FIELD(int16_t, actor, 0x13d6));
+            cpp ? "CPP" : strike ? "Discharge" : "Air Dash", type, (double)frame, hp, FIELD(int16_t, actor, 0x13d6));
     else
         forge_log(1, "[rise-cb] %s armored contact %u at %.1f: HP %d to %d",
             slam ? "SAED" : release ? "Release light" : expanded ? "Expansion" : advance ? "Morphing Advance" : "Weapon",
@@ -222,6 +252,7 @@ static void bind_created_phial(Word shell, Word kind, Word source)
             kind, (double)at[0], (double)at[1], (double)at[2]);
     }
 #endif
+    bind_over_shell(shell,source);
     if (attached_phial) bind_aed_hit(shell, attached_owner);
     bind_phial_feedback(shell, attached_owner, burst ? positioned_phial_profile : PHIAL_NATIVE);
     struct PhialHit *area = area_phial ?
@@ -412,6 +443,11 @@ static void airdash_hit(Word actor, float frame, bool swing)
     if (frame >= hit->end) close_airdash_primary_hit(actor);
     else if (!airdash_hit_started && frame >= hit->start) {
         airdash_hit_id = start_weapon_hit(actor, hit, 3, frame);
+        /* Old and stock archives have no group 16. Never change the
+           shared HDP row, the first swing or the separate saw work. */
+        Word sizes = FIELD(Word,actor,0x30a4);
+        if (swing && FIELD(Word,actor,0x30a8)==1 && sizes && FIELD(Word,sizes,0x54)==0x5a8)
+            FIELD(Word,actor,0x30a8)=16;
         airdash_hit_started = airdash_hit_live = true;
     }
 }
@@ -582,6 +618,12 @@ static bool airdash_release_input(Word actor, float frame, unsigned pressed)
     close_airdash_hit(actor);
     if (!airdash_aerial_attack(actor, AIR_SUPER_DISCHARGE)) return false;
     /* Keep the overhead strike from carrying the full ascent past the target. */
+    if (airdash_phase == AIRDASH_MISS && glide_age > 0.f) {
+        /* A late SAED should not inherit the extra upward thrust. */
+        float old_up = glide_entry_speed - .35f*glide_age;
+        if (old_up < 0.f) old_up = 0.f;
+        if (FIELD(float,actor,VELOCITY+4) > old_up) FIELD(float,actor,VELOCITY+4) = old_up;
+    }
     if (airdash_phase == AIRDASH_SWING || airdash_phase == AIRDASH_BURST) {
         if (FIELD(float,actor,VELOCITY+4) > 4.5f) FIELD(float,actor,VELOCITY+4) = 4.5f;
         FIELD(float, actor, GRAVITY) = -.3f;
@@ -603,6 +645,23 @@ static float airdash_lift_speed(Word actor)
     if (rise <= 350.f) return airdash_lift;
     if (rise >= 440.f) return 0.f;
     return airdash_lift * ((440.f-rise) / 90.f);
+}
+
+/* MOT178 only. Integrate a quadratic velocity curve from the actual
+   exit speed to zero, covering the remaining distance to 5.75 m.
+   GU keeps gravity and collision ownership, including on interruption. */
+static void glide_lift(Word actor)
+{
+    const float duration = GLIDE_STEPS;
+    float dt = FIELD(float,actor,0x1c);
+    if (dt <= 0.f || dt > 4.f || glide_age >= duration) return;
+    float a = glide_age/duration;
+    glide_age += dt;
+    float b = glide_age < duration ? glide_age/duration : 1.f;
+    float mean = .5f*(a+b);
+    float bend = mean - (a*a+a*b+b*b)/3.f;
+    float up = glide_entry_speed*(1.f-mean) + (6.f*glide_mean_speed-3.f*glide_entry_speed)*bend;
+    FIELD(float,actor,VELOCITY+4) = up + .35f*dt;
 }
 
 static bool update_airdash(Word actor)
@@ -637,8 +696,15 @@ static bool update_airdash(Word actor)
     if (airdash_lifted) {
         if (airdash_phase == AIRDASH_JUMP || airdash_phase == AIRDASH_SWING) {
             float dt = FIELD(float,actor,0x1c);
-            if (dt > 0.f && dt <= 4.f)
+            if (dt > 0.f && dt <= 4.f) {
+                /* Slow only on real saw contact. Blend out across the clip
+                   boundary instead of applying a second launch impulse. */
+                float target = saw_attack_actor == actor ? 5.f : 7.5f;
+                float delta = target - airdash_lift;
+                float limit = (delta < 0.f ? .625f : .25f)*dt;
+                airdash_lift += delta < -limit ? -limit : delta > limit ? limit : delta;
                 FIELD(float,actor,VELOCITY+4) = airdash_lift_speed(actor) + .35f*dt;
+            }
         }
         steer_silkbind_heading(actor, true);
         if (airdash_release_input(actor, frame, pressed)) return true;
@@ -651,12 +717,7 @@ static bool update_airdash(Word actor)
         if (!stage_airdash(actor, AIRDASH_JUMP)) break;
         airdash_lifted = true;
         airdash_takeoff_y = height;
-        /* Choose once at lift-off. Releasing X or a tooth ending mid-swing
-           must not kick the hunter upward again. */
-        Word pad = gameplay_pad();
-        bool sawing = saw_buff_active(actor) && pad &&
-            (FIELD(Word,pad,PAD_HELD) & PAD_X) && !radial_owns_input(actor);
-        airdash_lift = sawing ? 5.f : 7.5f;
+        airdash_lift = 7.5f;
         hopper_impulse(actor, airdash_lift + .35f, 3.f, -.35f);
         airdash_hit(actor, 0.f, false);
         return true;
@@ -675,13 +736,20 @@ static bool update_airdash(Word actor)
         } else if (frame < motion->length) return true;
         airdash_miss_protection = airdash_protection(frame);
         if (!stage_airdash(actor, AIRDASH_MISS)) break;
-        /* Glide from the current ascent without a second launch. */
-        hopper_impulse(actor, airdash_lift_speed(actor), 5.f, -.35f);
+        glide_age = 0.f;
+        glide_entry_speed = airdash_lift_speed(actor);
+        glide_mean_speed = (GLIDE_HEIGHT - (height-airdash_takeoff_y))/GLIDE_STEPS;
+        /* Keep the existing short landing on flat ground. Only the
+           unassisted apex counts toward the 500-unit drop threshold. */
+        glide_landing_peak = height + glide_entry_speed*glide_entry_speed/.7f - .5f*glide_entry_speed;
+        hopper_impulse(actor, glide_entry_speed, 5.f, -.35f);
+        glide_lift(actor);
         airdash_commands = 0;
         return true;
     case AIRDASH_MISS:
     case AIRDASH_MISS_LOOP:
         if (hopper_grounded(actor)) {
+            if (airdash_peak > glide_landing_peak) airdash_peak = glide_landing_peak;
             if (airdash_land(actor, false)) return true;
             break;
         }
@@ -702,16 +770,19 @@ static bool update_airdash(Word actor)
             if ((airdash_commands & (1u << AIRDASH_UP)) && !waiting_for_chord(actor, &airdash_chord) &&
                     airdash_aerial_attack(actor, AXE_SLASH)) return true;
         }
+        if (airdash_phase == AIRDASH_MISS) glide_lift(actor);
         if (frame < motion->length || stage_airdash(actor, AIRDASH_MISS_LOOP)) return true;
         break;
     case AIRDASH_BURST:
         if (frame < motion->length) return true;
         if (!stage_airdash(actor, AIRDASH_FALL)) break;
         if (FIELD(uint8_t, actor, LOADED_PHIALS)) {
-            change_phials(actor, -1);
+            Word prior=over_spawn_actor;
+            over_spawn_actor=change_phials(actor,-1) ? actor : 0;
             Word equip = FIELD(Word, actor, EQUIP_RECORD);
             bool element = equip && FIELD(int16_t, equip, 0x356) != 0;
             spawn_positioned_phial(actor, 60.f, -200.f, element ? PHIAL_AIRDASH_ELEMENT : PHIAL_AIRDASH_IMPACT);
+            over_spawn_actor=prior;
         }
         hopper_impulse(actor, 13.f, 22.f, -.95f);
         return true;

@@ -5,7 +5,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 from package_v015 import ROOT, OUT, PLUGIN, PRIVATE, WEAPON
 
-VERSION = "1.7.0"
+VERSION = "1.8.0"
 NAME = f"Rise-Style-Charge-Blade_v{VERSION}-Recomp-ARC-Trimmed.zip"
 LANGUAGES = ("chS", "chT", "eng", "fre", "ger", "ita", "spa")
 BANKS = ("attached_phial_audio", "audio", "contact_audio", "expansion_audio", "field_audio", "ground_audio",
@@ -24,20 +24,27 @@ MHGU 1.4.0 + Forge Recomp。{zh}两个版本只装一个。
 1. 退出游戏，将旧版盾斧目录移出 mods。
 2. 放入 romfs，确认路径为 mods/RiseChargeBlade/romfs/nativeNX。
 3. 装备盾斧，在道具箱「更改风格・狩技」选崛起风格。
-   按 A 配置替换技，按 X 进入设置。移动斩按红蓝书分别开关。
+   按 A 配置替换技，按 X 进入设置。移动斩和装瓶后派生可分书设置。
+图解　猎人笔记 → 武器操作指南 → 盾斧 → 崛起风格，按 L／R 翻页。
 
 按键速查　武器键默认 R，分离操作为 ZR
-装瓶　剑击积能至黄或红，点按武器键+A。长按进入 Boost。
+蓄力　剑模式长按 A，剑身闪光时松开使出二连斩。剑能量变黄或红后装瓶。
+装瓶　武器键+A 装瓶。剑、斧同时按武器键+A+B 直接增幅，剑模式推方向可跳跃。
+派生　剑模式装瓶后按 X+A 出大解或超解。选「盾突」时，再按一次 X+A。
+菠萝瓶　装瓶溢出时瓶口亮起金冠。优先消耗，瓶爆威力 1.6 倍，开盾每瓶 40 秒（普通瓶 25 秒）。
+增幅　启动加 30 点剑能量，金色双箭头亮起 30 秒。最后 5 秒闪烁。
+跳跃装瓶　起跳后可推摇杆修正方向，松杆定向。能扛小硬直，仍会受伤。
 强化　装瓶后按住 X，蓄好松开，按当前书强化剑或开电锯。
 变形　剑转斧按武器键+X，斧转剑按武器键。
 红盾　有瓶时在斧模式按 X+A，大解起手按武器键。
 虫技　拔刀时 ZL+X 或 ZL+A。疾替 ZL+X+A，受身 ZL+B。
 
 进阶连招
-超高压　选高压属性斩。红盾有瓶时装瓶 → 按住 X → 点 A → 松 X。
-　　　　消耗五瓶后，60 秒内最多可装十瓶。
-全解放　红盾下先装瓶，再用剑攒到黄色。转斧按 X+A 出超解，
-　　　　收招再按 X+A 接全解放。剑能量不足时不补瓶。
+超高压　选高压属性斩，装瓶后按住 X。增幅中自动蓄力，平时再点 A。松 X 出斩。
+　　　　红盾下每响一声，光刃延长一段。出斩消耗五瓶时加 30 点剑能量，增幅和十瓶上限持续 60 秒。
+全解放　红盾转斧按 X+A 出超解，收招再按一次 X+A 接全解放。
+　　　　增幅中红盾 GP 成功后，点按 X+A 反击超解，长按约 0.2 秒直接全解放。
+　　　　装瓶后先用剑攒到黄色再变斧。地面超解起手长按 X+A 可快速装瓶，低于黄色不补瓶。
 
 卸载　先换回原版风格，退出游戏后移走 MOD 目录。
 
@@ -48,12 +55,23 @@ Rise Style Charge Blade v{VERSION}-Recomp · {label}
 Install
 MHGU 1.4.0 + Forge Recomp. {en} Install one edition only.
 1. Quit and move the old Charge Blade folder outside mods.
-2. Place romfs at mods/RiseChargeBlade/romfs/nativeNX.
+2. Copy romfs into mods/RiseChargeBlade/ so it contains romfs/nativeNX.
 3. Equip a Charge Blade and choose Rise Style at the Item Box.
-   A opens Switch Skills. X opens settings. Toggle Sliding Slash per scroll.
+   A opens Switch Skills. X opens settings. Set Sliding Slash and After Reload per scroll.
+Guide   Hunter's Notes → Weapon Controls → Charge Blade → Rise Style. Use L/R.
 
 Controls · Weapon = R by default or ZR with split controls
-Load       Build yellow or red sword energy. Tap Weapon+A, or hold for Boost.
+Sword      Hold A, release at the flash for a double slash. Load at yellow or red.
+Load       Weapon+A loads. Press Weapon+A+B for Boost in either mode.
+           Tilt in Sword mode to leap.
+Follow-up  Press X+A after loading in Sword mode for AED or SAED.
+           With Shield Thrust selected, press X+A again to discharge.
+Phials     Overflow upgrades phials. Gold crowns are spent first. Bursts deal
+           1.6x damage. Each grants 40s of shield charge instead of 25s.
+Boost      Both entries give 30 energy and 30s of faster Full Release.
+           Gold chevrons flash during the last five seconds.
+Leap       Steer early in the jump. Release the stick to hold your heading.
+           Resists light flinches but still takes damage.
 Charge     After loading, hold X and release for sword or spinning axe charge.
 Morph      Weapon+X to axe. Weapon to sword.
 Shield     With phials, press X+A in axe mode, then Weapon during AED startup.
@@ -61,11 +79,14 @@ Silkbind   ZL+X or ZL+A when drawn. Swap with ZL+X+A. Wirefall with ZL+B.
 
 Combos
 High pressure   Equip Condensed Element Slash. With charged shield and phials,
-                load → hold X → tap A → release X. Spending five phials
-                raises capacity to ten for 60 seconds.
+                load → hold X → tap A (skip in Boost) → release X.
+                The blade grows with each phial cue. Spending five phials
+                gives 30 energy, Boost and ten-phial capacity for 60 seconds.
 Full Release    Charge the shield, load, then rebuild yellow sword energy.
-                Morph to axe, press X+A for SAED, then X+A during recovery.
-                Below yellow, no phials reload.
+                Press X+A in axe mode. Repeat during SAED recovery.
+                On a boosted guard point with a charged shield, tap X+A for SAED
+                or hold for 0.2s to go straight to Full Release.
+                Hold X+A at ground SAED startup to reload. Below yellow, no phials reload.
 
 Uninstall   Select a stock style, quit and remove the mod folder.
 """

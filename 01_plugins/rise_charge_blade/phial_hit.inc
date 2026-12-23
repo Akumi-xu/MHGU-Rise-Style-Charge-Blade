@@ -133,6 +133,44 @@ static void apply_aed_hit(Word shell, const struct PhialHit *aed)
     FIELD(uint16_t, shell, PHIAL_FIXED_DAMAGE) = damage;
 }
 
+/* Shell slots are pooled. Invalidate on every construction, including
+   normal sword, guard, pin and remote player shells. */
+static struct OverShell { Word shell,setup; } over_shells[32];
+static unsigned over_cursor;
+static void bind_over_shell(Word shell,Word source)
+{
+    for (unsigned i=0;i<32;++i)
+        if (over_shells[i].shell==shell) over_shells[i].shell=0;
+    if (source && source==over_spawn_actor)
+        over_shells[over_cursor++%32]=(struct OverShell){shell,FIELD(Word,shell,PHIAL_SETUP)};
+}
+
+static unsigned over_damage(unsigned damage)
+{
+    unsigned scaled=(damage*8u+2u)/5u;
+    return scaled>INT16_MAX ? INT16_MAX : scaled;
+}
+
+static void apply_over_shell(Word shell)
+{
+    unsigned raw=FIELD(uint16_t,shell,PHIAL_FIXED_DAMAGE);
+    unsigned elem=FIELD(uint16_t,shell,PHIAL_ELEMENT_DAMAGE);
+    bool over=false;
+    for (unsigned i=0;i<32;++i)
+        if (over_shells[i].shell==shell && over_shells[i].setup==FIELD(Word,shell,PHIAL_SETUP)) {
+            over=true;
+            break;
+        }
+    if (over) {
+        FIELD(uint16_t,shell,PHIAL_FIXED_DAMAGE)=over_damage(raw);
+        FIELD(uint16_t,shell,PHIAL_ELEMENT_DAMAGE)=over_damage(elem);
+    }
+#ifdef RISE_CB_TRACE_FEEDBACK
+    forge_log(1,"[rise-cb] Burst %x over %u fixed %u->%u element %u->%u",shell,over,raw,
+        FIELD(uint16_t,shell,PHIAL_FIXED_DAMAGE),elem,FIELD(uint16_t,shell,PHIAL_ELEMENT_DAMAGE));
+#endif
+}
+
 static Word attached_phial_activate(Word shell, Word b, Word c, Word d)
 {
     stop_attached_phial_buildup(shell);
@@ -160,6 +198,7 @@ static Word attached_phial_activate(Word shell, Word b, Word c, Word d)
             show_phial_visual(owner, position, aed->row >= AED_ELEMENT_ROW ? PHIAL_AED_ELEMENT : PHIAL_AED_IMPACT);
         }
     }
+    apply_over_shell(shell);
     return result;
 }
 
@@ -338,6 +377,7 @@ static Word phial_activate(Word shell, Word b, Word c, Word d)
         if (hit->full)
             FIELD(uint16_t, shell, PHIAL_FIXED_DAMAGE) = (5u * FIELD(uint16_t, shell, PHIAL_FIXED_DAMAGE) + 2) / 4;
         cb_impact_morph = saved;
+        apply_over_shell(shell);
         return result;
     }
 
@@ -368,6 +408,7 @@ static Word phial_activate(Word shell, Word b, Word c, Word d)
             }
         }
     }
+    apply_over_shell(shell);
     return result;
 }
 

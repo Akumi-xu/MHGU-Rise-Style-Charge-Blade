@@ -65,7 +65,7 @@ static enum CbDischargePhase discharge_phase(Word actor)
         !cb_skill_level(CB_DISCHARGE_GUARD)) return CB_DG_NONE;
     if (release_active(actor)) {
         switch (release_stage) {
-        case RELEASE_AXE_CUE: case RELEASE_SWORD_CUE: case RELEASE_ED2_CUE: case RELEASE_WINDUP:
+        case RELEASE_QUICK: case RELEASE_AXE_CUE: case RELEASE_SWORD_CUE: case RELEASE_ED2_CUE: case RELEASE_WINDUP:
             return CB_DG_START;
         case RELEASE_AED: case RELEASE_SAED: {
             bool super = release_stage == RELEASE_SAED;
@@ -238,7 +238,7 @@ static void air_hit(Word actor, float frame)
         }
         if (air_index == AIR_SWORD && air_shell_pending && resolve_sword_phial(actor))
             air_shell_pending = false;
-        if (air_index == AIR_AED && air_shell_pending && resolve_aed_phial(actor, false))
+        if (air_index == AIR_AED && air_shell_pending && paid_attached(actor,air_over,true,false))
             air_shell_pending = false;
     }
     unsigned end = air_early ? air_motion->early_end : air_motion->hit_end;
@@ -259,7 +259,7 @@ static void air_hit(Word actor, float frame)
     air_hit_live = air_hit_started = true;
     air_shell_pending = air_index == AIR_SWORD && sword_buff_active(actor);
     if (air_index == AIR_AED && air_has_phials && FIELD(uint8_t, actor, LOADED_PHIALS)) {
-        change_phials(actor, -1);
+        air_over=change_phials(actor,-1)!=0;
         air_shell_pending = true;
     }
 }
@@ -460,8 +460,8 @@ static void commit_saed_slam(Word actor)
         air_burst_done = true;
         unsigned phials = expansion_count(actor);
         if (phials) {
-            change_phials(actor, -(int)phials);
-            start_saed_phials(actor, phials, SAED_AIR);
+            unsigned over=change_phials(actor,-(int)phials);
+            start_saed_phials(actor,phials,SAED_AIR,over);
         }
     }
 }

@@ -74,8 +74,11 @@ static Word sword_buff_actor;
 static float sword_buff_left;
 static struct BladeEntryTurn sword_pressure_turn;
 static bool pressure_burst_pending;
-static bool charge_torso_pending;
+static bool charge_flash_pending, shield_paid;
 static bool emit_sword_charge_flash(Word actor);
+static void red_edge_contact(Word actor);
+
+enum { SWORD_CHARGE_READY = 37 };
 static unsigned sword_load_action(Word actor);
 static bool pressure_follow(Word actor, unsigned follow);
 
@@ -156,7 +159,8 @@ static bool bind_sword_blended(Word actor, enum SwordMove move, float start, uns
     sword_slot = bound;
     sword_actor = actor;
     sword_move = move;
-    charge_torso_pending = move == SWORD_CHARGE_START;
+    charge_flash_pending = move == SWORD_CHARGE_START;
+    shield_paid = false;
     sword_buffer = 0;
     sword_link = (struct InputLink){0};
     sword_hits_started = 0;
@@ -231,10 +235,10 @@ static bool update_sword_charge(Word actor, float frame)
     if (sword_move == SWORD_CHARGE_CUE) {
         if (frame >= 26.f) next_sword_at(actor, SWORD_CHARGE_START, 28.f);
     } else if (sword_move == SWORD_CHARGE_START) {
-        if (charge_torso_pending && frame >= 37.f && emit_sword_charge_flash(actor))
-            charge_torso_pending = false;
+        if (charge_flash_pending && frame >= SWORD_CHARGE_READY && emit_sword_charge_flash(actor))
+            charge_flash_pending = false;
         if (!held && frame >= 10.f)
-            next_sword(actor, frame >= 37.f ? SWORD_DOUBLE : SWORD_SHORT);
+            next_sword(actor, frame >= SWORD_CHARGE_READY ? SWORD_DOUBLE : SWORD_SHORT);
         else if (frame >= 50.f)
             next_sword(actor, SWORD_CHARGE_HOLD);
     } else if (frame >= 40.f) {
@@ -275,8 +279,10 @@ static void update_sword_hit(Word actor, const struct SwordMotion *motion, float
         play_blade_rumble(actor, rumble_condensed);
     }
     if (sword_phial_pending && FIELD(uint16_t, actor, HIT_ID) == sword_hit_id &&
-        FIELD(uint8_t, actor, HIT_ENABLE) && resolve_sword_phial(actor))
+        FIELD(uint8_t, actor, HIT_ENABLE) && resolve_sword_phial(actor)) {
         sword_phial_pending = false;
+        if (sword_buff_active(actor) && sword_move!=SWORD_SHIELD) red_edge_contact(actor);
+    }
     for (unsigned i = 0; i < 2; ++i) {
         const struct WeaponHit *hit = &motion->hits[i];
         unsigned bit = 1u << i;

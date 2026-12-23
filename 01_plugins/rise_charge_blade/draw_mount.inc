@@ -306,6 +306,10 @@ static void blend_back_air_axe_join(Word actor, unsigned hand, float frame, stru
 static void set_draw_mount(Word object, Word actor, unsigned part, unsigned joint,
     const struct DrawMountPose *pose);
 
+#if defined(CB_EXPANSION_MOUNTS) && !defined(RISE_LS_ITEMS)
+static void align_pressure_blade(Word actor,const struct DrawMountPose *pose);
+static void align_dash_wheel(Word actor,unsigned joint,const struct DrawMountPose *pose);
+#endif
 static void apply_draw_mount(Word object, Word actor, unsigned part, const struct DrawMountClip *clip, float frame)
 {
     if (!(frame >= 0.f)) return;
@@ -468,6 +472,12 @@ static void apply_draw_mount(Word object, Word actor, unsigned part, const struc
     remember_mount_basis(actor, part, (const float *)(uintptr_t)wrist);
 
     set_draw_mount(object, actor, part, hand == 0 ? 8 : 12, &pose);
+#if defined(CB_EXPANSION_MOUNTS) && !defined(RISE_LS_ITEMS)
+    if (!part && !hand && clip>=&mount_clips[443] && clip<=&mount_clips[445])
+        align_pressure_blade(actor,&pose);
+    if (part==1 && airdash_bound(actor))
+        align_dash_wheel(actor,hand ? 12 : 8,&pose);
+#endif
 }
 
 static void set_draw_mount(Word object, Word actor, unsigned part, unsigned joint,

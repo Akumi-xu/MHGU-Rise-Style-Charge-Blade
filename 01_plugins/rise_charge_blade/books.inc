@@ -1,19 +1,21 @@
 #include "cb_skill_ids.h"
 
-/* Silkbinds and Sliding Slash are per scroll. Shoulder controls and skill
+/* Silkbinds, reload follow-ups and Sliding Slash are per scroll. Shoulder controls and skill
  * levels are per hunter. Equipment choices are carried by the style tag. */
 enum { BOOK_CHARACTERS = 3, BOOK_SLOTS = 2, BOOK_MAGIC = 0x33424352,
     BOOK_V2_MAGIC = 0x32424352, LEGACY_MAGIC = 0x31424352 };
 struct SkillPage { uint8_t skill[BOOK_SLOTS]; };
 /* Keep the original 20-byte RCB3 prefix. Bits 0..5 are Sliding Slash, 6..8
  * are shoulder controls, 9..26 are three two-bit levels per hunter.
- * The optional extension adds two more two-bit levels per hunter. */
+ * The optional extension adds two more two-bit levels per hunter.
+ * Extra bits 12..17 select shield thrust on each hunter/scroll. */
 enum {
     BOOK_SPLIT = BOOK_SLOTS + 1, BOOK_SPLIT_BIT = BOOK_CHARACTERS * 2,
-    BOOK_SKILL_SLOT = BOOK_SPLIT + 1, BOOK_SKILL_BIT = BOOK_SPLIT_BIT + BOOK_CHARACTERS,
+    BOOK_RELOAD_SLOT = BOOK_SPLIT + 1, BOOK_SKILL_SLOT = BOOK_RELOAD_SLOT + 1, BOOK_SKILL_BIT = BOOK_SPLIT_BIT + BOOK_CHARACTERS,
     BOOK_BASE_SKILLS = CB_DEFENSE_GRINDER, BOOK_EXTRA_SKILLS = CB_SKILL_COUNT - BOOK_BASE_SKILLS,
     BOOK_OPTION_BITS = BOOK_SKILL_BIT + BOOK_CHARACTERS * BOOK_BASE_SKILLS * 2,
-    BOOK_EXTRA_BITS = BOOK_CHARACTERS * BOOK_EXTRA_SKILLS * 2, BOOK_SKILL_LIMIT = 3
+    BOOK_RELOAD_BIT = BOOK_CHARACTERS * BOOK_EXTRA_SKILLS * 2,
+    BOOK_EXTRA_BITS = BOOK_RELOAD_BIT + 2 * BOOK_CHARACTERS, BOOK_SKILL_LIMIT = 3
 };
 _Static_assert(BOOK_OPTION_BITS == 27 && BOOK_EXTRA_BITS < 32, "RCB3 option layout");
 struct SkillSave { Word magic; struct SkillPage pages[BOOK_CHARACTERS][2]; Word options, extra; };
@@ -124,6 +126,7 @@ static unsigned book_selection(unsigned page, unsigned slot)
     unsigned c = book_character();
     if (c >= BOOK_CHARACTERS || !load_skills()) return 0;
     if (slot >= BOOK_SKILL_SLOT) return saved_skill_level(c, slot - BOOK_SKILL_SLOT);
+    if (slot == BOOK_RELOAD_SLOT) return (skill_save.extra >> (BOOK_RELOAD_BIT + 2 * c + page)) & 1u;
     if (slot == BOOK_SPLIT) return !!(skill_save.options & (1u << (BOOK_SPLIT_BIT + c)));
     if (slot == BOOK_SLOTS) return !!(skill_save.options & (1u << (2 * c + page)));
     return skill_save.pages[c][page].skill[slot] - (slot ? SILK_COUNTER : SILK_ADVANCE);
@@ -160,6 +163,9 @@ static bool write_book_selection(unsigned page, unsigned slot, unsigned value)
         unsigned skill = slot - BOOK_SKILL_SLOT, shift = book_skill_shift(c, skill);
         Word *bits = skill < BOOK_BASE_SKILLS ? &next.options : &next.extra;
         *bits = (*bits & ~(3u << shift)) | (value << shift);
+    } else if (slot == BOOK_RELOAD_SLOT) {
+        Word mask = 1u << (BOOK_RELOAD_BIT + 2 * c + page);
+        next.extra = (next.extra & ~mask) | (value ? mask : 0);
     } else if (slot >= BOOK_SLOTS) {
         Word mask = 1u << (slot == BOOK_SPLIT ? BOOK_SPLIT_BIT + c : 2 * c + page);
         next.options = (next.options & ~mask) | (value ? mask : 0);
@@ -185,6 +191,11 @@ static bool book_slide_enabled(Word actor)
     unsigned c = book_character();
     if (!actor || c >= BOOK_CHARACTERS || !load_skills()) return false;
     return !(skill_save.options & (1u << (2 * c + page)));
+}
+
+static bool book_reload_thrust(Word actor)
+{
+    return book_selection(actor == scroll_book_actor && scroll_blue, BOOK_RELOAD_SLOT);
 }
 
 static void update_book_arts(Word actor)

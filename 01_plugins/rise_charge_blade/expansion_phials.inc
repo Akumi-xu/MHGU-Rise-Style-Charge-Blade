@@ -1,19 +1,41 @@
 static struct {
     Word actor;
-    float time, gauge_fraction, auto_fraction, boost_left, ring_age;
-    unsigned ring_level;
+    float time, gauge_fraction, auto_fraction, boost_left, entry_left, ring_age;
+    unsigned ring_level, chain_rank;
+    float flash;
     bool enhanced;
-    unsigned original_capacity, original_level;
+    unsigned original_capacity, original_level, over;
+    float over_flash;
     float original_time;
     bool extended, boosted;
 } recovery;
-static Word expansion_meter;
+static Word expansion_meter, boost_icon;
 
 /* Only a paid five-phial release grants this window. Neither the GU
    Limit Break art nor a longer passive recovery timer qualifies. */
 static bool five_phial_active(Word actor)
 {
     return actor && recovery.actor==actor && recovery.boosted && recovery.boost_left>0.f;
+}
+
+/* Entry grants the branches, never the five-phial capacity or passive gain. */
+static bool boost_routes_active(Word actor)
+{
+    return five_phial_active(actor) || (actor && recovery.actor==actor && (recovery.entry_left>0.f || recovery.chain_rank));
+}
+
+static void grant_boost_energy(Word actor)
+{
+    unsigned energy=FIELD(Word,actor,SWORD_GAUGE);
+    if (energy<100) FIELD(Word,actor,SWORD_GAUGE)=energy>70 ? 100 : energy+30;
+}
+
+static void start_entry_boost(Word actor)
+{
+    recovery.entry_left=1800.f;
+    recovery.chain_rank=0;
+    recovery.flash=15.f;
+    grant_boost_energy(actor);
 }
 
 static void end_clash_rate(Word actor);
@@ -27,6 +49,7 @@ static bool expansion_release_input(Word actor, bool super, float frame);
 static bool expansion_aed_input(Word actor, float frame);
 static bool expansion_axe_input(Word actor, float frame);
 static bool expansion_recoil_input(Word actor, float frame);
+static bool expansion_light_armor(Word actor, float frame);
 static bool expansion_armor(Word actor, float frame);
 static bool expansion_counter(Word actor, float frame);
 static unsigned expansion_direction(Word actor);
@@ -46,9 +69,56 @@ static unsigned expansion_count(Word actor)
     return FIELD(uint8_t, actor, 0x2b82);
 }
 
-static void change_phials(Word actor, int delta)
+/* Charged bottles form a prefix, always spent first. Capacity loss trims
+   the opposite end and never counts as paying for an attack. */
+/* Only shells made inside a paid attack inherit its charge. */
+static Word over_spawn_actor;
+static bool release_over, axe_over, air_over;
+
+static bool paid_attached(Word actor, bool over, bool aed, bool counter)
 {
+    Word prior=over_spawn_actor;
+    over_spawn_actor=over ? actor : 0;
+    bool done=aed ? resolve_aed_phial(actor,counter) : resolve_axe_phial(actor);
+    over_spawn_actor=prior;
+    return done;
+}
+
+static bool paid_area(Word actor,const float point[3],enum PhialProfile profile,bool over)
+{
+    Word prior=over_spawn_actor;
+    over_spawn_actor=over ? actor : 0;
+    bool ok=spawn_phial_at(actor,point,profile);
+    over_spawn_actor=prior;
+    return ok;
+}
+
+static unsigned over_count(Word actor)
+{
+    if (!actor || recovery.actor!=actor) return 0;
+    unsigned n=expansion_count(actor);
+    return recovery.over<n ? recovery.over : n;
+}
+
+static unsigned change_phials(Word actor, int delta)
+{
+    unsigned before=expansion_count(actor), over=over_count(actor);
     if (delta) call(0x2ad4f4, actor, (Word)delta, 0, 0);
+    unsigned after=expansion_count(actor);
+    unsigned paid=after<before ? before-after : 0;
+    if (paid>over) paid=over;
+    if (actor==recovery.actor) recovery.over=over-paid;
+#ifdef RISE_CB_TRACE_FEEDBACK
+    forge_log(1,"[rise-cb] Stock %u/%u -> %u/%u paid %u",before,over,after,over-paid,paid);
+#endif
+    return paid;
+}
+
+static bool can_fill_phials(Word actor)
+{
+    unsigned cap=expansion_capacity(actor);
+    return cap && (expansion_count(actor)<cap ||
+        (actor==recovery.actor && over_count(actor)<cap && expansion_enabled(actor)));
 }
 
 static void expansion_set_capacity(Word actor, bool ten)
@@ -71,7 +141,9 @@ static void expansion_set_capacity(Word actor, bool ten)
         FIELD(Word, actor, LIMIT_LEVEL) = expired ? 0 : recovery.original_level;
         FIELD(float, actor, LIMIT_TIMER) = expired ? 0.f : recovery.original_time;
         FIELD(uint8_t, actor, PHIAL_CAPACITY) = cap;
-        if (expansion_count(actor) > cap) change_phials(actor, (int)cap - (int)expansion_count(actor));
+        if (expansion_count(actor)>cap)
+            call(0x2ad4f4,actor,(Word)((int)cap-(int)expansion_count(actor)),0,0);
+        recovery.over=over_count(actor);
     }
     recovery.extended = ten;
 }
@@ -88,22 +160,37 @@ static float quick_reload_rate(Word actor)
     return 1.f;
 }
 
-static void expansion_charge(Word actor, bool large)
+static unsigned expansion_charge(Word actor, bool large)
 {
     /* GU checks Load Up and its compound equivalent on both load tiers.
        The native phial update clamps the added amount to the active limit. */
     bool up = call(0x2864c4, actor, 0x89, 0, 0) || call(0x2864c4, actor, 0x134, 0, 0);
-    change_phials(actor, large ? (up ? 10 : 5) : (up ? 5 : 3));
-    FIELD(Word, actor, SWORD_GAUGE) = 0;
+    if (!can_fill_phials(actor)) return 0;
+    unsigned amount=large ? (up ? 10 : 5) : (up ? 5 : 3);
+    unsigned cap=expansion_capacity(actor), before=expansion_count(actor);
+    if (before>cap) return 0;
+    unsigned space=cap-before;
+    if (space) change_phials(actor,amount<space ? amount : space);
+    unsigned added=expansion_count(actor)-before;
+    if (amount>space && added==space && recovery.actor==actor && expansion_enabled(actor)) {
+        unsigned over=over_count(actor), extra=amount-space;
+        if (extra>cap-over) extra=cap-over;
+        recovery.over=over+extra;
+        if (extra) recovery.over_flash=10.f;
+        added+=extra;
+    }
+    if (added) FIELD(Word, actor, SWORD_GAUGE) = 0;
+#ifdef RISE_CB_TRACE_FEEDBACK
+    forge_log(1,"[rise-cb] Load %u stock %u over %u cap %u energy %u",amount,expansion_count(actor),over_count(actor),cap,FIELD(Word,actor,SWORD_GAUGE));
+#endif
+    return added;
 }
 
 /* Both full-release FSMs select the normal small/large load. A dry
-   action and an already-full magazine must leave the gauge untouched. */
+   action and a fully overcharged magazine must leave the gauge untouched. */
 static unsigned full_release_load(Word actor)
 {
-    unsigned count = expansion_count(actor);
     unsigned load = sword_load_action(actor);
-    if (count >= expansion_capacity(actor) || (load != 35 && load != 3)) return 0;
-    expansion_charge(actor, load == 35);
-    return expansion_count(actor) - count;
+    if (load != 35 && load != 3) return 0;
+    return expansion_charge(actor, load == 35);
 }

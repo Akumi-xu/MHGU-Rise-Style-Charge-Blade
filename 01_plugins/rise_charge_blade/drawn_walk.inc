@@ -7,7 +7,7 @@ enum DrawnGait {
     DRAWN_TURN_LEFT, DRAWN_TURN_RIGHT,
     DRAWN_WALK_LOOP, DRAWN_WALK_STOP, DRAWN_GAIT_COUNT,
 };
-enum { WALK_MOTION_RATE_SCALE = 0x273c, NATIVE_DRAWN_LEDGE_CLIMB = 138 };
+enum { SWORD_STOP_ENTRY = 12, WALK_MOTION_RATE_SCALE = 0x273c, NATIVE_DRAWN_LEDGE_CLIMB = 138 };
 struct DrawnWalkMotion { uint16_t slot; uint8_t length, resume, loop_frame, loop_blend; };
 #ifdef RISE_LS_ITEMS
 #include "rise_evade_gait.h"
@@ -106,6 +106,12 @@ static void set_drawn_walk_rate(Word actor)
 {
     /* The player update multiplies the animation rate by the GU group-2 scale. */
     FIELD(float, actor, WALK_MOTION_RATE_SCALE) = 1.f;
+#ifndef RISE_LS_ITEMS
+    if (!drawn_walk.sword && drawn_walk.gait >= DRAWN_STEP_LEFT && drawn_walk.gait <= DRAWN_TURN_RIGHT) {
+        set_main_motion_rate(actor, 1.5f);
+        return;
+    }
+#endif
     set_main_motion_rate(actor, 1.f);
 }
 
@@ -136,6 +142,10 @@ static bool bind_drawn_walk(Word actor, enum DrawnGait gait, float start, unsign
 #ifdef RISE_LS_ITEMS
     uint16_t previous=FIELD(uint16_t,actor,HEADING);
 #endif
+#ifndef RISE_LS_ITEMS
+    if (!drawn_walk.sword && gait >= DRAWN_STEP_LEFT && gait <= DRAWN_TURN_RIGHT && start == 0.f)
+        start = 2.f;
+#endif
     bool carry = has_drawn_walk(actor) && capture_drawn_step(actor, gait, start);
     unsigned slot = private_motion_slot(actor, source);
     if (!play_blade_motion_blended(actor, slot, start, 1.f, blend)) return false;
@@ -155,6 +165,19 @@ static bool bind_drawn_walk(Word actor, enum DrawnGait gait, float start, unsign
 #endif
     return true;
 }
+
+#ifndef RISE_LS_ITEMS
+/* GU continues steering after this update. Add a bounded turn only when
+   far outside its normal correction range, scaled by simulation time. */
+static void assist_ground_turn(Word actor)
+{
+    uint16_t facing = FIELD(uint16_t, actor, HEADING);
+    int error = (int16_t)(input_heading(actor) - facing);
+    int limit = (int)(1456.f * cb_passive_step(actor));
+    if (error > 1820 || error < -1820)
+        face_heading(actor, facing + (error > limit ? limit : error < -limit ? -limit : error));
+}
+#endif
 
 static Word update_drawn_walk(Word actor, Word b, Word c, Word d)
 {
@@ -204,6 +227,12 @@ static Word update_drawn_walk(Word actor, Word b, Word c, Word d)
     bool ended = frame >= motion->length || drawn_motion_ended(actor);
     /* GU normally returns straight to idle on neutral. The donor first plays
        the rest of its pivot or the transition to the stop animation. */
+#ifndef RISE_LS_ITEMS
+    bool steer = !weapon_commands_suppressed(actor) && !scroll_menu_open() &&
+        !forge_graphics_isMenuOpen() && !(FIELD(Word, actor, 0x2514) & 0x400);
+    if (moving && steer && (gait == DRAWN_WALK_LOOP || (gait != DRAWN_WALK_STOP && drawn_walk.sword && frame > 16.f)))
+        assist_ground_turn(actor);
+#endif
     if (moving && gait != DRAWN_WALK_STOP) {
         Word result = original_movement(actor, b, c, d);
         if (!has_drawn_walk(actor)) return result;
@@ -223,7 +252,11 @@ static Word update_drawn_walk(Word actor, Word b, Word c, Word d)
     }
     bool axe_pivot = !drawn_walk.sword && gait >= DRAWN_STEP_LEFT && gait <= DRAWN_TURN_RIGHT;
     if (gait == DRAWN_WALK_STOP) {
+#ifdef RISE_LS_ITEMS
         if (moving && frame >= 10.f) {
+#else
+        if (moving && steer) {
+#endif
             enum DrawnGait next = drawn_walk_direction(drawn_walk.sword, heading, input_heading(actor), ended);
 #ifdef RISE_LS_ITEMS
             bind_drawn_walk(actor,next,0,next==DRAWN_STEP_FORWARD?16:10,ls_drawn_start_heading(actor,next));
@@ -242,7 +275,11 @@ static Word update_drawn_walk(Word actor, Word b, Word c, Word d)
         bind_drawn_walk(actor,DRAWN_WALK_LOOP,motion->loop_frame,motion->loop_blend,input_heading(actor));
     }
 #else
-    else if (axe_pivot && ended) {
+    else if (!moving && steer && (gait == DRAWN_WALK_LOOP || frame >= 4.f)) {
+        /* The sword stop carries a long forward stride. Enter on the planted
+           foot so a brief tap doesn't continue to move the hunter. */
+        bind_drawn_walk(actor, DRAWN_WALK_STOP, drawn_walk.sword ? SWORD_STOP_ENTRY : 4.f, 8, heading);
+    } else if (axe_pivot && ended) {
         drawn_walk.actor = 0;
         request_action(actor, 1, 0);
     } else if (gait != DRAWN_WALK_LOOP && ((drawn_walk.sword && ended) ||

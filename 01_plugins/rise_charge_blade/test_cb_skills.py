@@ -14,7 +14,7 @@ src = r'''
 typedef uint32_t Word;
 #define FIELD(type, object, offset) (*(type *)(uintptr_t)((object) + (offset)))
 enum { A=0x40000,B=0x48000,EQUIP=0x52000,MAIN_MOTION_RATE=0x50c,PLAYER_MOTION_RATE=0x14b0,
-       MAIN_MOTION=0x4b4,SHIELD_TIME=0x332c,EQUIP_RECORD=0x13c4,SAW_HIT_STRIDE=0xb8,
+       MAIN_MOTION=0x4b4,PHIAL_CAPACITY=0x2b84,SHIELD_TIME=0x332c,EQUIP_RECORD=0x13c4,SAW_HIT_STRIDE=0xb8,
        PHIAL_CONTACT=0x13a8,SAED_SLAM_ROW=40,SAED_COUNTER_SLAM_ROW=41 };
 static unsigned levels[CB_SKILL_COUNT];
 static unsigned cb_skill_level(enum CbSkill s) {return levels[s];}
@@ -36,7 +36,7 @@ static bool discharge_damage;
 static Word original_airdash_hp(Word actor, Word delta, Word c, Word d) {return delta;}
 static Word original_airdash_flinch(Word actor, Word b, Word c, Word d) {return 0;}
 static Word original_hit_resistance(Word actor, Word type, Word c, Word d) {return 0;}
-static struct {unsigned mot;} ex;
+static struct {unsigned mot; bool boosted_full;} ex;
 static bool expansion_bound(Word actor){return actor==A;}
 /* CONTACT_CALLBACKS */
 static unsigned calls;
@@ -69,6 +69,15 @@ __attribute__((section(".entry"))) int run(void) {
         CHECK(expansion_armor(A,106.99f)==(mot==657 || mot==658));
         CHECK(!expansion_armor(A,107.f));
     }
+    ex.mot=657;
+    CHECK(!expansion_light_armor(A,10.f));
+    ex.boosted_full=true;
+    CHECK(expansion_light_armor(A,0.f) && expansion_light_armor(A,64.99f));
+    CHECK(!expansion_light_armor(A,65.f) && !expansion_light_armor(B,8.f));
+    ex.mot=658;
+    CHECK(expansion_light_armor(A,10.f) && !expansion_light_armor(A,65.f));
+    ex.mot=660;
+    CHECK(!expansion_light_armor(A,40.f));
     book_session.actor=sword_buff_actor=A;
     book_session.remaining[0]=sword_buff_left=90.f;
     FIELD(uint8_t,A,PHYSICS_MODE)=1;
@@ -170,8 +179,14 @@ __attribute__((section(".entry"))) int run(void) {
         CHECK(FIELD(float,A,SHIELD_TIME)==120+shield[i]);
         cb_extend_shield(A,600);
         CHECK(FIELD(float,A,SHIELD_TIME)==720+shield[i]);
-        cb_extend_shield(A,cb_power_time(9000));
-        CHECK(FIELD(float,A,SHIELD_TIME)==5*shield[i]);
+        cb_extend_shield(A,cb_power_time(12000));
+        CHECK(FIELD(float,A,SHIELD_TIME)==cb_power_time(12000));
+        FIELD(uint8_t,A,PHIAL_CAPACITY)=10;
+        cb_extend_shield(A,cb_power_time(12000));
+        CHECK(FIELD(float,A,SHIELD_TIME)==cb_power_time(24000));
+        FIELD(uint8_t,A,PHIAL_CAPACITY)=5;
+        cb_extend_shield(A,600);
+        CHECK(FIELD(float,A,SHIELD_TIME)==cb_power_time(24000));
         for(unsigned j=0;j<4;j++) {
             levels[CB_RAPID_MORPH]=i;
             levels[CB_OFFENSIVE_GUARD]=j;
@@ -259,6 +274,7 @@ src=src.replace("/* PASSIVE_CLOCKS */", "\n".join((
     function(style,"static void cb_passive_timers("))))
 armor=(cb/"airdash.inc").read_text(encoding="utf8")
 src=src.replace("/* CONTACT_CALLBACKS */",
+    function((cb/"expansion.inc").read_text(encoding="utf8"),"static bool expansion_light_armor(") + "\n" +
     function((cb/"expansion.inc").read_text(encoding="utf8"),"static bool expansion_armor(") + "\n" +
     function(armor,"static bool hunter_evade_type(") + "\n" +
     function(armor,"static bool hunter_contact_can_evade(") + "\n" +

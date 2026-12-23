@@ -1,6 +1,5 @@
 /* Private equipment and scroll effects, plus the common Rise Wirebug bank. */
 static Word wire_archive, wire_manager, wire_handle;
-static Word cb_resources[16];
 #define cb_grind_resource cb_resources[2]
 static const char *const cb_paths[]={
     "effect/cbnative/ember",
@@ -19,7 +18,18 @@ static const char *const cb_paths[]={
     "effect/cbnative/hit",
     "effect/cbnative/vent",
     "effect/cbnative/mist",
+    "effect/cbnative/edge_hit",
+    "effect/cbnative/blade",
+    "effect/cbnative/wheel",
+    "effect/cbnative/spin",
+    "effect/cbnative/steam",
+    "effect/cbnative/gather",
+    "effect/cbnative/crescent",
+    "effect/cbnative/corona",
+    "effect/cbnative/flare",
+    "effect/cbnative/temper",
 };
+static Word cb_resources[sizeof cb_paths/sizeof *cb_paths];
 static Word scroll_glow_resource[3];
 enum {
 #define SOURCE_BODY_LAYER(id, path, uid, delay, life) BODY_SRC_##id,
@@ -127,7 +137,7 @@ static const char *const expansion_light_files[] = {
 enum { EX_LIGHT_COUNT=sizeof(expansion_light_files)/sizeof(*expansion_light_files) };
 static Word expansion_lights[EX_LIGHT_COUNT];
 enum { RED_SHIELD_UID=0x3ed4, LOCK_FLASH_UID=0x3ed5 };
-static Word saw_rim_resource, vent_plume_resource, red_sword_resource, saed_impact_resource;
+static Word saw_rim_resource, vent_plume_resource, saed_impact_resource;
 static Word saed_gu_core_resource, saed_gu_electric_resource;
 static Word shield_spark_resource, sword_charge_spark_resource, red_sword_start_resource, vent_throat_resource;
 #include "shield_phial_fx.h"
@@ -136,7 +146,7 @@ enum { SAW_RIM_UID = 0x3e70, VENT_PLUME_UID, SAED_IMPACT_UID, SAED_ELEMENT_UID }
 enum { SAED_GU_CORE_UID = 0x3ec0, SAED_GU_ELECTRIC_UID };
 enum { SWAP_RED_UID = 0x3e79, SWAP_BLUE_UID, REDIRECTION_GLOW_UID, SWAP_FLASH_UID, REDIRECTION_FLASH_UID };
 enum { SWAP_ARC_UID = 0x3e7e, SWAP_WAKE_UID, STEAM_PLUME_UID = 0x3e89, STEAM_CORE_UID };
-enum { RED_SWORD_UID = 0x3e80, CPP_CHARGE_RING_UID = SW_UID_GUARD };
+enum { CPP_CHARGE_RING_UID = SW_UID_GUARD };
 enum { SHIELD_SPARK_UID = 0x3e82 };
 enum { SWORD_CHARGE_SPARK_UID = 0x3ec2, RED_SWORD_START_UID, SCROLL_EVADE_MOTES_UID };
 enum { VENT_THROAT_UID = TORSO_FLASH_UID + TORSO_COUNT, EQUIPMENT_SPARK_UID };
@@ -208,7 +218,6 @@ static bool load_wire_fx(void)
         if (wire_path_matches(object, "effect/rise_cb/rotor_hot")) rotor_tip_resource[0] = object;
         if (wire_path_matches(object, "effect/rise_cb/rotor_red")) rotor_tip_resource[1] = object;
         if (wire_path_matches(object, "effect/rise_cb/discharge_plume")) vent_plume_resource = object;
-        if (wire_path_matches(object, "effect/rise_cb/red_sword")) red_sword_resource = object;
         if (wire_path_matches(object, "effect/rise_cb/shield_spark")) shield_spark_resource = object;
         if (wire_path_matches(object, "effect/rise_cb/sword_charge_spark")) sword_charge_spark_resource = object;
         if (wire_path_matches(object, "effect/rise_cb/red_sword_start")) red_sword_start_resource = object;
@@ -235,24 +244,36 @@ static bool load_wire_fx(void)
     return true;
 }
 
-static Word emit_group2_fx(Word actor, Word handle, const float point[3], unsigned uid)
+static Word emit_blade_pel(Word actor, Word handle, const float point[3], unsigned uid)
 {
+    if (!point && FIELD(Word,actor,0xfd4)!=actor) return 0;
     uint8_t storage[0x110] __attribute__((aligned(16)));
     Word request = (Word)(uintptr_t)storage;
     call(0x40b10, request, 0, 0, 0);
     FIELD(Word, request, 8) = 2;
     /* Match LS stock_body_emit for the scroll and Redirection requests. */
     bool pose = handle == shared_handle && uid >= SW_UID_AIKI;
-    FIELD(Word, request, 20) |= pose ? 3u : 1u;
+    if (point) FIELD(Word, request, 20) |= pose ? 3u : 1u;
     if (pose)
         for (unsigned i=0; i<3; ++i) FIELD(float,request,48+4*i)=0.f;
-    for (unsigned i = 0; i < 3; ++i) FIELD(float, request, 32 + 4 * i) = point[i];
-    FIELD(Word, request, 44) = 0;
+    if (point) {
+        for (unsigned i = 0; i < 3; ++i) FIELD(float, request, 32 + 4 * i) = point[i];
+        FIELD(Word, request, 44) = 0;
+    } else {
+        /* Resolve the PEL joint through the hunter's parent interface. */
+        FIELD(Word,request,0x1c)|=2;
+        FIELD(Word,request,0xd0)=actor+0xfd0;
+    }
     typedef Word (*Spawn)(Word, Word, Word, Word, Word, Word);
     Spawn spawn = (Spawn)(uintptr_t)FIELD(Word, FIELD(Word, actor, 0), 0x138);
-    Word proof = spawn(actor, handle, 2, uid, request, FIELD(Word, actor, 0x3310));
+    Word proof = spawn(actor, handle, point ? 2 : 1, uid, request, FIELD(Word, actor, 0x3310));
     call(0x40b50, request, 0, 0, 0);
     return proof;
+}
+
+static Word emit_group2_fx(Word actor, Word handle, const float point[3], unsigned uid)
+{
+    return emit_blade_pel(actor,handle,point,uid);
 }
 
 static bool is_wirebug_effect(Word effect)
@@ -380,7 +401,7 @@ static void draw_wirebug_glow(Word generator, Word render, Word pass, Word outpu
             for (unsigned sample = 0; sample < 2; ++sample)
                 for (unsigned i = 0; i < 3; ++i)
                     FIELD(float, particle, 0x20 + 16 * sample + 4 * i) = point[i];
-            bool breathing = resource == red_shield_resource || resource == red_sword_resource || resource == saw_rim_resource;
+            bool breathing = resource == red_shield_resource || resource == saw_rim_resource;
             if ((breathing || guard_scale[0] != 1.f || guard_scale[1] != 1.f) &&
                 FIELD(uint8_t, generator, 0x46) == 0) {
                 if (breathing) {

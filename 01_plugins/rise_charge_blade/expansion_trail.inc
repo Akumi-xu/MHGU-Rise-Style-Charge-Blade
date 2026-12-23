@@ -56,12 +56,14 @@ static void ex_swing_trail(Word actor)
             for (unsigned j=0;j<3;j++) trail.tip[k][j]=trail.tip[k-1][j];
         for (unsigned j=0;j<3;j++) trail.tip[0][j]=tip[j];
     }
-    unsigned duration=sword ? 3 : 8;
+    bool twin=sword && sword_active(actor) && sword_move==SWORD_DOUBLE;
+    bool second=twin && frame>=sword_motions[SWORD_DOUBLE].hits[1].start;
+    unsigned duration=sword ? (second ? 4 : 3) : 8;
     bool active=FIELD(uint8_t,actor,HIT_ENABLE) && FIELD(float,actor,WEAPON_HIT_TIME_LEFT)>0.f;
     if (active) trail.tail=(float)duration;
     else trail.tail-=dt;
     if (trail.count<2 || trail.tail<=0.f) goto clear;
-    float limit=(sword ? 3.f : 12.f)*(trail.tail/duration);
+    float limit=(sword ? (second ? 4.5f : 3.f) : 12.f)*(trail.tail/duration);
     if (limit>trail.count-1) limit=trail.count-1;
     float span=0.f;
     for (unsigned n=0;n<13;n++) {
@@ -89,8 +91,12 @@ static void ex_swing_trail(Word actor)
     set_wire_path(WIRE_LINE_SWING,actor,trail.path,sword ? BRUSH_EX_EDGE : BRUSH_EX_AXE);
     bool hot=!airdash_bound(actor) && (sword ? sword_buff_active(actor) && sword_active(actor) :
         axe_active(actor) && (axe_loaded || saw_buff_active(actor)));
-    set_wire_path(WIRE_LINE_SWING+1,actor,trail.path,hot ? (sword ? BRUSH_HOT_SWORD : BRUSH_HOT_AXE) :
-        (sword ? BRUSH_EX_ARC : BRUSH_EX_AXE_HALO));
+    enum WireLineVariant veil=hot ? (sword ? BRUSH_HOT_SWORD : BRUSH_HOT_AXE) :
+        (sword ? BRUSH_EX_ARC : BRUSH_EX_AXE_HALO);
+    if (twin && wire_line_resources[BRUSH_TWIN_FIRST])
+        veil=hot ? (second ? BRUSH_TWIN_HOT_SECOND : BRUSH_TWIN_HOT_FIRST) :
+                   (second ? BRUSH_TWIN_SECOND : BRUSH_TWIN_FIRST);
+    set_wire_path(WIRE_LINE_SWING+1,actor,trail.path,veil);
     return;
 stop:
     trail.actor=0;

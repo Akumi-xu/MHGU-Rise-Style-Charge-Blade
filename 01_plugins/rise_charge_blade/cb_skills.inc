@@ -43,10 +43,12 @@ static float cb_power_time(unsigned ticks)
 
 static void cb_extend_shield(Word actor, float addition)
 {
-    /* Recharging never scales time already owned. Firing Pin has its
-       own flat bonus but obeys the same five-phial duration ceiling. */
-    float limit = cb_power_time(5 * 1800);
+    /* A reduced bottle limit cannot shorten time already granted. */
+    unsigned cap=FIELD(uint8_t,actor,PHIAL_CAPACITY);
+    if (cap<5 || cap>10) cap=5;
+    float limit=cb_power_time(cap*2400);
     float old = FIELD(float, actor, SHIELD_TIME);
+    if (old>=limit) return;
     float next = (old > 0.f ? old : 0.f) + addition;
     FIELD(float, actor, SHIELD_TIME) = next < limit ? next : limit;
 }

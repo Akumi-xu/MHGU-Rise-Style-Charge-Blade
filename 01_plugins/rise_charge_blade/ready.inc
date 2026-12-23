@@ -35,12 +35,7 @@ static enum ReadyPhase ready_phase;
 static bool ready_started_sword;
 static unsigned ready_buffer;
 static struct CommandChord ready_morph_chord;
-static struct {
-    struct CommandChord chord;
-    unsigned keys;
-    uint16_t aim;
-    bool direction, transform;
-} ready_ex;
+static struct CommandChord ready_release_chord;
 static uint16_t ready_roll_heading, ready_element_heading, ready_rush_heading;
 
 static bool contains_ready_motions(Word actor)
@@ -90,8 +85,8 @@ static bool ready_stage(Word actor, enum ReadyPhase phase)
         return false;
     }
     ready_phase = phase;
-    ready_ex=(__typeof__(ready_ex)){0};
     ready_buffer = 0;
+    if (phase != READY_SUCCESS_AXE) ready_release_chord = (struct CommandChord){0};
     ready_morph_chord = (struct CommandChord){0};
     return true;
 }
@@ -138,9 +133,10 @@ static void buffer_ready(Word actor, const struct ReadyMotion *motion, float fra
         ready_roll_heading = action_input_heading(actor);
     }
     if ((pressed & BUTTON_A) && ready_before(&motion->element, frame)) {
-        bool moving = directional && book_slide_enabled(actor);
-        ready_buffer |= 1u << (moving ? READY_ELEMENT_ONE : READY_ELEMENT_TWO);
-        if (moving) ready_element_heading = action_input_heading(actor);
+        /* Sunbreak 4616/4621/4622/4628: direction+A is the ED I bridge,
+           independent of the scroll's optional moving attacks. */
+        ready_buffer |= 1u << (directional ? READY_ELEMENT_ONE : READY_ELEMENT_TWO);
+        if (directional) ready_element_heading = action_input_heading(actor);
     }
     if ((pressed & BUTTON_X) && !((held & weapon) && ready_phase == READY_SUCCESS_SWORD) &&
         ready_before(&motion->slash, frame)) {
@@ -220,57 +216,6 @@ static bool commit_ready_transition(Word actor, const struct ReadyMotion *motion
     return false;
 }
 
-/* CAXE 183 (the hit) and 170 (its follow-through). Neutral A/X and
-   direction+A/X are distinct. Let a second face button complete X+A. */
-static bool ready_success_input(Word actor,float frame)
-{
-    bool hit=ready_phase==READY_SUCCESS;
-    if ((!hit && ready_phase!=READY_SUCCESS_AXE && ready_phase!=READY_SUCCESS_SWORD) ||
-        !expansion_enabled(actor) || weapon_commands_suppressed(actor)) return false;
-    unsigned xa=BUTTON_X|BUTTON_A;
-    unsigned held=FIELD(uint16_t,actor,HUNTER_HELD);
-    unsigned fresh=FIELD(uint16_t,actor,HUNTER_PRESSED)&xa;
-    unsigned recent=recent_chord_press(actor,&ready_ex.chord,held);
-    if (fresh && !(held & weapon_button())) {
-        bool both=(held&(fresh|recent))==xa;
-        bool dir=FIELD(uint16_t,actor,STICK_MAGNITUDE)>=50 &&
-            (fresh!=BUTTON_A || both || book_slide_enabled(actor));
-        float start=fresh==BUTTON_A ? (dir ? 10.f : 5.f) : (dir ? 5.f : 10.f);
-        if (both || !hit || frame>=start) {
-            ready_ex.keys=both ? xa : fresh;
-            ready_ex.aim=action_input_heading(actor);
-            ready_ex.direction=dir;
-        }
-        remember_chord_press(&ready_ex.chord,fresh);
-    }
-    if (!ready_ex.keys) return false;
-    if (ready_ex.keys==xa) {
-        if (hit && frame<5.f) return true;
-        face_heading(actor,ready_ex.aim);
-        ready_actor=0;
-        follow_ground_release(actor,RELEASE_AXE_CUE,0);
-        return true;
-    }
-    if (waiting_for_chord(actor,&ready_ex.chord) &&
-        frame+command_input_step(actor)<ready_motions[ready_phase].length) return true;
-    if (ready_ex.direction) face_heading(actor,ready_ex.aim);
-    if (ready_ex.keys==BUTTON_A) {
-        if (ready_ex.direction && expansion_move(actor,0,frame,1)) {
-            cb_transform(actor,true);
-            return true;
-        }
-        set_blade_form(actor,0);
-        if (!ready_stage(actor,READY_ED2)) return false;
-        cb_transform(actor,false);
-        ready_ex.transform=true;
-        return true;
-    }
-    set_blade_form(actor,1);
-    ready_actor=0;
-    next_sword(actor,ready_ex.direction ? SWORD_RUSH : SWORD_UP);
-    return true;
-}
-
 static bool commit_ready(Word actor, const struct ReadyMotion *motion, float frame)
 {
     bool axe_hold = ready_phase == READY_AXE_HOLD;
@@ -279,12 +224,32 @@ static bool commit_ready(Word actor, const struct ReadyMotion *motion, float fra
     if (!axe_hold && !sword_recovery && commit_ready_roll(actor, motion, frame)) return true;
     if (!axe_hold && commit_ready_swap(actor, motion, frame)) return true;
 
+    /* Only MOT183 and its axe continuation confirm a light block.
+       Require two fresh edges so a held Silkbind A cannot arm the GP. */
+    if (ready_phase == READY_SUCCESS || ready_phase == READY_SUCCESS_AXE) {
+        unsigned held = FIELD(uint16_t, actor, HUNTER_HELD);
+        if (weapon_commands_suppressed(actor) || (held & weapon_button())) {
+            ready_release_chord = (struct CommandChord){0};
+        } else {
+            unsigned xa = BUTTON_X | BUTTON_A;
+            unsigned fresh = FIELD(uint16_t, actor, HUNTER_PRESSED) & held & xa;
+            unsigned recent = recent_chord_press(actor, &ready_release_chord, held);
+            if (fresh && (fresh | recent) == xa) {
+                ready_actor = 0;
+                if (!five_guard_release(actor, 0)) follow_ground_release(actor, RELEASE_AXE_CUE, 0);
+                return true;
+            }
+            remember_chord_press(&ready_release_chord, fresh);
+            if (waiting_for_chord(actor, &ready_release_chord) &&
+                frame + FIELD(float, actor, 0x1c) < motion->length) return true;
+        }
+    }
+
     unsigned buffer = ready_buffer;
     unsigned elements = (1u << READY_ELEMENT_ONE) | (1u << READY_ELEMENT_TWO);
-    if (ready_success_input(actor,frame)) return true;
+    /* The original stance checks the element routes before sword attacks. */
     if (frame >= motion->element.start && (buffer & elements)) {
         bool first = (buffer & (1u << READY_ELEMENT_ONE)) != 0;
-        if (first && expansion_move(actor,0,frame,ex_direction_from(actor,ready_element_heading))) return true;
         if (first) ready_face(actor, 8192); /* The source caps this turn at 45 degrees. */
         set_blade_form(actor, 0);
         return ready_stage(actor, first ? READY_ED1 : READY_ED2);
@@ -363,7 +328,6 @@ static Word update_ready_guard(Word actor, Word b, Word c, Word d)
     case READY_ED2:
         ready_actor = 0;
         if (ready_phase == READY_ED1) next_axe_at(actor, AXE_ELEMENT_ONE, 36.f);
-        else if (ready_ex.transform) next_transform_axe(actor, AXE_ELEMENT_TWO, 47.f);
         else next_axe_at(actor, AXE_ELEMENT_TWO, 47.f);
         break;
     default:

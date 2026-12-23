@@ -99,7 +99,7 @@ static bool bind_axe_blended(Word actor, enum AxeMove move, float start, unsigne
     axe_jump_recovery = move == AXE_SMASH && start == AXE_JUMP_RECOVERY_START;
     axe_loaded = (move == AXE_ELEMENT_ONE || move == AXE_ELEMENT_TWO) &&
         FIELD(uint8_t, actor, 0x2b82) != 0;
-    if (axe_loaded) change_phials(actor, -1);
+    axe_over=axe_loaded && change_phials(actor,-1);
     if (axe_move == AXE_SAW_CUT) {
         if (FIELD(Word, actor, CB_FORM)) set_blade_form(actor, 0);
         set_saw_buff(actor);
@@ -192,7 +192,7 @@ static void update_axe_hit(Word actor, const struct AxeMotion *motion, float fra
     /* The native spawner waits for a real contact in the active hit work.
      * It returns zero when this hit's phial has been handled. */
     if (axe_phial_pending && FIELD(uint16_t, actor, HIT_ID) == axe_hit_id &&
-        FIELD(uint8_t, actor, HIT_ENABLE) && resolve_axe_phial(actor))
+        FIELD(uint8_t, actor, HIT_ENABLE) && paid_attached(actor,axe_over,false,false))
         axe_phial_pending = false;
 
     if (axe_next_hit) {

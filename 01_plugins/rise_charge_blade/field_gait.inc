@@ -131,8 +131,12 @@ static bool field_allow_light_walk(Word actor)
         return true;
     unsigned stick = FIELD(uint16_t, actor, STICK_MAGNITUDE);
     if (stick < FIELD_STICK_MIN || stick >= FIELD_STICK_RUN) return false;
+#ifndef RISE_LS_ITEMS
+    return true;
+#else
     float frame = FIELD(float, actor, MAIN_FRAME), previous = field_gait.stride_frame;
     return frame == 0.f || frame < previous || (previous < 26.f && frame >= 26.f);
+#endif
 }
 
 static void enter_field_gait(Word actor, unsigned action, float first, unsigned blend)
@@ -178,8 +182,16 @@ static void bind_field_gait(Word actor, Word *motion, Word *flags, float *blend,
             first = field_gait.entry_frame;
             mix = field_gait.entry_blend;
         } else if (previous == FIELD_RUN_LOOP || field_dash_loop(previous)) {
+#ifndef RISE_LS_ITEMS
+            /* Map the same supporting foot into the walk, without locking
+               a partial stick behind the 93-frame deceleration clip. */
+            source = FIELD_WALK_LOOP;
+            first = frame * (71.f / 51.f);
+            mix = 10;
+#else
             source = frame >= 26.f ? FIELD_BRAKE_RIGHT : FIELD_BRAKE_LEFT;
             mix = 20;
+#endif
         } else if (previous == FIELD_WALK_LOOP) {
             source = FIELD_WALK_LOOP;
             first = frame;
@@ -227,6 +239,14 @@ static void bind_field_gait(Word actor, Word *motion, Word *flags, float *blend,
         else if (previous) source = FIELD_RUN_STOP;
     }
     if (!source || !contains_motion_set(actor, &source, 1)) return;
+#ifndef RISE_LS_ITEMS
+    /* Keep the directional start. Skip the nearly stationary lead-in, never
+       the stride carried from a landing, sheathe, or a run/dash change. */
+    if (field_start_family(source) < 4 && previous_family >= 4 && first == 0.f) {
+        first = 5.f;
+        mix = 8;
+    }
+#endif
     unsigned alias = private_motion_slot(actor, source);
     field_gait.actor = actor;
     field_gait.source = source;
@@ -294,6 +314,9 @@ static void select_field_dash_clip(Word actor)
 static void set_field_gait_rate(Word actor)
 {
     float speed = field_loop_rate(actor);
+#ifndef RISE_LS_ITEMS
+    if (field_start_family(field_gait.source) < 4) speed *= 1.25f;
+#endif
     set_main_motion_rate(actor, speed);
     FIELD(float, actor, 0x14b4) = speed;
 }
@@ -349,6 +372,31 @@ static Word update_ground_movement(Word actor, Word b, Word c, Word d)
     if (FIELD(uint8_t, actor, PHYSICS_MODE) || !combat_active(actor))
         return original_movement(actor, b, c, d);
 
+#ifndef RISE_LS_ITEMS
+    /* Native 2:3 only waits for MotionEnd. A new stick command during
+       this 40-55 frame stop used to be lost. Only restart our own clips,
+       through GU's normal action entry, with the current stick and stamina. */
+    /* GU initializes its dash command delay to 30. Keep that delay for
+       attacks and walk changes, but never use it to ignore a neutral stick
+       on a bound dash or a new direction during its stop. */
+    if (field_gait_bound(actor) && FIELD(uint8_t, actor, 5) && field_safe_ground(actor) &&
+        (FIELD(float, actor, 0x24e4) <= 0.f || is_action(actor, 2, FIELD_DASH_ACTION) ||
+         is_action(actor, 2, FIELD_STOP_ACTION))) {
+        unsigned stick = FIELD(uint16_t, actor, STICK_MAGNITUDE);
+        unsigned source = field_gait.source;
+        if (is_action(actor, 2, FIELD_STOP_ACTION) && source >= FIELD_RUN_STOP &&
+            source <= FIELD_WALK_STOP_RIGHT && stick >= FIELD_STICK_MIN) {
+            bool sprint = field_sprint_held() && FIELD(float, actor, ROLL_STAMINA) > RISE_RUN_STAMINA_LIMIT;
+            request_action(actor, 2, sprint ? FIELD_DASH_ACTION :
+                stick >= FIELD_STICK_RUN ? FIELD_RUN_ACTION : FIELD_LIGHT_WALK_ACTION);
+        } else if ((field_start_family(source) < 4 || field_run_loop_bound(actor)) && stick < FIELD_STICK_MIN &&
+                   !is_action(actor, 2, FIELD_STOP_ACTION)) {
+            request_action(actor, 2, FIELD_STOP_ACTION);
+        } else if (field_gait_loop(source) && stick >= FIELD_STICK_MIN) {
+            assist_ground_turn(actor);
+        }
+    }
+#endif
     if (field_tired_bound(actor)) {
         if (FIELD(uint16_t, actor, STICK_MAGNITUDE) < FIELD_STICK_MIN)
             request_action(actor, 2, FIELD_STOP_ACTION);
@@ -361,8 +409,7 @@ static Word update_ground_movement(Word actor, Word b, Word c, Word d)
         FIELD(uint16_t, actor, STICK_MAGNITUDE) < FIELD_STICK_MIN)
         request_action(actor, 2, FIELD_STOP_ACTION);
 
-    /* The native full-speed walk updater only has a neutral exit.
-       Wait for the source step boundary before changing to the native light carrier. */
+    /* The native full-speed walk updater only has a neutral exit. */
     if (field_run_loop_bound(actor) && FIELD(float, actor, 0x24e4) <= 0.f && field_allow_light_walk(actor)) {
         if (!field_sprint_held())
             request_action(actor, 2, FIELD_LIGHT_WALK_ACTION);
@@ -390,6 +437,19 @@ static Word update_ground_movement(Word actor, Word b, Word c, Word d)
     if ((field_gait.continuous_start || field_gait.turn) && frame >= 0.f) {
         float duration = family >= 2 ? 34.f : 26.f;
         float weight = frame < duration ? frame / duration : 1.f;
+#ifndef RISE_LS_ITEMS
+        /* The entry sample was advanced, not the hunter's facing. */
+        if (field_gait.continuous_start) {
+            if (frame < duration) weight = frame > 5.f ? (frame - 5.f) / (duration - 5.f) : 0.f;
+            /* The directional root is authored in entry space. Rotate its
+               basis with a changed stick instead of finishing the old arc. */
+            if (FIELD(uint16_t, actor, STICK_MAGNITUDE) >= FIELD_STICK_MIN && field_safe_ground(actor)) {
+                int change = (int16_t)(input_heading(actor) - field_gait.origin - field_gait.start_angle);
+                int limit = (int)(1456.f * cb_passive_step(actor));
+                field_gait.origin += change > limit ? limit : change < -limit ? -limit : change;
+            }
+        }
+#endif
         float angle = field_gait.continuous_start ? field_gait.start_angle * weight :
             root_turn_at(field_gait.turn, frame) + field_gait.turn_remainder * weight;
         face_heading(actor, field_gait.origin + (int)(angle < 0.f ? angle - .5f : angle + .5f));

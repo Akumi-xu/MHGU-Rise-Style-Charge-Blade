@@ -145,6 +145,10 @@ static bool ordinary_guard_follow(Word actor)
     enum OrdinaryGuardPhase phase = ordinary_guard.phase;
     bool loop = phase == GUARD_HOLD || phase == GUARD_WALK;
     unsigned pressed = FIELD(uint16_t, actor, HUNTER_PRESSED);
+    if (boost_chord(actor)) {
+        request_action(actor,16,sword_load_action(actor));
+        return true;
+    }
     if (!weapon_commands_suppressed(actor) && (pressed & BUTTON_B) &&
         FIELD(float, actor, ROLL_STAMINA) >= 150.f && can_rise_roll(actor)) {
         prepare_ordinary_guard_roll(actor);

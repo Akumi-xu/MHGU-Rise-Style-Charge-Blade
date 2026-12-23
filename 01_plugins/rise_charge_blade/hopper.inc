@@ -159,6 +159,17 @@ static void steer_silkbind_heading(Word actor, bool airborne)
     FIELD(float, actor, VELOCITY + 8) = cosine * z - sine * x;
 }
 
+/* Integrate 3 + 12*t^3 over the 19 lift frames. The mean stays 6,
+   while the end speed matches MOT165's 15 GU units per frame. */
+static float hopper_lift_speed(float frame, float dt)
+{
+    float span = HOPPER_START_END - HOPPER_LIFT_FRAME;
+    float a = (frame-HOPPER_LIFT_FRAME)/span;
+    float b = a + dt/span;
+    if (b > 1.f) b = 1.f;
+    return 3.f + 3.f*(a+b)*(a*a+b*b);
+}
+
 static bool update_hopper(Word actor)
 {
     if (actor != hopper_actor) {
@@ -197,9 +208,12 @@ static bool update_hopper(Word actor)
             hopper_hit_live = true;
         }
         if (frame >= HOPPER_SLAM_END) close_hopper_hit(actor);
-        if (!hopper_lifted && frame >= HOPPER_LIFT_FRAME) {
-            hopper_lifted = true;
-            hopper_impulse(actor, 6.f, 0.f, 0.f);
+        if (frame >= HOPPER_LIFT_FRAME && frame < HOPPER_START_END) {
+            float speed = hopper_lift_speed(frame, FIELD(float,actor,0x1c));
+            if (!hopper_lifted) {
+                hopper_lifted = true;
+                hopper_impulse(actor, speed, 0.f, 0.f);
+            } else FIELD(float, actor, VELOCITY+4) = speed;
         }
         if (frame < HOPPER_START_END) return true;
         if (stage_hopper(actor, HOPPER_AIR, 0, 0)) {

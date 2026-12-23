@@ -1,7 +1,7 @@
 /* Reuse the equipment box's native list, selection marker and descriptions. */
 enum BookMenuRow {
     BOOK_ENHANCEMENT, BOOK_PHIAL, BOOK_MORPH, BOOK_ZLX, BOOK_ZLA, BOOK_SETTINGS, BOOK_ROW_COUNT,
-    BOOK_BUTTONS = BOOK_ROW_COUNT, BOOK_SLIDE, BOOK_HINTS, BOOK_SKILLS, BOOK_SKILL_FIRST,
+    BOOK_BUTTONS = BOOK_ROW_COUNT, BOOK_SLIDE, BOOK_HINTS, BOOK_SKILLS, BOOK_RELOAD, BOOK_SKILL_FIRST,
     BOOK_OPTION_COUNT = BOOK_SKILL_FIRST + CB_SKILL_COUNT,
 };
 _Static_assert(BOOK_SKILL_FIRST - BOOK_BUTTONS <= BOOK_ROW_COUNT && (unsigned)CB_SKILL_COUNT <= BOOK_ROW_COUNT,
@@ -30,11 +30,12 @@ static const struct BookRow {
     [BOOK_MORPH] = {"变形攻击", "在普通变形与反击特化变形之间选择。", 2, {"反击特化变形斩", "变形斩"}},
     [BOOK_ZLX] = {"铁虫丝技 ZL+X", "拔刀时按 ZL+X 发动。", 2, {"变形前进", "空中冲刺"}},
     [BOOK_ZLA] = {"铁虫丝技 ZL+A", "拔刀时按 ZL+A 发动。", 3, {"完全充能反击", "击斧跳跃", "随机应变之架势"}},
-    [BOOK_SETTINGS] = {"盾斧设置", "设置两书共用的肩键、提示和技能，\n或调整本书的移动斩。", 0, {0}},
+    [BOOK_SETTINGS] = {"盾斧设置", "设置两书共用的肩键、提示和技能，\n或调整本书的移动斩和装瓶派生。", 0, {0}},
     [BOOK_BUTTONS] = {"冲刺与武器键", "两书共用。原生模式共用 R。\n分离模式下 R 冲刺或收刀，\nZR 拔斧或防御。", 2,
         {"原生模式", "分离模式"}},
     [BOOK_HINTS] = {"显示按键提示", "两书共用。显示疾替之书旁的按键和\n战斗操作提示。关闭后保留书和翔虫槽。", 2, {"关闭", "开启"}},
     [BOOK_SLIDE] = {"移动斩", "仅对本书生效。关闭后，剑、斧模式的\n方向+A 均按普通 A 派生。", 2, {"开启", "关闭"}},
+    [BOOK_RELOAD] = {"装瓶后派生", "仅对本书生效。剑模式装瓶后按 X+A。\n选盾突时，再按一次 X+A 使出大解或超解。", 2, {"大解 / 超解", "盾突"}},
     [BOOK_SKILLS] = {"盾斧技能", "两书共用。五项技能中最多开启三项。\n选择技能可预览各等级效果。", 0, {0}},
     [BOOK_SKILL_FIRST + CB_RAPID_MORPH] = {"高速变形", "两书共用。加快剑与斧之间的变形。", 4,
         {"关闭", "高速变形 Lv1", "高速变形 Lv2", "高速变形 Lv3"}},
@@ -57,12 +58,13 @@ static const struct BookRow book_rows_en[BOOK_OPTION_COUNT] = {
     [BOOK_ZLX] = {"Silkbind ZL+X", "Press ZL + X with your weapon drawn.", 2, {"Morphing Advance", "Air Dash"}},
     [BOOK_ZLA] = {"Silkbind ZL+A", "Press ZL + A with your weapon drawn.", 3,
         {"Counter Peak Performance", "Axe Hopper", "Ready Stance"}},
-    [BOOK_SETTINGS] = {"Charge Blade Settings", "Set controls, hints and shared skills\nor Sliding Slash for this scroll.", 0, {0}},
+    [BOOK_SETTINGS] = {"Charge Blade Settings", "Set controls, hints and shared skills\nor scroll-specific follow-ups.", 0, {0}},
     [BOOK_BUTTONS] = {"Dash / Weapon", "Both scrolls. Native uses R for both.\nSplit uses R to dash or sheathe and\nZR to draw the axe or guard.", 2,
         {"Native", "Split"}},
     [BOOK_HINTS] = {"Button Hints", "Both scrolls. Hide or show button prompts\nand attack guides. The scroll and\nWirebug gauges are unaffected.", 2, {"Off", "On"}},
     [BOOK_SLIDE] = {"Sliding Slash", "This scroll only. When off, direction\n+ A uses the normal A follow-up in\nboth Sword and Axe Mode.", 2,
         {"On", "Off"}},
+    [BOOK_RELOAD] = {"After Reload", "This scroll only. Press X+A after\nloading in Sword Mode. With Shield\nThrust, press X+A again for (S)AED.", 2, {"AED / SAED", "Shield Thrust"}},
     [BOOK_SKILLS] = {"CB Skills", "Both scrolls. Choose up to 3 of 5 skills.\nSelect a skill to preview its effects.", 0, {0}},
     [BOOK_SKILL_FIRST + CB_RAPID_MORPH] = {"Rapid Morph", "Both scrolls. Morph faster between\nSword Mode and Axe Mode.", 4,
         {"Off", "Rapid Morph Lv1", "Rapid Morph Lv2", "Rapid Morph Lv3"}},
@@ -84,6 +86,7 @@ static const char *const book_summary_en[BOOK_OPTION_COUNT][4] = {
     [BOOK_BUTTONS] = {"Native", "Split"},
     [BOOK_HINTS] = {"Off", "On"},
     [BOOK_SLIDE] = {"On", "Off"},
+    [BOOK_RELOAD] = {"AED / SAED", "Shield Thrust"},
     [BOOK_SKILL_FIRST + CB_RAPID_MORPH] = {"Off", "Lv 1", "Lv 2", "Lv 3"},
     [BOOK_SKILL_FIRST + CB_POWER_PROLONGER] = {"Off", "Lv 1", "Lv 2", "Lv 3"},
     [BOOK_SKILL_FIRST + CB_OFFENSIVE_GUARD] = {"Off", "Lv 1", "Lv 2", "Lv 3"},
@@ -113,6 +116,7 @@ static unsigned book_option(enum BookMenuView view, unsigned row)
 static unsigned book_slot(unsigned option)
 {
     if (option == BOOK_BUTTONS) return BOOK_SPLIT;
+    if (option == BOOK_RELOAD) return BOOK_RELOAD_SLOT;
     if (option == BOOK_SLIDE) return BOOK_SLOTS;
     if (option >= BOOK_SKILL_FIRST) return BOOK_SKILL_SLOT + option - BOOK_SKILL_FIRST;
     return option - BOOK_ZLX;

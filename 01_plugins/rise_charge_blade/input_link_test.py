@@ -22,6 +22,11 @@ def section(module, start="", stop=""):
     return text[pos:text.index(stop, pos) if stop else None]
 
 
+def function(module, start):
+    body = section(module, start)
+    return body[:body.index("\n}") + 2]
+
+
 def build_test():
     return "\n".join([
         r"""
@@ -31,10 +36,10 @@ typedef uint32_t Word, Call;
 static uint8_t mem[0x4000];
 #define FIELD(type, actor, offset) (*(type *)(mem + ((offset)==0x2126764 ? 4 : (offset))))
 static unsigned out, weapon;
-static bool capture, slides;
+static bool capture, slides, reload_thrust, reload_expansion;
 enum { ROLL_STAMINA=0x13e0, STICK_MAGNITUDE=0x1410, HEADING=0xfec,
-       MORPH_PRESSURE, MORPH_ED2_NORMAL, MORPH_ED2_COUNTER, SILK_READY, PHYSICS_MODE,
-       SHIELD_CHARGE, RED_SHIELD };
+       MORPH_PRESSURE, MORPH_ED2_NORMAL, MORPH_ED2_COUNTER, SILK_READY, PHYSICS_MODE=0x2505,
+       SHIELD_CHARGE=0x3344, RED_SHIELD=2 };
 struct HunterArtAction { unsigned action; };
 #define forge_log(...) ((void)0)
 static unsigned weapon_button(void) { return weapon; }
@@ -82,6 +87,21 @@ static unsigned weapon_button(void) { return weapon; }
 #define update_release_recovery(...) ((void)0)
 #define step_blade_entry_turn(...) ((void)0)
 #define charge_ground_shield(...) ((void)0)
+/* No extension motion bank or animation player in this fixture. Record
+   input decisions but never simulate loading a missing animation. */
+#define expansion_enabled(a) reload_expansion
+#define book_reload_thrust(a) reload_thrust
+#define cb_passive_step(a) 1.f
+/* No quick-load animation or gauge transaction in this input fixture. */
+static struct { bool checked; } saed_reload;
+#define update_saed_reload(a,f) ((void)0)
+#define try_saed_reload(a) false
+#define expansion_start(a,m) ((out=500+(m)),true)
+#define expansion_aed_input(a,f) false
+#define expansion_step(a,h) false
+#define expansion_move(a,from,f,d) false
+#define arm_guard_link(a,p) ((void)0)
+#define can_rise_roll(a) (!FIELD(uint8_t,a,PHYSICS_MODE))
 static unsigned roll_actor;
 """,
         section("counter", "enum {", '#include "rumble.inc"'),
@@ -92,7 +112,11 @@ static unsigned roll_actor;
         section("counter", "enum { BLADE_ENTRY_TURN_FRAMES", "static void step_blade_entry_turn"),
         section("counter", "struct CommandChord {", "static struct CommandChord counter_success_chord"),
         section("advance", "static uint16_t action_input_heading_from", "static void face_heading"),
+        section("expansion", "static unsigned ex_direction_from", "static bool expansion_step"),
+        section("expansion_phials", stop="static void grant_boost_energy"),
+        function("expansion_phials", "static unsigned expansion_count("),
         section("sword", stop="static bool emit_sword_charge_flash"),
+        function("sword", "static bool expansion_red("),
         section("load", stop="static bool contains_load_motions"),
         section("sword", "static bool in_input_window", "static void buffer_hunter_art"),
         section("sword", "static enum SwordMove sword_slide_move", "static bool update_sword("),
@@ -108,7 +132,7 @@ static void follow_axe(Word a, const struct AxeTransition *t) {
 }
 """,
         section("axe", "static bool forward_attack_heading", "static bool update_axe("),
-        section("load", "static bool update_loading_commands", "static bool update_load("),
+        function("load", "static bool update_loading_commands("),
         section("morph", stop="static bool contains_morph_motions"),
         section("morph", "static void buffer_morph_recoil", "static Word update_morph_recoil"),
         section("morph", "static void read_morph_commands", "static bool bind_morph"),
@@ -136,6 +160,9 @@ static void sword(float frame, unsigned edge, unsigned held, int angle) {
 }
 static void reset(enum SwordMove move) {
     out=0; capture=false; slides=true;
+    recovery=(typeof(recovery)){0};
+    gp_full_hold=0.f;
+    FIELD(Word,1,SHIELD_CHARGE)=0; FIELD(float,1,SHIELD_TIME)=0;
     sword_move=move; sword_buffer=0; sword_link=(struct InputLink){0};
     roll_commands=0; roll_link=(struct InputLink){0}; roll_art=NO_ART_SLOT;
     load_buffer=0; load_link=(struct InputLink){0}; load_phase=LOAD_NORMAL; load_action=35;
@@ -275,6 +302,17 @@ unsigned replay(void) {
         update_loading_commands(1,i);
     }
     CHECK(out==300+LOAD_TO_UP);
+    for (unsigned thrust=0;thrust<2;++thrust) {
+        reset(SWORD_VERTICAL);
+        reload_expansion=true;
+        reload_thrust=thrust;
+        for(unsigned i=40;i<=50;++i) {
+            pad(i==40?X|A:0,X|A,0);
+            update_loading_commands(1,i);
+        }
+        CHECK(out==(thrust?300+LOAD_TO_SHIELD:400+RELEASE_WINDUP));
+    }
+    reload_thrust=reload_expansion=false;
     reset(SWORD_SHIELD);
     sword(30,A,A,16384); sword(31,0,0,0); sword(32,weapon|X,weapon|X,0); sword(40,0,0,0);
     CHECK(out==100+SWORD_SLIDE_LEFT);
@@ -309,6 +347,51 @@ unsigned replay(void) {
         FIELD(float,1,MAIN_FRAME)=i==0?20.5f:i==1?21.f:i==2?28.5f:29.f;
         pad(i<2?X:weapon,i<2?X:weapon,-32768); update_ground_release(1);
         CHECK(out==(i==0?400+RELEASE_AED:i==2?400+RELEASE_SHIELD_CUE:0));
+    }
+    /* GP shortcut needs both an active Boost on this hunter and red shield.
+       Neutral stick inherits the counter turn. Movement uses the live aim. */
+    reset(SWORD_VERTICAL);
+    pad(0,0,0);
+    FIELD(Word,1,SHIELD_CHARGE)=RED_SHIELD;
+    FIELD(float,1,SHIELD_TIME)=1.f;
+    CHECK(!five_guard_release(1,900) && !out);
+    recovery.actor=2; recovery.entry_left=1.f;
+    CHECK(!five_guard_release(1,900) && !out);
+    recovery.actor=1;
+    FIELD(float,1,SHIELD_TIME)=0.f;
+    CHECK(!five_guard_release(1,900) && !out);
+    FIELD(float,1,SHIELD_TIME)=1.f;
+    CHECK(five_guard_release(1,900) && out==400+RELEASE_SAED);
+    CHECK(release_counter_morph && release_aim==(uint16_t)(release_facing+900));
+    pad(0,0,16384);
+    CHECK(five_guard_release(1,900) && release_aim!=(uint16_t)(release_facing+900));
+    for (int step=1;step<=2;++step) {
+        FIELD(float,1,0x1c)=FIELD(float,1,0x68)=step;
+        for (int until=10;until<=14;until+=2) {
+            pad(X|A,X|A,0);
+            CHECK(five_guard_release(1,0));
+            bool full=false;
+            for (int f=step;f<18;f+=step) {
+                pad(0,f<until ? X|A : X,0);
+                if (gp_full_requested(1,f)) { CHECK(f+step==12); full=true; }
+            }
+            CHECK(full==(until>=12));
+        }
+    }
+    /* A release, re-press, another command or a lost buff cannot revive
+       the pending hold, even if X+A stays down afterwards. */
+    for (int cause=0;cause<6;++cause) {
+        FIELD(float,1,0x68)=1.f;
+        FIELD(float,1,SHIELD_TIME)=1.f;
+        recovery.entry_left=1.f;
+        pad(X|A,X|A,0);
+        CHECK(five_guard_release(1,0));
+        if (cause==0) FIELD(float,1,SHIELD_TIME)=0.f;
+        if (cause==1) recovery.entry_left=0.f;
+        capture=cause==2;
+        pad(cause==3 ? B : cause==4 ? X : 0,cause==5 ? A : X|A,0);
+        CHECK(!gp_full_requested(1,1.f) && !gp_full_hold);
+        capture=false;
     }
     return 0x80000000u|checks;
 }

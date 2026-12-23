@@ -685,10 +685,12 @@ static void update_wire_landing(Word actor, float frame, unsigned pressed, unsig
             return;
         }
     }
+#ifdef RISE_LS_ITEMS
     if (!motion->run && !motion->pivot && moving && frame >= motion->move) {
         leave_wire_landing(actor, true, sprint);
         return;
     }
+#endif
     if (commands && frame >= motion->draw && (wiredash.follow & (WIRE_FOLLOW_AXE | WIRE_FOLLOW_SWORD))) {
         enum RollDraw draw = wiredash.follow & WIRE_FOLLOW_AXE ? ROLL_DRAW_AXE :
             (moving ? ROLL_DRAW_SWORD : ROLL_DRAW_READY);
@@ -701,7 +703,14 @@ static void update_wire_landing(Word actor, float frame, unsigned pressed, unsig
     /* Check the authored frame once, including when the preceding step crossed it. */
     const bool pivot = motion->pivot && !wiredash.pivot_checked && frame >= motion->pivot;
     if (pivot) wiredash.pivot_checked = true;
+#ifndef RISE_LS_ITEMS
+    /* Binding the continuation clears the pending command fields. A
+       buffered second wire/swap must survive the slide's pivot. */
+    bool buffered = wiredash.pending_wire || wiredash.pending_swap || wiredash.follow;
+    if (pivot && moving && !buffered) {
+#else
     if (pivot && moving) {
+#endif
         enum WireHeading turn = wire_steer(actor, wiredash.land_heading);
         unsigned direction = turn == WIRE_LEFT ? 1 : turn == WIRE_RIGHT ? 2 : 0;
         unsigned entry = wiredash.landing - WIRE_SLIDE_FRONT;
@@ -711,16 +720,34 @@ static void update_wire_landing(Word actor, float frame, unsigned pressed, unsig
             return;
         }
     }
+#ifndef RISE_LS_ITEMS
+    /* Ordinary movement shares the sprint exit. A stick first pushed
+       after a medium touchdown uses the same step as one held in air.
+       Keep the heavier landing, slide entry and command windows intact. */
+    unsigned move = wiredash.landing == WIRE_MIDDLE_WAIT ?
+        wire_land_motions[WIRE_MIDDLE_RUN].move : motion->move;
+    bool ready = motion->pivot ? wiredash.pivot_checked : frame >= move;
+    if (!buffered && !scroll_menu_open() && !radial_owns_input(actor) && !forge_graphics_isMenuOpen()) {
+        if (wiredash.landing == WIRE_SLIDE_RUN && moving && frame >= 5.f &&
+            wire_steer(actor, wiredash.land_heading) == WIRE_BACK)
+            ready = true;
+        if (ready && (moving || motion->run)) {
+            leave_wire_landing(actor, moving, moving && sprint);
+            return;
+        }
+    }
+#else
     if (motion->pivot && moving && frame >= motion->move) {
         leave_wire_landing(actor, true, sprint);
     } else if (motion->run && moving && frame >= motion->move && sprint) {
         leave_wire_landing(actor, true, true);
-#ifdef RISE_LS_ITEMS
     } else if (commands && motion->item && frame >= motion->item &&
         (pressed & PAD_Y) && !(held & PAD_L) && begin_selected_item(actor)) {
         finish_wire_landing(actor);
+        return;
+    } else
 #endif
-    } else if (frame >= wiredash.land_length ||
+    if (frame >= wiredash.land_length ||
             (motion->run && moving && frame + FIELD(float, actor, 0x1c) >= wiredash.land_length)) {
         if (!moving && wiredash.landing >= WIRE_SLIDE_FRONT) face_heading(actor, wiredash.land_heading);
         leave_wire_landing(actor, moving, false);

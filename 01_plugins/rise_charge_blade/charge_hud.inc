@@ -1,12 +1,12 @@
-/* Read the native hud14 draw request even when the language ARC is stock.
-   The three Switch icons share our scroll texture, never another mod's GUI. */
+/* Anchor the Ascendance strip to the native hud14 shield draw request. */
 #define RISE_CB_METER 1
 enum {
-    CB_HUD_IMAGE_ID = 0x100, CB_HUD_SHIFT = 58, CB_HUD_ACTIVE = 1u << 24,
+    CB_HUD_IMAGE_ID = 0x100, CB_HUD_ACTIVE = 1u << 24,
     CB_HUD_STEADY = 32, CB_HUD_WARNING = 33, CB_HUD_LOW_TICKS = 300,
     STOCK_HUD_IMAGE = 1, STOCK_HUD_ALTERNATE_IMAGE = 4,
 };
 
+static Word cb_bottle_hud;
 static Word cb_hud_state, cb_hud_requested, cb_hud_ready, cb_hud_phials;
 
 /* The HUD follows the same reservation and committed debit as the attack.
@@ -28,8 +28,8 @@ static Word phial_selection(Word actor)
     }
     return 0;
 }
-static Word (*native_cb_hud_sprite)(Word, Word, Word);
 static void (*native_cb_hud_matrix)(Word, const float *);
+static Word (*native_cb_hud_sprite)(Word, Word, Word);
 
 static void update_cb_hud(Word actor)
 {
@@ -59,6 +59,19 @@ static void update_cb_hud(Word actor)
         }
     }
     previous_actor = state ? actor : 0;
+    /* Publish stock, charge and capacity together. Never read the hunter
+       from the ImGui callback, including on the ten-phial expiry frame. */
+    Word bottles=0;
+    if (state) {
+        unsigned cap=expansion_capacity(actor), stock=expansion_count(actor);
+        if (cap<5 || cap>10) cap=5;
+        if (stock>cap) stock=cap;
+        unsigned over=over_count(actor), energy=FIELD(Word,actor,SWORD_GAUGE);
+        unsigned pulse=over && recovery.over_flash>0.f ? (unsigned)recovery.over_flash : 0;
+        bottles=cap | (stock<<4) | ((over>stock ? stock : over)<<8) |
+            (pulse<<12) | ((energy>100 ? 100 : energy)<<16);
+    }
+    __atomic_store_n(&cb_bottle_hud,bottles,__ATOMIC_RELEASE);
     __atomic_store_n(&cb_hud_phials, state ? phial_selection(actor) : 0, __ATOMIC_RELEASE);
     __atomic_store_n(&cb_hud_state, state, __ATOMIC_RELEASE);
     if (!state) __atomic_store_n(&cb_hud_requested, 0, __ATOMIC_RELEASE);
@@ -92,7 +105,9 @@ static Word draw_cb_hud_sprite(Word node, Word context, Word blend)
     unsigned id = FIELD(Word, node, CB_HUD_IMAGE_ID);
     Word state = __atomic_load_n(&cb_hud_state, __ATOMIC_ACQUIRE);
     if (state && __atomic_load_n(&cb_hud_ready, __ATOMIC_ACQUIRE) &&
-        is_stock_cb_image(id) && is_legacy_cb_shield(node) && is_cb_gauge_node(node)) {
+        is_stock_cb_image(id) && is_cb_gauge_node(node)) {
+        /* The replacement strip also owns the bottle and charge outlines. */
+        if (!is_legacy_cb_shield(node)) return 0;
         /* Record the stock shield origin in 1280x720 design units. */
         int x = (int)FIELD(float, node, 0x40), y = (int)FIELD(float, node, 0x44);
         Word origin = ((Word)(uint16_t)y << 16) | (uint16_t)x;
@@ -102,22 +117,24 @@ static Word draw_cb_hud_sprite(Word node, Word context, Word blend)
     return native_cb_hud_sprite(node, context, blend);
 }
 
+/* The GU bottle scene also submits quads directly via the matrix path,
+   bypassing the shield sprite call. Cull just those stock quads using a
+   temporary transform. Leave the native layout untouched for fallback. */
 static void draw_cb_hud_matrix(Word context, const float *matrix)
 {
-    /* f_c4fc9c passes the uGUITexture matrix at node+0x10. */
-    Word caller = (Word)(uintptr_t)__builtin_return_address(0);
-    Word node = (Word)(uintptr_t)matrix - 0x10;
-    if (caller == base + 0xa4fd14 && __atomic_load_n(&cb_hud_state, __ATOMIC_ACQUIRE) &&
-        __atomic_load_n(&cb_hud_ready, __ATOMIC_ACQUIRE) &&
-        is_stock_cb_image(FIELD(Word, node, CB_HUD_IMAGE_ID)) && !is_legacy_cb_shield(node) &&
-        is_cb_gauge_node(node)) {
-        _Alignas(16) float shifted[16];
-        for (unsigned i = 0; i < 16; ++i) shifted[i] = matrix[i];
-        for (unsigned i = 0; i < 3; ++i) shifted[12 + i] += matrix[i] * CB_HUD_SHIFT;
-        native_cb_hud_matrix(context, shifted);
+    Word caller=(Word)(uintptr_t)__builtin_return_address(0);
+    Word node=(Word)(uintptr_t)matrix-0x10;
+    if (caller==base+0xa4fd14 && __atomic_load_n(&cb_hud_state,__ATOMIC_ACQUIRE) &&
+        __atomic_load_n(&cb_hud_ready,__ATOMIC_ACQUIRE) &&
+        is_stock_cb_image(FIELD(Word,node,CB_HUD_IMAGE_ID)) &&
+        !is_legacy_cb_shield(node) && is_cb_gauge_node(node)) {
+        _Alignas(16) float hidden[16];
+        for (unsigned i=0;i<16;++i) hidden[i]=matrix[i];
+        for (unsigned i=0;i<3;++i) hidden[12+i]-=matrix[i]*2048.f;
+        native_cb_hud_matrix(context,hidden);
         return;
     }
-    native_cb_hud_matrix(context, matrix);
+    native_cb_hud_matrix(context,matrix);
 }
 
 static void install_cb_hud(void)

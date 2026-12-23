@@ -1,31 +1,36 @@
-崛起风格盾斧 v1.7.0-Recomp · 动作扩展
+崛起风格盾斧 v1.8.0-Recomp · 动作扩展
 
 功能
-解放霸体　大解、超解从起手到主动作结束可抵抗小硬直，包括斧模式直出、盾突和二解派生。超解第 65～110 帧、全解放第 65～106 帧还能抵抗较强打断。照常扣血，收招和技能减伤规则不变。
+解放霸体　大解、超解从起手到主动作结束可抵抗小硬直，包括斧模式直出、盾突和二解派生。增幅中进入全解放时，前 65 帧也能抵抗小硬直。超解第 65～110 帧、全解放第 65～106 帧能抵抗较强打断。照常扣血，收招和技能减伤规则不变。
 在 GU 盾斧的崛起风格中使用剑斧连段、红剑、电锯、铁虫丝技、疾替和扩展动作。道具箱的替换技书按 X 进入盾斧设置。武器键默认为 R，分离操作为 ZR。移动斩按书设置。
 基础操作　剑模式 X 连斩，按住 A 再松开打蓄力二连斩。剑攻击积攒能量，黄、红时点按武器键+A 装瓶。剑模式武器键+X 变斧，斧模式按武器键变回剑。斧模式 X+A 出大解，红盾下改为超解。想先开红盾，可在大解起手按武器键取消，消耗已装瓶强化盾。
 替换技与疾替　红蓝书分别选择剑强化或电锯、瓶追击或撞针、变形攻击和两组虫技。撞针可由后续斧击引爆。收刀或拔刀时按 ZL+X+A 切书。拔刀时 ZL+X 发动变形前进或空中冲刺，ZL+A 发动完全充能反击、击斧跳跃或随机应变之架势。
 翔虫　收刀时 ZL+X 向上、ZL+A 向前、ZL+ZR 向准星疾翔。被击飞后在可受身阶段按方向+ZL+B 翔虫受身，需要可用翔虫。
-剑模式 Boost 启动　点按武器键+A 照常装瓶。一起按住至装瓶第 20 帧进入启动动作，此时可以松开按键。启动第 115 帧按剑能量和空瓶位装填一次，第 130 帧开放攻击派生。不赠送剑能量，不需要额外能量槽。
+菠萝瓶　装瓶时先补空位，溢出量逐个强化普通瓶，瓶口显示金冠。每瓶只能强化一次，全部强化后再装瓶保留剑能量。优先消耗菠萝瓶，所有消耗菠萝瓶的瓶爆威力为 1.6 倍，包含一解、二解。开红盾时普通瓶每瓶 25 秒，菠萝瓶每瓶 40 秒。十瓶上限到期时优先保留菠萝瓶。
+剑模式 Boost 启动　武器键+A 只装瓶。武器键+A+B 同按直接启动增幅，摇杆回中原地启动，推方向则转身向该方向跳跃装瓶。启动后可松键，不耗翔虫，不附带无敌。启动第 115 帧按剑能量和空瓶位装填一次，第 130 帧开放攻击派生。启动时先加 30 点剑能量，获得 30 秒增幅。
 剑启动派生　装瓶后轻点 X 接剑斩，按住 X 按当前书接红剑或电锯蓄力。红剑蓄力中再按 A 可接超高压，防御键同帧按下也优先超高压。前 15 帧单独追加防御键可转电锯。启动的 A 未松开时，追加 X 仍按当前书蓄力。松开 A 后重新按 X+A 接盾突，B 可回避。想直接开红盾，从启动开始持续按住 A 到装瓶后约 0.3 秒。想接属解一，先松开 A，在装瓶后重新按 A，进入第 144 帧后松开。稍晚再按住 A，持续到收招可接蓄力二连斩。
-斧模式 Boost 启动　装备反击重视变形斩，原地用武器键+A 防御装瓶。第 50～63 帧按住 X 接蓄力、松开启动的 A 后再按 A 消耗实存瓶开盾、X+A 接解放。一直按住启动的 A 会保留装瓶。X、A 可先后按下，间隔最多 4 帧，须在派生窗口内。GP 成功自动开锯后，按 X 接上捞，A 接追加大解，X+A 依红盾和五瓶强化状态派生。与上捞相杀的原有反击分开。
-超高压属性斩　在当前书装备「高压属性斩」。持剑按武器键+A 装瓶，按住 X 进入红剑蓄力，再点一次 A，继续按住 X 蓄力，松 X 出斩。红盾下按提示预留最多五瓶，松开或循环满两秒自动出斩时再扣，中断或红盾到期不扣。每瓶提高本体攻击 5%。两刀命中依次最多追加 2、3 次瓶爆，第一刀打空时第二刀最多三爆。实际扣 2、3、4、5 瓶可分别回复剑能量 10、20、40、60 秒。扣满五瓶上限变为十瓶，出斩后再装瓶。黄能量加 3 瓶，红能量加 5 瓶。装填数 UP 改为加 5／10 瓶，不超过当前上限。十瓶上限独立持续 60 秒。自动回能受强化持续影响，低于红能量时每秒回复 3 点。投入至少一瓶后，强化红剑期间剑击额外回能 10%。
+斧模式 Boost 启动　武器键+A+B 同按直接启动防御装瓶，加 30 点剑能量，获得 30 秒增幅。反击重视变形斩的武器键+A 保留防御装瓶和派生，不赠能、不启动增幅。第 50～63 帧按住 X 接蓄力、松开启动的 A 后再按 A 消耗实存瓶开盾、X+A 接解放。一直按住启动的 A 会保留装瓶。X、A 可先后按下，间隔最多 4 帧，须在派生窗口内。GP 成功自动开锯后，按 X 接上捞，A 接追加大解，X+A 依红盾和增幅状态派生。与上捞相杀的原有反击分开。
+超高压属性斩　在当前书装备「高压属性斩」。持剑按武器键+A 装瓶，按住 X 进入红剑蓄力，再点一次 A，继续按住 X 蓄力，松 X 出斩。红盾下按提示预留最多五瓶，松开或循环满两秒自动出斩时再扣，中断或红盾到期不扣。每瓶提高本体攻击 5%。两刀命中依次最多追加 2、3 次瓶爆，第一刀打空时第二刀最多三爆。实际扣 2、3、4、5 瓶可分别回复剑能量 10、20、40、60 秒。扣满五瓶上限变为十瓶，出斩后再装瓶。黄能量加 3 瓶，红能量加 5 瓶。装填数 UP 改为加 5／10 瓶，超出空位的部分用于强化已有瓶。十瓶上限独立持续 60 秒。自动回能受强化持续影响，低于红能量时每秒回复 3 点。投入至少一瓶后，强化红剑期间剑击额外回能 10%。
 开电锯　装备「高压回填斧斩」后，装瓶时按住 X 蓄力，蓄好松开 X。电锯起手及保持阶段再按 A 仍走电锯。装备「高压属性斩」时也可在蓄力刚开始时再按武器键切入电锯。
 空中冲刺　ZL+X 起跳，两斧连续上升，再滑翔下落。红盾下可在空中按 X+A 接超解。开锯后可松开 ZL、保持 X，再点 A 接超解。想用单瓶后撤，先松开 X 再单按 A。空中与地面超解砸地后逐渐恢复怪物身体推力。
 红剑与电锯　红剑生效时变斧会开锯并保留红剑剩余时间，回剑后继续倒计时。地面追加锯击命中有 6 帧卡肉，空中冲刺保留原来的连续锯击。每 5 次追加锯击命中回复 1 瓶。
-追加解放斩　大解挥完按 A。追加起手可按住武器键延迟，松开继续，蓄力第 21～130 帧可按 B 垫步取消。红盾下追加后按 X+A 接超解。
-防御装瓶　装备反击重视变形斩，斧模式按住武器键，起手 20 帧内不推摇杆加按 A。第 45 帧按剑能量装瓶。前 50 帧 GP 成功可直接开锯并反击，按 X+A 有红盾接超解，无红盾接追加大解。
+追加解放斩　大解挥完按 A。追加起手可按住武器键延迟，松开继续，蓄力第 21～130 帧可按 B 垫步取消。红盾下追加后按 X+A 接超解，超解收招再按一次 X+A 接全解放。分开点按 X、A 超过约 90 毫秒时按后一个键派生，同时按住仍算组合键。
+防御装瓶　装备反击重视变形斩，斧模式按住武器键，起手 20 帧内不推摇杆加按 A。第 45 帧按剑能量装瓶。前 50 帧 GP 成功可直接开锯并反击，按 X+A 有红盾接超解（增幅中长按约 0.2 秒可直接全解放），无红盾接追加大解。
 全解放斩　地面或空中超解收招时再按 X+A。前斜方向可微调朝向，第 86 帧推前追击、左右侧移，后推或松杆原地释放。砸地前减轻怪物挤压，落雷左右交错向前推进。点按路线在第 67 帧检查剑能量，低于 30 不装瓶，30～45 按黄能量、46 以上按红能量装填，技能和上限与普通装瓶相同，第 104 帧锁定方向并打出所有实存瓶。想连打两轮瓶爆，先装瓶，再用剑攻击攒到黄或红，保留剑能量变斧出超解。刚装满瓶就出超解时，通常没有剑能量可补。
-蓄力瓶提示　超高压蓄力时，预留的瓶从左到右逐个亮金。出斩时实际扣掉的瓶闪白并淡出。中途打断或红盾失效会取消预留。
+全解光弧　挥砍和砸地的攻击范围按实存 1～3、4～5、6～9、10 瓶逐档扩大。十瓶附加金色电弧。空瓶沿用普通斧刃范围，瓶爆距离不变。
+蓄力瓶提示　超高压蓄力时，红盾下每预留一瓶，瓶图标亮金，聚能光刃随提示音延长一段。出斩时实际扣掉的瓶闪白并淡出。中途打断或红盾失效会取消预留。
 防御派生　盾突后保持武器键，重新举盾后 0.5 秒内按 X+A，可消耗现有瓶直接开红盾。精准防御成功后继续按住武器键，重新举盾后 0.5 秒内按住 X，按当前书进入红剑或电锯蓄力，蓄好后松开 X。此路线跳过装瓶，保留剑能量。防御中行走不会重置窗口。
-自动回能圆环　瓶列右侧的白环显示距离黄能量的进度，达到 30 后切成黄环，开始显示到红能量的进度。达到 46 时亮红，装瓶后按当前剑能量重新显示，自动回能结束时隐藏。
-五瓶强化　超高压属性斩消耗五瓶后，60 秒内全解放前 60 动作帧以 1.2 倍速播放。红盾下 GP 成功后按 X+A 可跳过前摇，直接接反击超解。普通防御不触发。不额外赠送剑能量，原有自然回复不变。
-快速装瓶　超解收招按住 X+A 进入全解放，持续按到全解放第 64 帧。剑能量达到黄色且还有空瓶位时，插入 45 帧的独立装瓶动作，经过 25 帧装填。五瓶强化期间缩短为 22 帧，经过 14 帧装填。两种情况都回到砸地前。被打断时保留已经装入的瓶，不会自动再装一次。想尽快砸地就点按 X+A。
-装填速度　仅影响全解放长按 X+A 插入的快速装瓶。上述帧数按无技能计算。技能每级增减 10% 播放速度，胧隐之魂和真·胧隐之魂按 +3 处理，不叠加。装填数量仍由剑能量、装填数 UP 和可用瓶位决定。
+自动回能圆环　瓶列右侧的白环显示距离黄能量的进度，达到 30 后切成黄环，开始显示到红能量的进度。达到 46 时亮红，装瓶后按当前剑能量重新显示，自动回能结束时隐藏。单独启动剑、斧增幅不显示圆环。
+增幅派生　金色双箭头表示增幅，最后 5 秒闪烁。当前书选高压属性斩时，装瓶后按住 X 自动进超高压，前 15 帧单独追加武器键仍可切锯。电锯书保持原操作。红盾下地面解放和追加大解接 X+A 仍出超解，收招再按 X+A 接全解放。仅增幅中红盾 GP 成功后，点按 X+A 出反击超解，连续按住约 0.2 秒可直接全解放。保留武器键开盾和后拉 X 降大解。地面起手短推摇杆可预瞄，继续推杆可调整。装瓶、空装瓶和延迟追加大解途中到期仍可完成当前强化派生，扩容与回能按各自时间结束。
+增幅效果　剑、斧启动持续 30 秒。超高压实际扣满五瓶时加 30 点剑能量，增幅持续 60 秒。两种计时独立，效果不叠加。增幅期间全解放前 60 动作帧以 1.2 倍速播放。其他红盾 GP 成功后按 X+A 可跳过前摇，直接接反击超解。普通防御不触发。启动赠能上限为 100 点。剑、斧启动本身不增加瓶数上限或自动回能。
+快速装瓶　红盾地面超解起手按住 X+A 至第 64 帧。剑能量达到黄色且有空位或普通瓶时，插入 45 帧的独立装瓶动作，经过 25 帧装填。增幅期间缩短为 22 帧，经过 14 帧装填。两种情况都回到砸地前。被打断时保留已经装入的瓶，不会自动再装一次。点按 X+A 跳过快速装瓶。全解放砸地前仍按剩余剑能量补瓶，不插入动作。
+装填速度　仅影响地面超解长按 X+A 插入的快速装瓶。上述帧数按无技能计算。技能每级增减 10% 播放速度，胧隐之魂和真·胧隐之魂按 +3 处理，不叠加。装填数量仍由剑能量、装填数 UP 和可装填或强化的瓶位决定。
 全解放收招　砸地后仍持斧时按 X 接上捞，推前按 X 接突进斧斩，后、左、右按 X 接对应方向移动下砸。斧派生可从第 114 帧预约，第 124 帧起出招，不额外扣瓶。切回剑后再按 X+A 接突进斩，单按 X 仍为回旋斩。
 连招示例　红盾下装好瓶，蓄力二连斩命中后按 X 接回旋斩。再分别按三次 X+A，依次接盾突、超解、全解放。剑攻击命中的次数会影响第二轮瓶数。
 斧模式垫步　攻击后按方向+B。四向垫步支持回避性能、回避距离 UP、体术、对应复合技能和强走药。
-移动斩　红书和蓝书分别设置。关闭时，剑、斧模式的方向+A 均按普通 A 派生。开启时，斧模式方向+A 接移动一解，向前一解后按 A 接移动二解，方向+武器键+A 可回剑滑斩。方向+B 垫步不受影响。
+移动斩　红书和蓝书分别设置。关闭时，剑、斧模式的常规方向+A 按普通 A 派生。开启时，斧模式方向+A 接移动一解，向前一解后按 A 接移动二解，方向+武器键+A 可回剑滑斩。方向+B 垫步不受影响。
+随机应变之架势　空架或轻挡成功后，A 接二解，方向+A 接一解，X 接斩返，方向+X 接突进斩。移动斩开关不影响架势派生。
+轻挡反击　切回剑前按 X+A 接大解，红盾时接超解。红盾增幅中，按住约 0.2 秒直出全解，或点按出超解后再按 X+A 接全解。
 刀光　普通挥砍使用金白刀风，红剑、带瓶解放斧击和电锯斧击增加赤金色。地面电锯咬合时短暂迸出盾锯火星。
 武器附着　红盾光集中在盾芯，红剑沿剑身分三处附着。大解和超解变形喷气时，两侧同时冒出短烟。二解电弧和全解放扬尘加入持续时间上限。
 原生特效　装瓶、扣瓶、相杀和精准防御使用 GU 盾斧原生特效图层。超解与全解放砸地时，风压和薄尘只随斧头落地出现一次。全解放另有少量碎屑。翔虫和虫技沿用旧版。
@@ -39,7 +44,7 @@
 适用于 MHGU 1.4.0 和支持 ARC 差分合并的 Recomp。需要 Forge。裁剪版和完整版只装一个。单装即可，不需要 PC 原 MOD。退出游戏，将旧版盾斧整个目录移到 mods 外。把本包的 romfs 放进 mods/RiseChargeBlade/，确认层级为 mods/RiseChargeBlade/romfs/nativeNX。只启用一个盾斧风格版本。装备盾斧，从道具箱「更改风格・狩技」选择崛起风格，按 A 设置替换技。卸载前先换回原版风格，退出游戏再移走目录。
 测试环境为 Windows Recomp 0.23.4、Forge 2.0.0、单人 60 fps。Android、联机、实体手柄及其他 MOD 混装未验证。
 
-Rise Style Charge Blade v1.7.0-Recomp · Action Expansion
+Rise Style Charge Blade v1.8.0-Recomp · Action Expansion
 
 Features
 Axe steps — Press a direction+B after attacking. All four steps support Evasion, Evade Extender, Constitution, corresponding compound skills and Dash Juice.
@@ -48,9 +53,9 @@ Use Rise Style sword and axe combos, charged sword, spinning axe, Silkbind skill
 Basics — Use X for sword combos. Hold A and release for Charged Double Slash. Build yellow or red energy with sword hits and tap weapon+A to load phials. Use weapon+X to morph to axe and weapon to return to sword. In axe mode press X+A for AED, or SAED with a charged shield. To charge the shield first, press weapon during AED startup to cancel and spend the loaded phials.
 Switch Skills — Set sword or spinning axe charge, Phial Follow-up or Firing Pin, morph attacks and two Silkbind slots independently on each scroll. Axe hits can detonate Firing Pins. Press ZL+X+A to swap with the weapon drawn or sheathed. When drawn, ZL+X activates Morphing Advance or Air Dash. ZL+A activates Counter Peak Performance, Axe Hopper or Ready Stance.
 Wirebugs — While sheathed, use ZL+X to launch upward, ZL+A to move forward or ZL+ZR to aim. After a knockback, use direction+ZL+B during the recovery window for Wirefall with an available Wirebug.
-Sword Boost entry — Tap weapon+A to reload normally. Hold both through reload frame 20 to enter the longer action. You can then release both buttons. Reload once at frame 115 using available energy and free slots. Follow-ups open at frame 130. No free energy or separate Boost meter.
+Sword Boost entry — Tap weapon+A to reload normally. Hold both through reload frame 20. Keep the stick neutral to stay in place or tilt it to leap in that direction. No Wirebug cost or invincibility. You can then release both buttons. Reload once at frame 115 using available energy and free slots. Follow-ups open at frame 130. Entry grants 30 sword energy before loading and 30 seconds of Boost.
 Sword follow-ups — After loading, tap X to slash, hold X for the selected sword or spinning axe charge, or release the original A and press X+A for Shield Thrust. Holding the original A while adding X still selects the charge. Press A during sword charge for the high-pressure finisher, even with guard on the same frame. Guard alone in the first 15 frames starts spinning axe. B evades. Hold A from the start until about 0.3 seconds after loading to charge the shield. For ED I, release A first, press it again after loading and release after frame 144. Hold A later through recovery for Charged Double Slash.
-Axe Boost entry — Equip Counter Morph Slash and use neutral weapon+A. During frames 50–63, hold X to charge, release and press A again to charge the shield, or press X+A for a discharge. Holding the original A retains phials. Either button may lead by up to four frames within the window. After a successful guard point activates spinning axe, use X for Rising Slash, A for follow-up AED or X+A for a discharge based on shield and five-phial status.
+Axe Boost entry — Equip Counter Morph Slash and use neutral weapon+A. Switching to a slide in the first five frames grants no bonus. Committing to Guard Reload or landing an early guard point grants 30 sword energy and 30 seconds of Boost. During frames 50–63, hold X to charge, release and press A again to charge the shield, or press X+A for a discharge. Holding the original A retains phials. Either button may lead by up to four frames within the window. After a successful guard point activates spinning axe, use X for Rising Slash, A for follow-up AED or X+A for a discharge based on shield and Boost status.
 High-pressure finisher — Equip Condensed Element Slash on the active scroll. In sword mode press weapon+A to load phials. Hold X to charge the sword, tap A again and keep holding X. Release X to attack. Each cue reserves a phial. Release X or hold through two seconds of looping to spend up to five with a charged shield. Interruption or shield expiry costs nothing. Each phial adds 5% to the direct strike. The first and second hits trigger up to two and three extra bursts respectively. Spending 2, 3, 4 or 5 phials restores sword energy over 10, 20, 40 or 60 seconds. Spending five raises capacity to ten. Reload after the strike. Yellow adds 3 phials and red adds 5. Load Up raises these amounts to 5 and 10, capped at current capacity. Capacity lasts 60 seconds. Power Prolonger extends passive recovery, which adds 3 energy per second below red. Spend at least one phial to gain 10% more energy from sword hits while the sword stays enhanced.
 Spinning axe — Equip Condensed Spinning Slash, hold X while loading and release X once charged. Pressing A during startup or the hold keeps the axe route. With Condensed Element Slash equipped, press the weapon button again just as the sword starts charging to switch to the spinning axe.
 Air Dash — Use ZL+X to rise through both swings and glide down. With a charged shield, press X+A in the air for SAED. With the spinning axe active, release ZL, keep holding X and tap A for SAED. Release X before tapping A alone for the single-phial recoil. Monster body push returns gradually after an aerial or grounded SAED slam.
@@ -60,13 +65,16 @@ Guard Reload — Equip Counter Morph Slash. In axe mode hold the weapon button a
 Full Release — Press X+A again during recovery from a ground or aerial SAED. Aim diagonally forward before frame 86. At frame 86 hold forward to advance, left or right to sidestep, or back or neutral to stay put. Body push is reduced during the slam. Lightning alternates left and right. On a tap, at frame 67 sword energy below 30 gives no reload, 30–45 uses yellow and 46 or more uses red. Normal Load Up and capacity rules apply. At frame 104, aim locks and all loaded phials fire. For two volleys, load first, then land sword attacks to reach yellow or red before morphing and using SAED. Going straight from a load to SAED usually leaves no energy for another load.
 Phial cues — Reserved phials light up gold from left to right during the high-pressure charge. Spent phials flash white and fade on release. An interruption or the loss of shield charge clears the preview.
 Guard follow-ups — Keep holding the weapon button after Shield Thrust. Within 0.5 seconds of raising the shield, press X+A to spend loaded phials on shield charge. After a perfect guard, keep holding the weapon button. Within 0.5 seconds of raising the shield again, hold X to charge the sword or spinning axe selected on your scroll, then release X when ready. This skips reloading and retains sword energy. Guard walking does not restart the timer.
-Auto-charge gauge — The circle beside the phials fills toward yellow. At 30 energy it turns yellow and begins filling toward red. At 46 it stays red. Reloading updates the gauge immediately. It disappears when passive recovery ends.
-Five-phial bonus — Spend five phials on the high-pressure slash. For 60 seconds the first 60 frames of Full Release play at 1.2× speed. With a charged shield, press X+A after a successful guard point to skip the windup and counter with SAED. Regular blocks do not qualify. Passive recovery is unchanged and there is no extra sword energy grant.
+Auto-charge gauge — The circle beside the phials fills toward yellow. At 30 energy it turns yellow and begins filling toward red. At 46 it stays red. Reloading updates the gauge immediately. It disappears when passive recovery ends. Sword or axe Boost alone does not show the circle.
+Gold chevrons mark Boost and flash in the last five seconds. Hold X after loading with Condensed Element Slash for automatic high pressure. The other scroll skill still starts spinning axe. With a charged shield, ground discharges and follow-up AED lead to SAED. Press X+A again in recovery for Full Release. Only on a boosted guard point with a charged shield, tap X+A for counter SAED or hold for 0.2s for Full Release. An active chain may finish after timeout without extending capacity or recovery.
+Boost — Spending five phials on the high-pressure slash grants 30 sword energy and 60 seconds of Boost. The two timers run independently without stacking. During Boost the first 60 frames of Full Release play at 1.2× speed. With a charged shield, press X+A after a successful guard point to skip the windup and counter with SAED. Regular blocks do not qualify. Energy caps at 100. Sword and axe entry alone grant neither extra capacity nor passive recovery.
 Reload Speed — Only the Full Release quick reload scales with this skill. Each level adds or subtracts 10% playback speed. Nightcloak Soul and its true variant count as +3 and do not stack. Phial count still depends on energy, Load Up and remaining space. The durations below assume no speed skill.
-Quick Reload — Hold X+A from SAED recovery through Full Release frame 64. With yellow or red energy and room for phials, a 45-frame reload inserts before the slam. Phials load 25 frames into the insert. During the five-phial bonus the insert lasts 22 frames and loads after 14. An interruption after loading keeps them. Tap X+A for the shorter route.
+Quick Reload — Hold X+A from SAED recovery through Full Release frame 64. With yellow or red energy and room for phials, a 45-frame reload inserts before the slam. Phials load 25 frames into the insert. During Boost the insert lasts 22 frames and loads after 14. An interruption after loading keeps them. Tap X+A for the shorter route.
 Full Release follow-ups — After the slam, press X in axe mode for an upswing. Forward+X advances, while back, left or right plus X steps into a downward swing. Queue from frame 114 for an attack from frame 124 without spending more phials. Once back in sword mode, press X+A again for Dash Slash or X for Roundslash.
 Example combo — With a charged shield and loaded phials, land a Charged Double Slash, then press X for Roundslash. Press X+A three times in succession for Shield Thrust, SAED and Full Release. The number of sword hits you land affects the second volley.
-Sliding Slash — Set each scroll separately. When disabled, direction+A uses the normal A follow-up in both modes. When enabled, direction+A in axe mode performs moving ED I. Follow a forward ED I with A for moving ED II or use direction+weapon+A to slide back into sword mode. Direction+B still performs a step.
+Sliding Slash — Set each scroll separately. When disabled, ordinary direction+A uses the normal A follow-up in both modes. When enabled, direction+A in axe mode performs moving ED I. Follow a forward ED I with A for moving ED II or use direction+weapon+A to slide back into sword mode. Direction+B still performs a step.
+Ready Stance — During the stance or after a light block, A leads to ED II, direction+A to ED I, X to Return Stroke, and direction+X to Forward Slash. These routes ignore the Sliding Slash setting.
+After a light block, press X+A before returning to Sword Mode for AED or, with a charged shield, SAED. With Boost and a charged shield, hold X+A for 0.2 s for Full Release, or tap for SAED and press X+A again during recovery for Full Release.
 Swing trails — Normal swings leave a gold-white trail. Charged sword, loaded axe discharges and spinning axe swings add a red-gold accent. Grounded saw contact briefly throws Shield Saw sparks.
 Weapon glow — Red Shield lights the hub and Red Sword follows the blade at three points. AED and SAED vent short puffs of smoke from both sides during transformation. ED II arcs and Full Release dust have capped lifetimes.
 Native effects — Phial loading, high-pressure charge pulses, clashes and precise guards use GU Charge Blade effects. SAED and Full Release kick up wind and light dust once at impact. Full Release adds small debris. Wirebug and Silkbind effects are unchanged.

@@ -1,25 +1,26 @@
 /* Bank 100 additions in the PC action expansion. The GU carrier is
  * 16:8, with the full slot resolved through the existing alias table. */
-enum { EXP_CARRIER = 8, EX_QUICK_LOAD = 660, EXP_XA = BUTTON_X | BUTTON_A };
+enum { EXP_CARRIER = 8, EXP_XA = BUTTON_X | BUTTON_A };
 struct ExpansionState {
     Word actor;
     unsigned mot, slot, end, hit_index, art, keys, direction;
-    unsigned spent, checkpoint, sounded, used, travel;
-    float loop_time, reload_rate;
+    unsigned spent, over, checkpoint, sounded, used, travel;
+    float loop_time;
     bool contacted;
     uint16_t hit, heading, entry_yaw;
-    unsigned refilled, resume_full;
-    float charged, last_frame, jet_left;
+    unsigned refilled;
+    float charged, last_frame, jet_left, voice_delay;
     float impact[3];
     bool ring, step_extended;
     bool live, loaded, pending, fired, early, hold_used, charged_once;
-    bool guard_counter, release_queued, fast_prep, fast_load;
+    bool guard_counter, release_queued, fast_prep;
+    bool boosted_full;
     struct CommandChord chord;
 };
 static struct ExpansionState ex;
 static struct { Word actor; unsigned slot; float frame; } clash;
 static struct { Word actor; float left; bool cue, placed; float point[3]; } clash_flash;
-static unsigned ex_slot(unsigned mot) { return mot == EX_QUICK_LOAD ? load_motions[LOAD_NORMAL].slot : mot == 409 ? 462 : mot - 198; }
+static unsigned ex_slot(unsigned mot) { return mot == 409 ? 462 : mot - 198; }
 
 static bool expansion_enabled(Word actor)
 {
@@ -40,7 +41,7 @@ static bool expansion_bound(Word actor)
 
 static float full_push_weight(Word actor)
 {
-    if (expansion_bound(actor) && ex.mot == EX_QUICK_LOAD) return 0.f;
+    if (release_stage==RELEASE_QUICK && release_active(actor)) return 0.f;
     if (!expansion_bound(actor) || (ex.mot != 657 && ex.mot != 658)) return 1.f;
     float f = FIELD(float,actor,MAIN_FRAME);
     return f <= 106.f ? 0.f : f >= 124.f ? 1.f : (f-106.f)/18.f;
@@ -60,7 +61,7 @@ static const float full_prep_rate=1.2f;
 static void end_full_rate(Word actor)
 {
     if (ex.actor!=actor || !actor) return;
-    float rate = ex.fast_prep ? full_prep_rate : ex.reload_rate;
+    float rate = ex.fast_prep ? full_prep_rate : 0.f;
     if (rate>0.f && rate!=1.f) {
         if (FIELD(float,actor,MAIN_MOTION_RATE)==rate)
             FIELD(float,actor,MAIN_MOTION_RATE)=1.f;
@@ -68,7 +69,6 @@ static void end_full_rate(Word actor)
             FIELD(float,actor,PLAYER_MOTION_RATE)=1.f;
     }
     ex.fast_prep=false;
-    ex.reload_rate=0.f;
 }
 
 static void ex_leave(Word actor)
@@ -97,7 +97,7 @@ static bool ex_play(Word actor, unsigned mot, float start, unsigned blend)
     ex.chord = (struct CommandChord){0};
     ex.fired = false;
     ex.last_frame = start;
-    bool sword = mot == EX_QUICK_LOAD || mot == 630 || (mot >= 641 && mot <= 645);
+    bool sword = mot == 630 || (mot >= 641 && mot <= 645);
     if (!!FIELD(Word, actor, CB_FORM) != sword) set_blade_form(actor, sword);
     if (mot == 643 || mot == 644) {
         static const unsigned seconds[] = {0,0,10,20,40,60};
@@ -107,7 +107,7 @@ static bool ex_play(Word actor, unsigned mot, float start, unsigned blend)
         if (mot != 643 || !expansion_red(actor)) ex.spent = 0;
         if (ex.spent > available) ex.spent = available;
         if (ex.spent) {
-            change_phials(actor,-(int)ex.spent);
+            ex.over=change_phials(actor,-(int)ex.spent);
             unsigned left = expansion_count(actor);
             ex.spent = left < available && available-left <= ex.spent ? available-left : 0;
             if (ex.spent) recovery.enhanced = true;
@@ -120,7 +120,10 @@ static bool ex_play(Word actor, unsigned mot, float start, unsigned blend)
         float limit = cb_power_time(3600);
         if (recovery.time > limit) recovery.time = limit;
         if (ex.spent == 5) {
+            grant_boost_energy(actor);
             recovery.boost_left = 3600.f;
+            recovery.chain_rank=0;
+            recovery.flash=15.f;
             recovery.boosted = true;
             expansion_set_capacity(actor,true);
         }
@@ -149,13 +152,14 @@ static bool expansion_start(Word actor, unsigned mot)
     if (!is_action(actor,16,EXP_CARRIER)) return false;
     if (!ex_play(actor, mot, 0.f, mot == 630 ? 4 : 8)) return false;
     ex.entry_yaw = FIELD(uint16_t,actor,HEADING);
-    if ((mot==657 || mot==658) && five_phial_active(actor)) {
+    if ((mot==657 || mot==658) && boost_routes_active(actor)) {
+        ex.boosted_full=true;
         ex.fast_prep=true;
         set_main_motion_rate(actor,full_prep_rate);
     }
     if (mot == 631 || (mot >= 632 && mot <= 635) || (mot >= 649 && mot <= 656) || mot == 646) {
         ex.loaded = expansion_count(actor) != 0;
-        if (ex.loaded) change_phials(actor, -1);
+        ex.over=ex.loaded ? change_phials(actor,-1) : 0;
     }
     return true;
 }
@@ -176,7 +180,7 @@ static void ex_gauge(Word actor, float value)
 
 /* Snapshot each actual blade contact before the normal sword shell or
    Firing Pin consumes it. Never retain or dereference a monster pointer. */
-struct PressureVolley { unsigned area, left; float point[3], delay; };
+struct PressureVolley { unsigned area, left, over; float point[3], delay; };
 static struct PressureVolley volleys[2];
 
 static void pressure_contact(Word actor)
@@ -193,6 +197,7 @@ static void pressure_contact(Word actor)
         d2 += d*d;
     }
     if (!(d2 < 550.f*550.f)) return;
+    v.over=ex.over>ex.used ? ex.over-ex.used : 0;
     volleys[ex.hit_index-1] = v;
     ex.used += n;
     ex.contacted = true;
@@ -203,6 +208,34 @@ static void pressure_contact(Word actor)
 }
 
 #include "clash_rate.inc"
+
+/* Keep only the current chain on timeout, never capacity or recovery. */
+static unsigned boost_rank(Word actor)
+{
+    if (expansion_bound(actor)) {
+        unsigned m=ex.mot;
+        if (m==657 || m==658 || m==640 || m==631 || m==659) return 4;
+        if (m==646) return 2;
+        if ((m>=632 && m<=635) || (m>=649 && m<=656)) return 1;
+        if (m==409 && ex.guard_counter) return 3;
+        if (m>=641 && m<=645) return 5;
+    }
+    if (release_active(actor)) {
+        if (release_stage<=RELEASE_WINDUP || release_stage==RELEASE_AED ||
+            (release_stage==RELEASE_AED_END && FIELD(float,actor,MAIN_FRAME)<=20.f)) return 3;
+        if (release_stage==RELEASE_QUICK || release_stage==RELEASE_SAED || (release_stage==RELEASE_SAED_END && !release_from_full)) return 4;
+    }
+    if (axe_active(actor)) {
+        if (axe_move==AXE_ELEMENT_ONE) return 1;
+        if (axe_move==AXE_ELEMENT_TWO) return 2;
+    }
+    /* Native reload and failed reload can still enter sword charge.
+       Exclude the saw, shield thrust, roll and other unrelated exits. */
+    if (load_bound(actor) && (load_phase==LOAD_NORMAL || load_phase==LOAD_DRY_START ||
+        load_phase==LOAD_DRY || load_phase==LOAD_DRY_END ||
+        load_phase==PRESSURE_START || load_phase==PRESSURE_LOOP)) return 5;
+    return 0;
+}
 
 static void expansion_tick(Word actor)
 {
@@ -223,10 +256,13 @@ static void expansion_tick(Word actor)
         recovery = (__typeof__(recovery)){.actor=actor};
         clash_flash = (__typeof__(clash_flash)){0};
         clash.actor = ex_bonus.actor = 0;
+        __atomic_store_n(&boost_icon,0,__ATOMIC_RELEASE);
         __atomic_store_n(&expansion_meter, 0, __ATOMIC_RELEASE);
     }
     if (!actor) return;
     float step = cb_passive_step(actor);
+    recovery.over=over_count(actor);
+    if (recovery.over_flash>0.f) recovery.over_flash-=step;
     if (ex.actor == actor && ex.jet_left > 0.f) ex.jet_left -= step;
     if (clash_flash.actor == actor && (clash_flash.left -= step) <= 0.f)
         clash_flash = (__typeof__(clash_flash)){0};
@@ -240,7 +276,8 @@ static void expansion_tick(Word actor)
         if (!v->left) continue;
         if (v->area != FIELD(uint8_t,actor,ROLL_AREA)) { v->left=0; continue; }
         if ((v->delay -= step) > 0.f) continue;
-        bool ok = spawn_phial_at(actor,v->point,PHIAL_HIGH_PRESSURE);
+        bool ok = paid_area(actor,v->point,PHIAL_HIGH_PRESSURE,v->over!=0);
+        if (v->over) --v->over;
 #ifdef RISE_CB_TRACE_FEEDBACK
         forge_log(1,"[rise-cb] Pressure extra %u left %u spawned %u",i+1,v->left,ok);
 #else
@@ -253,7 +290,18 @@ static void expansion_tick(Word actor)
         recovery.enhanced = false;
         recovery.gauge_fraction = 0.f;
     }
+    bool had_boost=boost_routes_active(actor);
     if (recovery.boosted && (recovery.boost_left -= step) <= 0.f) recovery.boosted = false;
+    if (recovery.entry_left>0.f) recovery.entry_left-=step;
+    if (had_boost && !recovery.boosted && recovery.entry_left<=0.f) {
+        unsigned rank=boost_rank(actor);
+        recovery.chain_rank=rank>=recovery.chain_rank ? rank : 0;
+    }
+    if (recovery.flash>0.f) recovery.flash-=step;
+    float left=recovery.boosted && recovery.boost_left>recovery.entry_left ?
+        recovery.boost_left : recovery.entry_left;
+    Word icon=boost_routes_active(actor) ? (left>0.f ? (Word)left+1 : 1) : 0;
+    __atomic_store_n(&boost_icon,icon,__ATOMIC_RELEASE);
     if (recovery.time > 0.f) {
         if (step > recovery.time) step = recovery.time;
         unsigned energy = FIELD(Word,actor,SWORD_GAUGE);
@@ -287,6 +335,23 @@ static void expansion_tick(Word actor)
     __atomic_store_n(&expansion_meter, meter, __ATOMIC_RELEASE);
 }
 
+/* Stock Energy Blade HTS groups 6/7/8, corresponding to PEL 1020/21/22.
+ * Only a committed debit can change the reach of the two sword contacts. */
+static unsigned pressure_blade_tier(void)
+{
+    return ex.mot==643 && ex.spent && ex.spent<=5 ? (ex.spent+1)/2 : 0;
+}
+
+/* Full release auto-loads at F67 before the sweep. Re-read the available stock
+   on each contact, including a capacity expiry between the two hits. */
+static unsigned full_axe_tier(Word actor)
+{
+    if ((ex.mot!=657 && ex.mot!=658) || ex.fired) return 0;
+    unsigned n=expansion_count(actor);
+    if (!n || n>10) return 0;
+    return n==10 ? 4 : n>=6 ? 3 : n>=4 ? 2 : 1;
+}
+
 /* Scale only the three release rows. Spare energy and phial hit data
  * are independent of the contact power of the blade. */
 static void ex_hits(Word actor, float frame, const struct WeaponHit *hits, unsigned count, unsigned mode)
@@ -294,8 +359,8 @@ static void ex_hits(Word actor, float frame, const struct WeaponHit *hits, unsig
     if (ex.live && FIELD(uint16_t, actor, HIT_ID) == ex.hit) {
         pressure_contact(actor);
         if (ex.pending && FIELD(uint8_t, actor, HIT_ENABLE)) {
-            bool done = ex.mot == 631 ? resolve_aed_phial(actor,false) :
-                mode == 0 ? resolve_sword_phial(actor) : resolve_axe_phial(actor);
+            bool done=mode==0 && ex.mot!=631 ? resolve_sword_phial(actor) :
+                paid_attached(actor,ex.over!=0,ex.mot==631,false);
             if (done) ex.pending = false;
         }
         const struct WeaponHit *prior = &hits[ex.hit_index-1];
@@ -309,6 +374,24 @@ static void ex_hits(Word actor, float frame, const struct WeaponHit *hits, unsig
     if (frame >= hit->end) return;
     if (ex.live) ex_close_hit(actor);
     ex.hit = start_weapon_hit(actor,hit,mode,frame);
+    unsigned tier=pressure_blade_tier();
+    if (tier && mode==0 && (hit->row==6 || hit->row==7) &&
+        FIELD(Word,actor,0x30a8)==0) {
+        /* Read_HDPfile stores the per-contact shape group at +0x88.
+           Both source rows use group 0. Never edit the shared HTS. */
+        FIELD(Word,actor,0x30a8)=5+tier;
+    }
+    if (mode==6 && (ex.mot==657 || ex.mot==658) && hit->row==24) {
+        /* HDP 24 waits for the slam. The earlier sweep would be replaced
+           by the second request at F100 before its native delay expired. */
+        if (hit->start==94) FIELD(float,actor,WEAPON_HIT_DELAY)=0.f;
+        unsigned edge=full_axe_tier(actor);
+        Word sizes=FIELD(Word,actor,0x30a4);
+        /* A stock or mismatched w14.arc must retain its valid group 2. */
+        Word length=sizes ? FIELD(Word,sizes,0x54) : 0;
+        if (edge && FIELD(Word,actor,0x30a8)==2 && (length==0x540 || length==0x5a8))
+            FIELD(Word,actor,0x30a8)=11+edge;
+    }
     /* The advancing ED1 reaches row 18 late on GU's uppercut carrier.
        Its window belongs to this clip. Keep the original hit ID and let
        ex_close_hit close it on exit, interruption or the authored end. */
@@ -356,6 +439,11 @@ static void ex_charge(Word actor, float frame)
            actually sampled, including any unsampled tail of 641. */
         if (ex_play(actor,642,0.f,0)) ex.last_frame=ex.charged-109.f;
     }
+}
+
+static bool expansion_light_armor(Word actor, float frame)
+{
+    return ex.boosted_full && (ex.mot==657 || ex.mot==658) && frame>=0.f && frame<65.f && expansion_bound(actor);
 }
 
 static bool expansion_armor(Word actor, float frame)
@@ -585,7 +673,9 @@ static bool expansion_release_input(Word actor, bool super, float frame)
     if (!super && release_actor == actor && frame <= 20.f && (press & BUTTON_A) &&
         !(held & weapon_button()))
         return expansion_start(actor,631);
-    if (super && !release_from_full && frame <= 97.f && (press & EXP_XA) && (held & EXP_XA) == EXP_XA)
+    /* Only a fresh chord in SAED recovery can enter Full Release. */
+    if (super && !release_from_full && frame <= 97.f && (press & EXP_XA) &&
+        (held & (EXP_XA | weapon_button())) == EXP_XA && !(press & BUTTON_B))
         return expansion_start(actor,frame <= 70.f ? 657 : 658);
     if (frame >= 10.f && (press & BUTTON_B) && FIELD(float,actor,ROLL_STAMINA) >= 150.f) {
         if (super && frame < 20.f) {
@@ -649,7 +739,7 @@ static bool expansion_recoil_input(Word actor, float frame)
         return true;
     }
     if (morph_recoil.guard_point && frame >= 10.f && (press & EXP_XA) &&
-        (held & EXP_XA)==EXP_XA && five_phial_active(actor) && expansion_red(actor)) {
+        (held & EXP_XA)==EXP_XA && boost_routes_active(actor) && expansion_red(actor)) {
         morph_recoil.actor=0;
         if (!five_guard_release(actor,release_input_turn(actor))) follow_shield_release(actor,0);
         return true;
@@ -669,18 +759,28 @@ static bool expansion_recoil_input(Word actor, float frame)
 static void ex_commands(Word actor, float frame, unsigned start, unsigned pre)
 {
     if (frame < (int)start-(int)pre) return;
-    recent_chord_press(actor,&ex.chord,ex.keys);
     buffer_hunter_art(actor,&ex.art);
-    if (weapon_commands_suppressed(actor)) return;
+    if (weapon_commands_suppressed(actor)) {
+        ex.keys=0;
+        ex.chord=(struct CommandChord){0};
+        return;
+    }
+    /* Keep the queued action separate from the 90 ms pairing window. */
+    unsigned recent=recent_chord_press(actor,&ex.chord,ex.chord.first);
     unsigned press = FIELD(uint16_t,actor,HUNTER_PRESSED);
     unsigned held = FIELD(uint16_t,actor,HUNTER_HELD);
     if (press & (EXP_XA|BUTTON_B|weapon_button())) {
-        if ((press & EXP_XA) && (held & EXP_XA) == EXP_XA) ex.keys |= EXP_XA;
-        else ex.keys |= press & (EXP_XA|BUTTON_B|weapon_button());
+        unsigned fresh=press & EXP_XA;
+        if (fresh && (ex.keys & EXP_XA)!=EXP_XA) {
+            unsigned attack=(held & EXP_XA)==EXP_XA ? EXP_XA : fresh|recent;
+            ex.keys=(ex.keys & ~EXP_XA) | attack;
+            if (attack==EXP_XA) ex.chord=(struct CommandChord){0};
+            else if (!recent) remember_chord_press(&ex.chord,fresh);
+        }
+        ex.keys |= press & (BUTTON_B|weapon_button());
         if ((held & weapon_button()) && (press & BUTTON_A)) ex.keys |= weapon_button();
         ex.direction = expansion_direction(actor);
         ex.heading = action_input_heading(actor);
-        remember_chord_press(&ex.chord,press & EXP_XA);
     }
 }
 
@@ -750,10 +850,12 @@ static bool ex_follow(Word actor, float frame)
         if (mot == 409) {
             face_heading(actor,ex.heading);
             if (ex.guard_counter && !expansion_red(actor)) return expansion_start(actor,631);
-            if (ex.guard_counter && five_phial_active(actor)) {
+            /* The guard recoil already supplied the windup. Reuse the
+               same counter SAED as the other confirmed guard points. */
+            if (ex.guard_counter && boost_routes_active(actor)) {
                 ex_leave(actor);
-                if (!five_guard_release(actor,release_input_turn(actor)))
-                    follow_ground_release(actor,RELEASE_AXE_CUE,0);
+                if (five_guard_release(actor,0)) return true;
+                follow_ground_release(actor,RELEASE_AXE_CUE,release_input_turn(actor));
                 return true;
             }
         }
@@ -762,7 +864,9 @@ static bool ex_follow(Word actor, float frame)
             follow_ground_release(actor,RELEASE_ED2_CUE,release_input_turn(actor));
             return true;
         }
-        if (mot == 631 && expansion_red(actor)) return ex_play(actor,640,0,8);
+        if (mot == 631 && expansion_red(actor)) {
+            return ex_play(actor,640,0,8);
+        }
         ex_leave(actor);
         follow_ground_release(actor,RELEASE_AXE_CUE,release_input_turn(actor));
     } else if (keys & weapon_button()) {
@@ -804,14 +908,32 @@ static bool ex_follow(Word actor, float frame)
     } else return false;
     return true;
 }
-/* MOT110 always latches at F40. Choose the slice once, so expiry
-   during the insert cannot change the debit or extend the animation. */
-static bool full_reload_requested(Word actor)
+static bool try_saed_reload(Word actor)
 {
-    unsigned keys = FIELD(uint16_t,actor,HUNTER_HELD);
-    return !weapon_commands_suppressed(actor) &&
-        (keys & (EXP_XA | weapon_button())) == EXP_XA &&
-        expansion_count(actor) < expansion_capacity(actor) && sword_load_action(actor) != 36;
+#if defined(CB_QUICK_NORMAL) && defined(CB_QUICK_BOOST)
+    unsigned keys=FIELD(uint16_t,actor,HUNTER_HELD);
+    if (weapon_commands_suppressed(actor) ||
+        (keys & (EXP_XA | weapon_button() | BUTTON_B)) != EXP_XA ||
+        !can_fill_phials(actor) || !expansion_enabled(actor)) return false;
+    unsigned action=sword_load_action(actor);
+    if (action!=3 && action!=35) return false;
+    bool fast=boost_routes_active(actor);
+    unsigned slot=fast ? CB_QUICK_BOOST : CB_QUICK_NORMAL;
+    if (!contains_motion_set(actor,&slot,1)) return false;
+    close_release_hit(actor);
+    if (!play_blade_motion_blended(actor,private_motion_slot(actor,slot),0.f,1.f,fast ? 6 : 9)) {
+        finish_release(actor,1,0);
+        return true;
+    }
+    saed_reload=(__typeof__(saed_reload)){slot,fast ? 14u : 25u,fast ? 22u : 45u,
+                                          quick_reload_rate(actor),false,false};
+    release_stage=RELEASE_QUICK;
+    set_main_motion_rate(actor,saed_reload.rate);
+    return true;
+#else
+    (void)actor;
+    return false;
+#endif
 }
 
 static bool full_axe_follow(Word actor, float frame)
@@ -917,40 +1039,21 @@ static Word expansion_update(Word actor)
             next_axe_at_blended(actor,AXE_UP,46.f,8);
         }
         return 0;
-    } else if (mot == EX_QUICK_LOAD) {
-        if (!ex.charged_once && frame >= 40.f) {
-            ex.charged_once = true;
-            ex.refilled = full_release_load(actor);
-            if (ex.refilled) play_blade_rumble(actor,rumble_windup);
-#ifdef RISE_CB_TRACE_FEEDBACK
-            forge_log(1,"[rise-cb] Quick load F%.2f +%u stock %u",(double)frame,ex.refilled,expansion_count(actor));
-#endif
-        }
-        float advance = cb_passive_step(actor)*FIELD(float,actor,MAIN_MOTION_RATE);
-        if (frame + advance + .001f >= (ex.fast_load ? 48.f : 60.f)) {
-            end_full_rate(actor);
-            if (ex_play(actor,ex.resume_full,72.f,8)) ex.hit_index=1;
-            else if (ex.actor) { ex_leave(actor); request_action(actor,1,0); }
-        }
-        return 0;
     } else if (mot == 657 || mot == 658) {
-        if (ex.fast_prep && (frame>=60.f || !five_phial_active(actor))) end_full_rate(actor);
-        if (!ex.resume_full && !ex.charged_once && frame >= 64.f && frame < 67.f &&
-            full_reload_requested(actor)) {
-            ex.resume_full = mot;
-            ex.fast_load=five_phial_active(actor);
-            if (ex_play(actor,EX_QUICK_LOAD,ex.fast_load ? 26.f : 15.f,ex.fast_load ? 5 : 8)) {
-                ex.reload_rate=quick_reload_rate(actor);
-                set_main_motion_rate(actor,ex.reload_rate);
+        if (ex.fast_prep && frame<CB_RELEASE_COMMIT && !weapon_commands_suppressed(actor)) {
+            bool shield=weapon_pressed(actor);
+            if (shield || (frame<21.f && rear_release_pressed(actor,ex.entry_yaw))) {
+                ex_leave(actor);
+                if (!start_ground_release(actor,shield ? RELEASE_SHIELD_CUE : RELEASE_AED))
+                    request_action(actor,1,0);
                 return 0;
             }
-            if (!ex.actor) return 0;
-            ex.resume_full = 0;
         }
+        if (ex.fast_prep && (frame>=60.f || !boost_routes_active(actor))) end_full_rate(actor);
         /* Resolve relative to the entry heading, even with Type 2 controls.
            Use native ground movement and integrate only new motion frames. */
-        if (frame < 86.f && FIELD(uint16_t,actor,STICK_MAGNITUDE) >= 50 &&
-            !weapon_commands_suppressed(actor)) {
+        bool steering=FIELD(uint16_t,actor,STICK_MAGNITUDE)>=50 && !weapon_commands_suppressed(actor);
+        if (frame < 86.f && steering) {
             uint16_t goal = action_input_heading_from(actor,ex.entry_yaw);
             int delta = (int16_t)(goal-ex.entry_yaw);
             if (delta > -8192 && delta < 8192) {
@@ -991,8 +1094,8 @@ static Word expansion_update(Word actor)
             ex.fired = true;
             unsigned count = expansion_count(actor);
             if (count) {
-                change_phials(actor,-(int)count);
-                start_saed_phials(actor,count,SAED_FULL);
+                unsigned over=change_phials(actor,-(int)count);
+                start_saed_phials(actor,count,SAED_FULL,over);
                 uint16_t face=FIELD(uint16_t,actor,HEADING);
                 ex.impact[0]=FIELD(float,actor,0x40)+300.f*hopper_sine(face);
                 ex.impact[1]=(saed_phials.owner==actor && saed_phials.full ?

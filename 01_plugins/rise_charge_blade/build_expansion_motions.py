@@ -1,5 +1,7 @@
 """Append the PC Charge Axe expansion to the regular Rise style motion banks."""
 import argparse
+import struct
+import zlib
 from dataclasses import replace
 from pathlib import Path
 
@@ -60,6 +62,66 @@ def weapon_clips(original, source, shield):
         yield slot, clip, tracks
 
 
+def air_dash_sizes(src):
+    """Add a separate MOT177 edge and haft on GU's axe joint, sharing a hit ID."""
+    if len(src) != 0x540 or struct.unpack_from('<I', src, 8)[0] != 16:
+        raise ValueError("Air Dash requires the four full release groups")
+    dst = bytearray(src[:144] + bytes(8) + src[144:])
+    struct.pack_into('<I', dst, 8, 17)
+    for i in range(16):
+        count, offset = struct.unpack_from('<II', src, 16+8*i)
+        if offset < 144 or offset+48*count > len(src):
+            raise ValueError("Unexpected expanded Charge Blade HTS range")
+        struct.pack_into('<I', dst, 20+8*i, offset+8)
+    struct.pack_into('<II', dst, 16+8*16, 2, len(dst))
+    # RCOL 64 uses 1.05 m and 0.60 m. Keep GU's outer axe endpoints.
+    offset = struct.unpack_from('<I', src, 20+8*2)[0]
+    for radius, start, x, end in ((105.,180.,82.,270.), (60.,23.,0.,100.)):
+        shape = bytearray(src[offset:offset+48])
+        struct.pack_into('<8f', shape, 12, radius,0.,0.,start,0.,x,0.,end)
+        dst.extend(shape)
+    assert len(dst) == 0x5a8
+    return dst
+
+
+def full_hit_sizes(archive):
+    """Keep the 12 native groups followed by four Full Release and one Air Dash group."""
+    at = 12 + 2 * 80
+    name, _, size, flags, pos = struct.unpack_from('<64s4I', archive, at)
+    if name.rstrip(b'\0').replace(b'\\', b'/') != b'player/hit/pl_we14_hitsize':
+        raise ValueError("Missing GU Charge Blade HTS")
+    src = zlib.decompress(archive[pos:pos+size])
+    if len(src) != 928 or struct.unpack_from('<4sIII', src) != (b'HTS\0', 0x20131015, 12, 0):
+        raise ValueError("Unexpected GU Charge Blade HTS")
+    count, offset = struct.unpack_from('<II', src, 16+8*2)
+    axe = src[offset:offset+48]
+    if count != 1 or struct.unpack_from('<3H6x8f', axe) != (8,0,3,85,0,0,180,0,82,0,270):
+        raise ValueError("Full release needs the original group 2 axe capsule")
+    dst = bytearray(src[:112] + bytes(32) + src[112:])
+    struct.pack_into('<I', dst, 8, 16)
+    for i in range(12):
+        count, offset = struct.unpack_from('<II', src, 16+8*i)
+        if offset < 112 or offset+count*48 > len(src):
+            raise ValueError("Bad GU Charge Blade HTS range")
+        struct.pack_into('<I', dst, 20+8*i, offset+32)
+    # One contact ID per swing. Keep the original inner volume as-is.
+    for i, reach in enumerate((350.,385.,408.,431.)):
+        extension = bytearray(axe)
+        # The stock tip points down at the floor. Extend along the bright
+        # upper edge while retaining the original low capsule for the feet.
+        struct.pack_into('<8f', extension, 12, 85.,0.,0.,180.,0.,12.,0.,reach)
+        struct.pack_into('<II', dst, 16+8*(12+i), 2, len(dst))
+        dst.extend(extension + axe)
+    if len(dst) != 0x540:
+        raise ValueError("Full release HTS must match the runtime size guard")
+    dst = air_dash_sizes(dst)
+    packed = zlib.compress(dst, 9)
+    out = bytearray(archive)
+    struct.pack_into('<III', out, at+68, len(packed), (flags & 0xc0000000) | len(dst), len(out))
+    out.extend(packed)
+    return out
+
+
 def main(source_dir, romfs):
     source_dir = Path(source_dir)
     body = ExpansionBody((source_dir / BODY_FILE).read_bytes())
@@ -83,8 +145,19 @@ def main(source_dir, romfs):
     def extra_weapons(original, is_shield):
         return weapon_clips(original, shield if is_shield else sword, is_shield)
 
-    build_motions.main(Path(romfs), extra_motions=[(body, mid, slot) for mid, slot in BODY_SLOTS.items()],
+    extra = [(body, mid, slot) for mid, slot in BODY_SLOTS.items()]
+    from boost_motion import BOOST_CLIPS, Leap
+    for mid, _, end, target, slot, _ in BOOST_CLIPS:
+        path = source_dir / f"boost_ex{mid}.528"
+        if path.is_file():
+            source = Leap(path.read_bytes())
+            if source.motions[target]["frames"] != end:
+                raise ValueError(f"Unexpected EX{mid} length")
+            extra.append((source, target, slot))
+    build_motions.main(Path(romfs), extra_motions=extra,
                        extra_loops={BODY_SLOTS[642]}, extra_weapons=extra_weapons)
+    player = Path(romfs) / build_motions.ARC
+    player.write_bytes(full_hit_sizes(player.read_bytes()))
     for mid, slot in BODY_SLOTS.items():
         print(f"Bank 100: {mid} -> {slot}, end={body.motions[mid]['frames']:.0f}, "
               f"loop={mid == 642}, equipment={WEAPON_SLOTS.get(mid, '-')}")

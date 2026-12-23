@@ -1,4 +1,4 @@
-"""Embed the Sunbreak gauge in the plugin. Keep the pre-1.5.4 native builder for older releases."""
+"""Embed the Ascendance gauge in the plugin. Keep the pre-1.5.4 native builder for older releases."""
 import argparse
 from pathlib import Path
 import struct
@@ -55,8 +55,27 @@ def auto_charge_uv(sheet):
     selection = (ROOT / "04_assets/hud_patch/charge_select_alpha.bin").read_bytes()
     if len(selection)!=44*140 or sheet.crop((501, 1, 547, 143)).getbbox():
         raise ValueError("Invalid BoostCharge mask or occupied HUD tiles")
+    # GUI020034 texture 1, forked crown + bottle inset from Ascendance 2ad91002.
+    badge=(ROOT / "04_assets/hud_patch/charge_over.rgba").read_bytes()
+    if len(badge)!=30*78*4 or sheet.crop((4,92,38,174)).getbbox():
+        raise ValueError("Invalid overcharge sprite or occupied HUD tile")
+    sheet.paste(Image.frombytes("RGBA",(30,78),badge),(6,94))
+    over_uv="{"+",".join(f"{v:.8f}f" for v in
+        (6/sheet.width,94/sheet.height,36/sheet.width,172/sheet.height))+"}"
     selected_uv = put(502, 2, 44, 140, selection)
     uv = [put(1, 310, 60, 52, raw[:3120])]
+    # Ascendance GUI020034 UVS entries 1, 0, 14 and 15. Preserve the
+    # transparent margins so all four layers use the same centre.
+    bottles=(ROOT / "04_assets/hud_patch/charge_bottles.rgba").read_bytes()
+    stride=44*72*4
+    if len(bottles)!=4*stride or sheet.crop((65,307,249,381)).getbbox():
+        raise ValueError("Invalid bottle sprites or occupied HUD tiles")
+    bottle_uv=[]
+    for i in range(4):
+        x=66+i*46
+        sheet.paste(Image.frombytes("RGBA",(44,72),bottles[i*stride:(i+1)*stride]),(x,308))
+        bottle_uv.append("{"+",".join(f"{v:.8f}f" for v in
+            (x/sheet.width,308/sheet.height,(x+44)/sheet.width,380/sheet.height))+"}")
     # Clockwise from noon. Bake one mask per actual energy value, so the
     # HUD only needs two image draws and never reads actor memory.
     angles = [atan2(x-15.5, 15.5-y) % tau / tau for y in range(32) for x in range(32)]
@@ -65,62 +84,30 @@ def auto_charge_uv(sheet):
         mask = bytes(a if t < fill or energy == 46 else a//6
                      for t, a in zip(angles, raw[3120:]))
         uv.append(put(1+34*(energy%16), 201+34*(energy//16), 32, 32, mask))
-    return ("static const float cb_select_uv[4] = " + selected_uv + ";\n"
+    return ("static const float cb_bottle_uv[4][4] = {" + ",".join(bottle_uv) + "};\n"
+            "static const float cb_over_uv[4] = " + over_uv + ";\n"
+            "static const float cb_select_uv[4] = " + selected_uv + ";\n"
             "static const float cb_auto_uv[48][4] = {" + ",".join(uv) + "};")
 
 
 def embedded_icons(sheet):
-    """Use the uncompressed Switch sprites and their authored FOCUS/TIMEUP tracks."""
-    from rise_sharpness_fx import sample
-    resources = read_dump(RISE_PAK.parent, [GUI, UVS, TEX])
-    layout = RiseGui(resources[GUI])
-    uv = UvsFile()
-    uv.read(resources[UVS], 7)
-    source = decode_rise_texture(resources[TEX])
-    if uv.textures[0].path.lower() + ".28" != TEX:
-        raise ValueError("Unexpected Charge Blade atlas")
-    sprites, flash, warnings = [], [], []
-    x, y = 112, 108
-    def values(row):
-        return "{" + ",".join(f"{v:.8f}f" for v in row) + "}"
-    for panel, name, first in (("pnl_Sword", "tex_Sword", 0), ("pnl_Shield", "pnl_Shield", 2),
-                                ("pnl_Chainsaw", "tex_Chainsaw", 4)):
-        nodes = layout.children(panel)
-        focus = layout.clip(panel, "FOCUS", 15)
-        warning = layout.clip(panel, "TIMEUP", 30)[name + "_Powerup"]
-        warnings.append([round(sample(warning, "Color.a", f, 255)) for f in range(30)])
-        for suffix in ("", "_Powerup", "_Effect", "_FlashEffect"):
-            label = name + suffix
-            if label not in nodes:
-                if suffix != "_FlashEffect" or first == 2:
-                    raise ValueError(label)
-                continue
-            node = nodes[label]
-            pattern = node.get("UVPatternNo", first)
-            art = crop(source, uv.sequences[node["UVSequenceNo"]].patterns[pattern])
-            right, bottom = x + art.width, y + art.height
-            if right >= sheet.width or bottom >= sheet.height or sheet.crop((x-1,y-1,right+1,bottom+1)).getbbox():
-                raise ValueError("Charge Blade icon overlaps the scroll atlas")
-            sheet.paste(art, (x, y))
-            sprites.append(values((x/sheet.width,y/sheet.height,right/sheet.width,bottom/sheet.height,
-                                   *layout.position(node),*layout.size(node))))
-            x = right + 2
-            if suffix.endswith("Effect"):
-                track = focus[label]
-                w, h = layout.size(node)
-                flash.append("{" + ",".join(values((sample(track,"Size.w",f,w),
-                    sample(track,"Size.h",f,h),sample(track,"Color.a",f,0))) for f in range(16)) + "}")
-        if first == 2:
-            shield = focus[name]
-            shield_keys = [(int(sample(shield,"UVPatternNo",f,3)),sample(shield,"Position.x",f,0))
-                           for f in range(16)]
-            if shield_keys != [(2,0)]*10 + [(3,-1)]*6:
-                raise ValueError("Unexpected shield flash transition")
-    if not warnings[0] == warnings[1] == warnings[2]:
-        raise ValueError("TIMEUP tracks differ")
-    return [auto_charge_uv(sheet), "static const float cb_icon_uv[10][8] = {" + ",".join(sprites) + "};",
-            "static const float cb_focus[4][16][3] = {" + ",".join(flash) + "};",
-            "static const unsigned char cb_timeup[30] = {" + ",".join(map(str,warnings[0])) + "};"]
+    """Ascendance GUI020034 UVS entries 4/3, 6/5, 8/7, idle then active."""
+    raw=(ROOT / "04_assets/hud_patch/charge_equipment.rgba").read_bytes()
+    if len(raw)!=440*80*4 or sheet.crop((43,95,496,177)).getbbox():
+        raise ValueError("Invalid equipment sprites or occupied HUD tiles")
+    sprites=[]
+    x,offset=44,0
+    for w in (60,60,80,80,80,80):
+        end=offset+w*80*4
+        sheet.paste(Image.frombytes("RGBA",(w,80),raw[offset:end]),(x,96))
+        coords=(x/sheet.width,96/sheet.height,(x+w)/sheet.width,176/sheet.height)
+        sprites.append("{"+",".join(f"{v:.8f}f" for v in coords)+"}")
+        x+=w+2
+        offset=end
+    # Preserve the previous 30-frame TIMEUP opacity curve.
+    warning=[round(255-205*min(i,30-i)/15) for i in range(30)]
+    return [auto_charge_uv(sheet), "static const float cb_icon_uv[6][4] = {" + ",".join(sprites) + "};",
+            "static const unsigned char cb_timeup[30] = {" + ",".join(map(str,warning)) + "};"]
 
 
 def make_atlas():

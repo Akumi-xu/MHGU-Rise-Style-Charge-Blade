@@ -1,0 +1,95 @@
+"""Convert Ascendance 2ad91002 wpEX09_00 motions 48, 49 and 60 to Rise inputs."""
+from pathlib import Path
+import struct
+import sys
+
+from build_draw_mounts import MHR_MOTION_FORMAT_CODEC, MotionList, Pak, RISE_PAK
+from rise_motion import Curve, read
+
+
+class Leap(MotionList):
+    """The baked mesh has extra twist channels. Bind by name hash, not mesh index."""
+    def curves(self, mid, names, *, kinds=(0, 1), allow_scale=False):
+        data, base = self.data, self.motions[mid]["offset"]
+        names_by_hash = {j["hash"]: j["name"] for j in self.skeleton(mid)}
+        table = base + read(data, "Q", base + 24)[0]
+        out = {}
+        for i in range(read(data, "H", base + 114)[0]):
+            _, flags, key, offset = read(data, "HHII", table + i*12)
+            name = names_by_hash.get(key)
+            for kind in (0, 1):
+                if flags & (1 << kind):
+                    if name in names and kind in kinds:
+                        out[name, kind] = Curve(data, base, offset, kind == 1)
+                    offset += 20
+        return out
+
+
+# Donor ID, source offset, end frame, Rise intermediate, GU slot, feature key.
+BOOST_CLIPS = (
+    (60, 521840, 219, 660, 463, "CB_BOOST_LEAP"),
+    (48, 341456, 45, 661, 464, "CB_QUICK_NORMAL"),
+    (49, 361376, 22, 662, 465, "CB_QUICK_BOOST"),
+)
+
+
+def source_motion(source, mid, motion, end):
+    from file_handlers.motion.wilds.codec import WILDS_MOTION_FORMAT_CODEC
+    raw = bytearray(source.read_bytes())
+    # This backport inserted a CLIP block before the shared skeleton without
+    # rebasing its intra-motion offsets. Only fix the in-memory donor copy.
+    base = 528
+    if (len(raw) != 1152864 or struct.unpack_from("<I", raw, 48)[0] != 55 or
+            struct.unpack_from("<QQ", raw, base+0x575c) != (0x52b0, 72) or
+            raw[motion+4:motion+8] != b"mot "):
+        raise ValueError("Expected Ascendance 2ad91002 wpEX09_00.motlist.992")
+    struct.pack_into("<Q", raw, base+0x575c, 0x576c)
+    for joint in range(72):
+        for field in (0, 8, 16, 24):
+            pos = base + 0x576c + joint*80 + field
+            pointer = struct.unpack_from("<Q", raw, pos)[0]
+            if pointer:
+                struct.pack_into("<Q", raw, pos, pointer+0x4bc)
+    for i in range(55):
+        if struct.unpack_from("<Q", raw, 80+8*i)[0] not in (base, motion):
+            struct.pack_into("<Q", raw, 80+8*i, 0)
+    struct.pack_into("<Q", raw, motion+16, struct.unpack_from("<I", raw, motion+12)[0])
+    donor = WILDS_MOTION_FORMAT_CODEC.parse(bytes(raw))
+    clip = next(s.payload.value for s in donor.slots if s.motion_id == mid)
+    if (clip.name != f"wpEX09_00_{mid:03d}" or clip.end_frame != end or
+            [j.binding_hash for j in clip.skeleton.joints[72:]] != [0x1A51A815, 0x803641D7]):
+        raise ValueError(f"Unexpected EX{mid} rig")
+    # These external channels have no bind pose or target hunter joint.
+    clip.animation_nodes[:] = [n for n in clip.animation_nodes if not n.joint.name.startswith("Bone hash")]
+    del clip.skeleton.joints[72:]
+    return donor
+
+
+def bake(source, steam, expansion):
+    from file_handlers.motion.wilds.bake import bake_wilds_segments
+    from file_handlers.motion.mhr.bake import MotionSegment
+    from file_handlers.motion.preview.mhr_assets import MeshHandler, rig_from_re_engine_mesh
+    from file_handlers.pak.reader import CachedPakReader
+    reader = CachedPakReader.from_paks(sorted(str(x) for x in steam.glob("re_chunk_000.pak*")
+                                              if x.is_file()), game="mhrise")
+    path = "natives/STM/player/mod/m/bone/m_shadow.mesh.2109148288"
+    reader.prepare([path])
+    mesh = MeshHandler()
+    mesh.filepath = path
+    mesh.read(reader.get_file(path).read())
+    rig = rig_from_re_engine_mesh(mesh.mesh)
+    pak = Pak(RISE_PAK)
+    try:
+        doc = MHR_MOTION_FORMAT_CODEC.parse(pak.data(87161))
+    finally:
+        pak.f.close()
+    for mid, offset, end, target, _, _ in BOOST_CLIPS:
+        donor = source_motion(source, mid, offset, end)
+        clip, _ = bake_wilds_segments(doc, donor, [MotionSegment(mid, 0, end, 1)], rig,
+                                      doc, target, family="chargeaxe")
+        with (expansion / f"boost_ex{mid}.528").open("xb") as out:
+            out.write(MHR_MOTION_FORMAT_CODEC.write(clip))
+
+
+if __name__ == "__main__":
+    bake(*map(Path, sys.argv[1:]))

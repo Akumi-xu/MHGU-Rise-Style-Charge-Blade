@@ -241,33 +241,24 @@ static bool weapon_ribbon_path(Word actor, unsigned layer)
             saw_rim_point(&pose, 12 * layer + i, points[i]);
         return true;
     }
-    if (!FIELD(Word, actor, CB_FORM) || !sword_buff_active(actor)) return false;
-    Word model = FIELD(Word, actor, 0x23a0);
-    if (!model || FIELD(Word, model, 0x30) != actor) return false;
-    float extent = 1.f;
-    if (sword_active(actor) && sword_move == SWORD_PRESSURE) {
-        float frame = FIELD(float, actor, MAIN_FRAME);
-        if (frame <= SWORD_ATTACH_FIRST) return false;
-        if (frame < SWORD_ATTACH_END) extent = (frame - SWORD_ATTACH_FIRST) / (SWORD_ATTACH_END - SWORD_ATTACH_FIRST);
-    }
-    float first = 0.f, last = extent;
-    if (layer == 3) {
-        float phase = charge_glow_clock / 32.f;
-        float head = (phase - (int)phase) * 1.45f;
-        first = (head > .45f ? head - .45f : 0.f) * extent;
-        last = (head < 1.f ? head : 1.f) * extent;
-    }
-    for (unsigned i = 0; i < 13; ++i) {
-        float t = first + (last - first) * (i / 12.f);
-        for (unsigned j = 0; j < 3; ++j)
-            points[i][j] = FIELD(float, model, 0xe0 + 4*j) + (26.f + 120.f*t) * FIELD(float, model, 0xd0 + 4*j);
-        if (layer == 3) {
-            /* A short climbing spark. Both endpoints stay on this frame's sword. */
-            float zig = hopper_sine((uint16_t)(i*25793u + (unsigned)(charge_glow_clock*2600.f)));
-            for (unsigned j=0;j<3;++j)
-                points[i][j] += 8.f*zig*hopper_sine((uint16_t)(i*2731u))*FIELD(float,model,0xb0+4*j);
-        }
-        charge_camera_offset(actor, 18.f, points[i]);
+    if (!FIELD(Word,actor,CB_FORM) || !sword_active(actor)) return false;
+    Word model=FIELD(Word,actor,0x23a0);
+    if (!model || FIELD(Word,model,0x30)!=actor) return false;
+    float frame=FIELD(float,actor,MAIN_FRAME);
+    float first=0.f, last=1.f;
+    if (sword_move==SWORD_PRESSURE) {
+        /* A single moving band instead of a perpetual electrical loop. */
+        if (layer!=2 || !sword_buff_active(actor) || !pressure_burst_pending ||
+            frame<=SWORD_ATTACH_FIRST || frame>=SWORD_ATTACH_END) return false;
+        float head=(frame-SWORD_ATTACH_FIRST)*1.38f/(SWORD_ATTACH_END-SWORD_ATTACH_FIRST);
+        first=head>.38f ? head-.38f : 0.f;
+        last=head<1.f ? head : 1.f;
+    } else return false;
+    for (unsigned i=0;i<13;i++) {
+        float t=first+(last-first)*(i/12.f);
+        for (unsigned j=0;j<3;++j)
+            points[i][j]=FIELD(float,model,0xe0+4*j)+(26.f+120.f*t)*FIELD(float,model,0xd0+4*j);
+        charge_camera_offset(actor,3.f,points[i]);
     }
     return true;
 }
@@ -284,6 +275,10 @@ static void update_weapon_ribbons(Word actor)
         float (*points)[3] = weapon_paths[layer];
         float age = line->actor ? line->age + FIELD(float, actor, 0x1c) : 0.f;
         enum WireLineVariant color = layer < 2 ? SAW_RIBBON : layer == 2 ? BRUSH_BLADE : BRUSH_EMBER;
+#ifdef CB_EXPANSION_MOUNTS
+        if (layer>=2 && wire_line_resources[BRUSH_EDGE_WARM])
+            color=layer==2 ? BRUSH_EDGE_WARM : BRUSH_EDGE_READY;
+#endif
         if (layer < 2 && discharge_rotor_active(actor))
             color = layer ? BRUSH_ROTOR_RED : BRUSH_ROTOR_HOT;
         set_wire_layer(slot, actor, points[0], points[12], color, age);
@@ -448,7 +443,10 @@ static void draw_wire_line(Word generator, Word render, Word pass, Word output)
             float lead[3]={0};
 #ifdef CB_EXPANSION_MOUNTS
             if (slot>=WIRE_LINE_SWING) {
-                bool sword=line->variant==BRUSH_EX_EDGE || line->variant==BRUSH_EX_ARC || line->variant==BRUSH_HOT_SWORD;
+                bool sword=line->variant==BRUSH_EX_EDGE || line->variant==BRUSH_EX_ARC ||
+                    line->variant==BRUSH_HOT_SWORD || line->variant==BRUSH_TWIN_FIRST ||
+                    line->variant==BRUSH_TWIN_SECOND || line->variant==BRUSH_TWIN_HOT_FIRST ||
+                    line->variant==BRUSH_TWIN_HOT_SECOND;
                 Word model=FIELD(Word,line->actor,sword ? 0x23a0 : 0x23a4);
                 if (sword!=!!FIELD(Word,line->actor,CB_FORM) ||
                     !ex_swing_tip(line->actor,model,sword,lead)) return;

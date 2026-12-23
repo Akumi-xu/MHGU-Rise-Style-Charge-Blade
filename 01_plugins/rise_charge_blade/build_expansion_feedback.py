@@ -38,7 +38,7 @@ CUES = [
     ("FULL_LOAD", (2344168682,), -19., -9.),
     ("FULL_CHARGE", (500083991,), -19., -9.),
     ("FULL_FALL", (649523108,), -20., -10.),
-    ("FULL_SLAM", (3029128396,1903996674), -18., -10.),
+    ("FULL_SLAM", (3029128396,1903996674), -15.5, -7.5),
     ("FULL_CRACK", (963947467,2660550347), -18., -10.),
 ]
 
@@ -245,9 +245,13 @@ def heated_trails(line,output):
     flash=entries((gu/'com.arc').read_bytes())['effect/cm/cm139_000',EFX][1]
     template=entries((gu/'w07.arc').read_bytes())['effect/cm/cm120_070',EFX][1]
     rows,header=[],[]
-    for i,(name,width,mask) in enumerate((('hot_sword',70.,'veil_sword'),('hot_axe',112.,'veil_axe'))):
+    for i,(name,width,mask,color) in enumerate((
+            ('hot_sword',63.,'veil_sword','ff5a28b8'),('hot_axe',112.,'veil_axe','ff5928bd'),
+            ('twin_first',73.,'veil_sword','ff5c27c2'),('twin_second',68.,'veil_sword','ffad43d0'),
+            ('edge_warm',18.,'veil_lip','ff4b23a8'),('edge_ready',15.,'veil_lip','ffe7aedd'),
+            ('twin_hot_first',79.,'veil_sword','ff3e19de'),('twin_hot_second',74.,'veil_sword','ff892be0'))):
         uid=0x3f6c+i
-        fx=line_effect(flash,template,180,DIR+'brush_'+mask,13,width,1.4,rgba('ff5928bd'))
+        fx=line_effect(flash,template,180,DIR+'brush_'+mask,13,width,1.4,rgba(color))
         rows.append((name,uid,bytes(fx)))
         header.append(f'CB_BRUSH({name.upper()}, "{DIR}{name}", {uid})')
     extend(members,REQUESTS,rows)

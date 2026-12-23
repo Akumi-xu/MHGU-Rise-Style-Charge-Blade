@@ -1109,14 +1109,16 @@ static void update_charge_events(Word actor, unsigned slot, float frame, Word ba
     bool loaded = FIELD(uint8_t, actor, LOADED_PHIALS) != 0;
     enum { CLICK = 1, SECOND_CLICK = 2, NO_CUE = 255 };
     unsigned clicks = 0, cue = NO_CUE;
-    if (expansion_bound(actor) && ex.mot==EX_QUICK_LOAD && ex.refilled) {
+    if (boost_refill_active(actor,frame) || saed_reload_cue(actor,frame)) {
         clicks = CLICK;
         cue = CB_LIVE_BOTTLE;
     } else if (load_bound(actor)) {
-        if ((load_phase == LOAD_NORMAL || (load_phase==BOOST_FEED && boost_loaded)) && load_committed) {
+        if (load_phase == LOAD_NORMAL && load_committed) {
             /* MOT 110 F40, never the dry reload or its shared tail. */
             clicks = CLICK;
             cue = CB_LIVE_BOTTLE;
+        } else if (load_phase == BOOST_LEAP && frame>=43.f && frame<100.f) {
+            cue = CB_LIVE_EXHAUST;
         } else if (load_phase == BOOST_DRAW) {
             if (frame >= 23.f) cue = CB_LIVE_EXHAUST;
         } else if (load_phase == PRESSURE_START) {
@@ -1169,6 +1171,41 @@ static void update_charge_events(Word actor, unsigned slot, float frame, Word ba
 
 #include "expansion_audio.inc"
 
+/* Same hunter-bank slots as the regular GU-backed sword and axe moves.
+ * Only the attack efforts are unconditional. Situation dialogue, equipment
+ * rustles and incidental footwork variants have no attack cue here. */
+static void expansion_attack_voice(Word actor, Word manager, unsigned channel, unsigned mot,
+                                   unsigned move, float frame, float last)
+{
+    if (ex.voice_delay>0.f) ex.voice_delay-=cb_passive_step(actor);
+    unsigned at=0, voice=3;
+    switch (mot) {
+    case 631: at=48; break;
+    case 641: at=40; break;
+    case 643: case 644: at=16; break;
+    case 646:
+        if (last<11.f) { at=11; voice=1; }
+        else at=71;
+        break;
+    case 657: case 658: at=94; break;
+    case 659: at=38; break;
+    default:
+        if (!move) return;
+        at=move==1 ? 64 : 37;
+        voice=2;
+        break;
+    }
+    /* MOT659 can resume 631 just before its F48 voice. An immediate
+       pressure release also follows its charge without changing carrier. */
+    if (last>=at || frame<at || ex.voice_delay>0.f) return;
+    if (!play_hunter_voice(manager,channel,actor,voice,false)) return;
+    ex.voice_delay=24.f;
+#ifdef RISE_CB_TRACE_FEEDBACK
+    forge_log(1,"[rise-cb] expansion voice %u slot %u F%.1f",voice,
+        current_blade_slot(actor),(double)frame);
+#endif
+}
+
 static void expansion_audio(Word actor, Word bank, unsigned count, float frame)
 {
     static Word owner;
@@ -1191,18 +1228,26 @@ static void expansion_audio(Word actor, Word bank, unsigned count, float frame)
     source=expansion_source_audio(actor,mot,frame,last);
 #endif
     Word manager = FIELD(Word,base,0x1896f5c);
-    if (!manager || !bank || count <= 81) return;
+    if (!manager) return;
     unsigned channel = FIELD(uint8_t,actor,0x111a) ? 13 : 12;
     unsigned kind = ex_move_kind(mot);
-    if (kind) {
+    expansion_attack_voice(actor,manager,channel,mot,kind,frame,last);
+    if (!bank || count<=81) { last=frame; return; }
+    if (kind || mot==647 || mot==648) {
         /* Use the same axe preparation and sweep as advancing X.
            The other directions make contact 30 frames earlier. */
         float prep = kind == 1 ? 38.f : 8.f;
-        float swing = kind == 1 ? 60.f : 30.f;
+        /* Both retreat-to-upswing links leave for the regular F46
+           uppercut after the authored F38 sweep, skipping its attack sound. */
+        float swing = !kind ? 38.f : kind == 1 ? 60.f : 30.f;
         if (last < prep && frame >= prep)
             play_positioned_blade_sound(manager,channel,actor,bank,choose_blade_variant(12,3,12));
-        if (last < swing && frame >= swing)
+        if (last < swing && frame >= swing) {
             play_positioned_blade_sound(manager,channel,actor,bank,choose_blade_variant(10,2,10));
+#ifdef RISE_CB_TRACE_FEEDBACK
+            forge_log(1,"[rise-cb] expansion sweep %u F%.1f",mot,(double)frame);
+#endif
+        }
     }
     if (!source && ex.sounded<ex.spent) {
         ex.sounded=ex.spent;
@@ -1221,6 +1266,10 @@ static void expansion_audio(Word actor, Word bank, unsigned count, float frame)
     last = frame;
 }
 
+#if RISE_CB_SOURCE_PHIAL_AUDIO && !defined(RISE_LS_ITEMS)
+#include "gait_audio.inc"
+#endif
+
 static void update_weapon_audio(Word actor)
 {
     static Word owner;
@@ -1229,6 +1278,9 @@ static void update_weapon_audio(Word actor)
     if (!actor) {
 #if RISE_CB_SOURCE_PHIAL_AUDIO && defined(RISE_LS_ITEMS)
         wall_sound_surface.actor = 0;
+#endif
+#if RISE_CB_SOURCE_PHIAL_AUDIO && !defined(RISE_LS_ITEMS)
+        update_blade_steps(0,0,0.f);
 #endif
         expansion_audio(0,0,0,0.f);
         update_sword_ready_sound(0, 0.f, 0);
@@ -1300,6 +1352,9 @@ static void update_weapon_audio(Word actor)
     bool morph_gp = !source_feedback && gp_bank && morph_active(actor) && morph_guard_window(actor);
     if (morph_gp) play_morph_gp_sound(actor, gp_bank, boosted_gp ? GP_MORPH_REQUEST : GU_GP_SOUND, frame);
     update_cpp_body_feedback(actor, gu_request, current, frame, source_feedback);
+#if RISE_CB_SOURCE_PHIAL_AUDIO && !defined(RISE_LS_ITEMS)
+    update_blade_steps(actor,current,frame);
+#endif
     expansion_audio(actor,rise_request,rise_count,frame);
     update_shield_sound(actor, current, frame, rise_request, rise_count);
     update_saw_voice(actor, extended ? recorded_bank : 0);
@@ -1354,6 +1409,8 @@ static void update_weapon_audio(Word actor)
         if (kind == CB_STEAM_FX || kind == CB_STEAM_SOUND) {
             if (recorded_bank && kind == CB_STEAM_SOUND) continue;
             bool counter_timeout = current == SWORD_GUARD_SLOT;
+            /* F143 can still block. Only the transition out of guard may vent. */
+            if (counter_timeout && kind==CB_STEAM_FX) continue;
             bool counter_morph = current == 55 && kind == CB_STEAM_FX && source_feedback;
             if (counter_morph || (counter_timeout ? actor == counter_actor && counter_phase == HOLD_GUARD :
                                   release_active(actor) && release_stage == RELEASE_WINDUP)) {
@@ -1398,7 +1455,8 @@ static void update_weapon_audio(Word actor)
             continue;
         }
         if (kind == CB_BLADE_FX || kind == CB_SHIELD_FX || kind == CB_CHARGE_START || kind == CB_GROUND_FX) {
-            if (kind == CB_CHARGE_START && source_sword_charge_spark_ready()) continue;
+            if (kind == CB_CHARGE_START && source_sword_charge_spark_ready() &&
+                !(sword_active(actor) && (charge_stage(sword_move) || sword_move==SWORD_TO_CHARGE))) continue;
             if (kind == CB_BLADE_FX && value == 650 && current == sword_motions[SWORD_DOUBLE].slot &&
                     torso_flash_resources[TORSO_CHARGE] &&
                     emit_body_feedback_fx(actor, BODY_BLADE_SPARK, false)) continue;

@@ -64,6 +64,7 @@ static unsigned check_saves(void) {
   ASSERT(book_selection(1,0)==1 && book_selection(1,1)==1 && skill_save.options==0);
   disk_size=20;disk[3]=0x33;books_loaded=false;
   for(CHARACTER=0;CHARACTER<BOOK_CHARACTERS;CHARACTER++){
+    ASSERT(!book_selection(0,BOOK_RELOAD_SLOT) && !book_selection(1,BOOK_RELOAD_SLOT));
     ASSERT(book_selection(0,BOOK_SPLIT)==(CHARACTER!=1));
     ASSERT(book_selection(0,BOOK_SLOTS)==1 && book_selection(1,BOOK_SLOTS)==0);
     for(unsigned i=0;i<CB_SKILL_COUNT;i++)ASSERT(cb_skill_level(i)==0);
@@ -116,6 +117,19 @@ static unsigned check_saves(void) {
   books_loaded=false;
   ASSERT(book_active_skills()==3 && skill_save.options==bits && !skill_save.extra);
   CHARACTER=0;ASSERT(writes==12);
+  /* A per-scroll route must not consume one of the three shared skills. */
+  for(CHARACTER=0;CHARACTER<BOOK_CHARACTERS;CHARACTER++){
+    ASSERT(!write_book_selection(0,BOOK_RELOAD_SLOT,2));
+    ASSERT(write_book_selection(CHARACTER%2,BOOK_RELOAD_SLOT,1));
+  }
+  books_loaded=false;
+  for(CHARACTER=0;CHARACTER<BOOK_CHARACTERS;CHARACTER++){
+    ASSERT(book_selection(CHARACTER%2,BOOK_RELOAD_SLOT)==1);
+    ASSERT(!book_selection(1-CHARACTER%2,BOOK_RELOAD_SLOT));
+    ASSERT(book_active_skills()==3 && skill_save.options==bits);
+    ASSERT(write_book_selection(CHARACTER%2,BOOK_RELOAD_SLOT,0));
+  }
+  CHARACTER=0;
   return 0;
 }
 static unsigned fail, arts, markers[0x60], visible[0x60], detail, loaded, mode, sdk_row;
@@ -213,10 +227,10 @@ __attribute__((section(".entry"))) unsigned test(void){
     for(unsigned page=0;page<2;page++) {
       ASSERT(page==edit_book);
       KEY(SETTINGS);
-      ASSERT(book_view==BOOK_SETUP && TOTAL==4 && ROW==0 && title==book_rows[BOOK_SETTINGS].name);
+      ASSERT(book_view==BOOK_SETUP && TOTAL==5 && ROW==0 && title==book_rows[BOOK_SETTINGS].name);
       ASSERT(label[10]==book_skill_titles[english][page?3:0]);
       ASSERT(name==book_rows[BOOK_BUTTONS].choices[page]);
-      if(col)ASSERT(visible[7] && visible[8] && visible[9] && !visible[10] && !visible[0x46] && !visible[0x47]);
+      if(col)ASSERT(visible[7] && visible[8] && visible[9] && !visible[10] && visible[0x46] && !visible[0x47]);
       KEY(0x4000);ASSERT(book_view==BOOK_PAGE && ROW==BOOK_SETTINGS && edit_book==page);
       KEY(0x40);
       for(unsigned row=0;row<BOOK_SETTINGS;row++){
@@ -237,7 +251,7 @@ __attribute__((section(".entry"))) unsigned test(void){
       }
       ASSERT(ROW==BOOK_SETTINGS && name==book_rows[BOOK_SETTINGS].name);
       if(col)ASSERT(!visible[book_nodes[BOOK_SETTINGS]]);
-      KEY(ACCEPT);ASSERT(book_view==BOOK_SETUP && TOTAL==4 && ROW==0);
+      KEY(ACCEPT);ASSERT(book_view==BOOK_SETUP && TOTAL==5 && ROW==0);
       unsigned oldtag=TAG;
       for(unsigned slot=0;slot<2;slot++){
         unsigned option=slot?BOOK_SLIDE:BOOK_BUTTONS;
@@ -330,8 +344,15 @@ __attribute__((section(".entry"))) unsigned test(void){
         }
         KEY(0x40);
       }
-      KEY(0x4000);ASSERT(book_view==BOOK_SETUP && ROW==3 && TOTAL==4 && label[10]==book_skill_titles[english][page?0:3]);
-      if(col)ASSERT(visible[9] && !visible[10] && !visible[0x46]);
+      KEY(0x4000);ASSERT(book_view==BOOK_SETUP && ROW==3 && TOTAL==5 && label[10]==book_skill_titles[english][page?0:3]);
+      if(col)ASSERT(visible[9] && !visible[10] && visible[0x46]);
+      KEY(0x40);ASSERT(ROW==4 && name==book_rows[BOOK_RELOAD].choices[0]);
+      KEY(ACCEPT);ASSERT(book_view==BOOK_PICKER && ROW==0 && TOTAL==2);
+      KEY(0x40);KEY(ACCEPT);ASSERT(book_view==BOOK_SETUP && ROW==4);
+      books_loaded=false;
+      scroll_blue=page;
+      ASSERT(book_reload_thrust(LOCAL) && book_selection(1-page,BOOK_RELOAD_SLOT)==page);
+      ASSERT(book_active_skills()==(page?0:3) && book_selection(page,BOOK_SLOTS)==1);
       KEY(0x4000);ASSERT(book_view==BOOK_PAGE && ROW==BOOK_SETTINGS && TOTAL==6);
       KEY(0x40);
       KEY(0x200);ASSERT(ROW==0 && title==book_titles[english][edit_book]);
@@ -356,6 +377,6 @@ u=Uc(UC_ARCH_ARM,UC_MODE_ARM);u.mem_map(0x10000,0x2000000);u.mem_write(0x10000,(
 u.reg_write(UC_ARM_REG_SP,0x2fe00);u.reg_write(UC_ARM_REG_LR,0x2fff0);u.emu_start(0x10000,0x2fff0,count=10000000)
 rc=u.reg_read(UC_ARM_REG_R0); pc=u.reg_read(UC_ARM_REG_PC)
 assert pc==0x2fff0 and rc==0,(hex(pc),rc,src.splitlines()[rc-1] if rc and rc<len(src.splitlines()) else '')
-print("PASS ARM menu: RCB1/2/3, 20/24-byte save and short extension, 3 hunters, 5 shared skills (max 3), full-list preview/edit/reject, 3 locales x 3 style lists x 2 layouts, first select/cancel, 2 scrolls, X and row 6 setup, shared controls, per-scroll slide, picker/cancel/failure, native Arts, SDK Arts and passthrough")
+print("PASS ARM menu: RCB1/2/3, 20/24-byte save and short extension, 3 hunters, 5 shared skills (max 3), full-list preview/edit/reject, 3 locales x 3 style lists x 2 layouts, first select/cancel, 2 scrolls, X and row 6 setup, shared controls, per-scroll slide and reload, picker/cancel/failure, native Arts, SDK Arts and passthrough")
 
 temporary.cleanup()

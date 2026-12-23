@@ -48,6 +48,15 @@ def write_draw_mounts(output, expansion=None):
         weapon_slots[658] = WEAPON_SLOTS[657]
         jobs.extend((motion, slot, pc, pc_holds) for motion, slot in BODY_SLOTS.items())
         lines.append("#define CB_EXPANSION_MOUNTS 1")
+        from boost_motion import BOOST_CLIPS, Leap
+        for mid, _, _, target, slot, key in BOOST_CLIPS:
+            path = expansion / f"boost_ex{mid}.528"
+            if path.is_file():
+                data = path.read_bytes()
+                donor = MHR_MOTION_FORMAT_CODEC.parse(data)
+                clip = next(s.payload.value for s in donor.slots if s.motion_id == target)
+                jobs.append((target, slot, Leap(data), {target: weapon_hold_properties(clip)}))
+                lines.append(f"#define {key} {slot}")
     for motion, slot, body, holds in jobs:
         meta = body.motions[motion]
         frames = int(meta["frames"])
@@ -69,6 +78,10 @@ def write_draw_mounts(output, expansion=None):
                 raise ValueError(f"Unsupported WeaponHold {states} in MOT {motion} F{frame}")
             # REasy MHR weapon_attachment checks left then right for AttachMain/Sub or AttachAll.
             parents = [next((i for i, value in enumerate(states) if value in (wanted, 4)), 2) for wanted in (2, 3)]
+            # EX48/49 have no WeaponHold keys. The converter's sword
+            # default would detach the shield during a two-handed SAED.
+            if motion in (661, 662):
+                parents = [0, 0]
             samples.append("    {{%d,%d},{%d,%d}}," % (*ids, *parents))
     if len(poses) > 65536:
         raise ValueError("Socket pose index exceeds 16 bits")

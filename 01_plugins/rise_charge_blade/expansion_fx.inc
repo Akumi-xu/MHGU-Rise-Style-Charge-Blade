@@ -1,5 +1,5 @@
-/* 50 (PC) / 150 (NSW) on the expansion. Keep the left-arm charge, red
- * shield flame, mutually exclusive phial tier and debit pulse independent. */
+/* The shield keeps its GU material. Pressure accents are brief sword
+ * bursts, separate from the full-release lights. */
 static void ex_light_windows(Word actor, float f, bool red, bool enabled[])
 {
     enabled[EX_CLASH]=clash_flash.actor==actor && clash_flash.left>0.f;
@@ -7,27 +7,17 @@ static void ex_light_windows(Word actor, float f, bool red, bool enabled[])
         f>=41.f && f<51.f;
     if (!expansion_bound(actor)) return;
     unsigned m=ex.mot;
-    bool charge=(m==641 && f>=24.f) || m==642;
-    bool release=(m==643 && f<45.f) || (m==644 && f<34.f);
     bool full=m==657 || m==658;
-    bool flame=red && (charge || release || m==645);
-    enabled[EX_FLAME]=flame && !release;
-    enabled[EX_RELEASE]=flame && release;
-    enabled[EX_EMBER]=flame && (release || ex.spent>0);
-    enabled[EX_CHARGE]=charge || (m==643 && f<70.f) || (m==644 && f<50.f) ||
-        (m==659 && f<130.f) || (full && f>=9.f && f<152.f);
-    if (flame) enabled[release && ex.spent==3 ? EX_STAGE3_RELEASE : EX_STAGE0+ex.spent]=true;
+    bool pressure=m>=641 && m<=645;
+    if (pressure && red) enabled[SHIELD_POWER]=false;
+    enabled[EX_CHARGE]=(m==659 && f<130.f) || (full && f>=9.f && f<152.f);
     enabled[EX_CORE]=full && f>=65.f && f<130.f;
-    enabled[EX_JET]=ex.jet_left>0.f && m>=641 && m<=645;
-    enabled[EX_PULSE]=((m==643 || m==644) && f<11.f) || (full && !ex.resume_full && ex.refilled && f>=67.f && f<78.f);
+    enabled[EX_JET]=ex.jet_left>0.f && pressure;
+    enabled[EX_PULSE]=full && ex.refilled && f>=67.f && f<78.f;
     if (full) {
         enabled[EX_EMBER]=f>=90.f && f<150.f;
         enabled[EX_RING]=ex.ring && f>=104.f && f<118.f;
         enabled[EX_WAVE]=ex.ring && f>=107.f && f<119.f;
-    }
-    if (flame) {
-        enabled[SHIELD_POWER]=false;
-        enabled[SWORD_POWER]=false;
     }
 }
 

@@ -7,8 +7,8 @@ struct ChargeGlow {
 #endif
 };
 enum ChargeGlowIndex {
-    SHIELD_SPARK, SWORD_CHARGE_SPARK, SWORD_POWER, SHIELD_POWER, SAW_POWER, MORPH_LOCK, SWORD_IGNITE,
-    SWORD_BASE, SWORD_TIP, ROTOR_HOT, ROTOR_RED, EX_FLAME, EX_EMBER, EX_CORE, EX_CHARGE, EX_JET, EX_PULSE,
+    SHIELD_SPARK, SWORD_CHARGE_SPARK, SHIELD_POWER, SAW_POWER, MORPH_LOCK, SWORD_IGNITE,
+    ROTOR_HOT, ROTOR_RED, EX_FLAME, EX_EMBER, EX_CORE, EX_CHARGE, EX_JET, EX_PULSE,
     EX_CLASH, EX_RING, EX_WAVE, EX_SWITCH, EX_RELEASE, EX_STAGE0, EX_STAGE1, EX_STAGE2,
     EX_STAGE3, EX_STAGE4, EX_STAGE5, EX_STAGE3_RELEASE, SHIELD_PHIAL,
     CHARGE_GLOW_COUNT = SHIELD_PHIAL + SHIELD_PHIAL_EFFECTS };
@@ -114,9 +114,6 @@ static const struct {
     Word *resource;
     unsigned uid;
 } charge_glow_specs[SHIELD_PHIAL] = {
-    [SWORD_BASE] = {&red_sword_resource, RED_SWORD_UID},
-    [SWORD_TIP] = {&red_sword_resource, RED_SWORD_UID},
-    [SWORD_POWER] = {&red_sword_resource, RED_SWORD_UID},
     [SWORD_IGNITE] = {&red_sword_start_resource, RED_SWORD_START_UID},
     [SHIELD_POWER] = {&red_shield_resource, RED_SHIELD_UID},
     [SAW_POWER] = {&saw_rim_resource, SAW_RIM_UID},
@@ -172,27 +169,47 @@ static bool shield_phial_loaded(Word actor)
     return FIELD(uint8_t, actor, LOADED_PHIALS) != 0;
 }
 
-static int shield_phial_layer(Word actor, bool red)
+static int shield_phial_family(Word actor, bool red, float frame)
 {
+    /* Expansion attacks pay on entry. In particular a last phial must
+       stay visible after the HUD reaches zero. MOT659 is the held pause. */
+    if (expansion_bound(actor)) {
+        if (!ex.loaded) return -1;
+        unsigned move=ex_move_kind(ex.mot);
+        if (move==1) return frame>=46.f && frame<93.f ? 0 : -1;
+        if (move) return frame>=19.f && frame<66.f ? 0 : -1;
+        if (ex.mot==646) return frame<97.f ? 0 : -1;
+        if (ex.mot==631) return frame<70.f ? 0 : -1;
+    }
     unsigned slot = current_blade_slot(actor);
-    float frame = FIELD(float, actor, MAIN_FRAME);
     for (unsigned i = 0; i < sizeof(shield_phial_windows) / sizeof(*shield_phial_windows); ++i) {
         if (slot != shield_phial_windows[i].slot || frame < shield_phial_windows[i].first ||
                 frame >= shield_phial_windows[i].end) continue;
         if (shield_phial_windows[i].needs_bottle ? !shield_phial_loaded(actor) : !red) continue;
-        Word equip = FIELD(Word, actor, EQUIP_RECORD);
-        if (!equip) return -1;
-        unsigned offset = shield_phial_windows[i].family * 6;
-        if (offset >= SHIELD_PHIAL_EFFECTS) offset = 0;
-        unsigned type = 0;
-        if (FIELD(int16_t, equip, 0x356)) {
-            Call property = (Call)(uintptr_t)FIELD(Word, FIELD(Word, actor, 0), 0x15c);
-            unsigned element = property(actor, 17, 0, 0);
-            if (element <= 5) type = element;
-        }
-        return SHIELD_PHIAL + (int)offset + (int)type;
+        return shield_phial_windows[i].family;
     }
     return -1;
+}
+
+static void enable_shield_phial(Word actor, bool red, float frame, bool enabled[])
+{
+    int family=shield_phial_family(actor,red,frame);
+    if (family<0) return;
+    Word equip=FIELD(Word,actor,EQUIP_RECORD);
+    if (!equip) return;
+    unsigned type=0;
+    if (FIELD(int16_t,equip,0x356)) {
+        Call property=(Call)(uintptr_t)FIELD(Word,FIELD(Word,actor,0),0x15c);
+        unsigned element=property(actor,17,0,0);
+        if (element<=5) type=element;
+    }
+    unsigned offset=(unsigned)family*6;
+    if (offset+type>=SHIELD_PHIAL_EFFECTS) offset=0;
+    enabled[SHIELD_PHIAL+offset+type]=true;
+    /* The second MOT631 group, 4776..4781, shares the element filter
+       but is present only across the outgoing swing, not the entire hold. */
+    if (frame>=50.f && frame<70.f && expansion_bound(actor) && ex.mot==631 &&
+        12+type<SHIELD_PHIAL_EFFECTS) enabled[SHIELD_PHIAL+12+type]=true;
 }
 
 static Word charge_glow_child(struct ChargeGlow *glow, Word resource)
@@ -227,23 +244,15 @@ static Word shield_effect_joint(Word model, unsigned bone)
 static bool charge_light_point(Word actor, unsigned index, float at[3])
 {
     if (index>=EX_FLAME && index<SHIELD_PHIAL) return ex_light_position(actor,index,at);
-    bool edge=index==SWORD_POWER || index==SWORD_BASE || index==SWORD_TIP;
-    Word model = FIELD(Word, actor, index == SWORD_CHARGE_SPARK || edge || index == SWORD_IGNITE ? 0x23a0 : 0x23a4);
+    Word model = FIELD(Word, actor, index == SWORD_CHARGE_SPARK || index == SWORD_IGNITE ? 0x23a0 : 0x23a4);
     if (!model || FIELD(Word, model, 0x30) != actor) return false;
     if (index == ROTOR_HOT || index == ROTOR_RED)
         return discharge_rotor_points(actor,index-ROTOR_HOT,at,0);
     if (index == SWORD_IGNITE) {
         float f=FIELD(float,actor,MAIN_FRAME)-SWORD_ATTACH_FIRST;
         for (unsigned i=0;i<3;++i)
-            at[i]=FIELD(float,model,0xe0+4*i)+(29.f+3.1f*f)*FIELD(float,model,0xd0+4*i);
-        charge_camera_offset(actor,26.f,at);
-        return true;
-    }
-    if (edge) {
-        float length = index==SWORD_BASE ? 43.f : index==SWORD_TIP ? 117.f : 80.f;
-        for (unsigned i=0; i<3; ++i)
-            at[i]=FIELD(float,model,0xe0+4*i) + length*FIELD(float,model,0xd0+4*i);
-        charge_camera_offset(actor,11.f,at);
+            at[i]=FIELD(float,model,0xe0+4*i)+(29.f+2.65f*f)*FIELD(float,model,0xd0+4*i);
+        charge_camera_offset(actor,4.f,at);
         return true;
     }
     if (index == SAW_POWER) {
@@ -289,6 +298,7 @@ static bool charge_glow_position(Word effect, Word resource, float at[3], float 
         struct ChargeGlow *glow = &charge_glows[i];
         if (charge_glow_resource(i) != resource || charge_glow_child(glow, resource) != effect) continue;
         bool visible = charge_light_point(charge_glow_actor, i, at);
+        if (visible && i==SWORD_IGNITE) scale[0]=scale[1]=.54f;
         if (visible && i>=EX_FLAME && i<SHIELD_PHIAL) {
             ex_light_scale(charge_glow_actor,i,scale);
 #ifdef RISE_CB_TRACE_FEEDBACK
@@ -313,6 +323,11 @@ static bool charge_glow_position(Word effect, Word resource, float at[3], float 
             visible=x*x+z*z < .54f;
         }
 #ifdef RISE_CB_TRACE_FEEDBACK
+        if (visible && i>=SHIELD_PHIAL && !glow->drawn && expansion_bound(charge_glow_actor)) {
+            glow->drawn=true;
+            forge_log(1,"[rise-cb] phial light %u drawn slot %u F%.1f",i-SHIELD_PHIAL,
+                current_blade_slot(charge_glow_actor),(double)FIELD(float,charge_glow_actor,MAIN_FRAME));
+        }
         if (visible && i == SWORD_CHARGE_SPARK && !glow->drawn) {
             glow->drawn = true;
             forge_log(1, "[rise-cb] sword charge spark drawn at slot %u F%.1f",
@@ -344,6 +359,8 @@ static void update_charge_glows(Word actor)
     }
     bool spark = drawn && SHIELD_WINDOW(actor, shield_spark_windows);
     bool charge_spark = drawn && SOURCE_SWORD_CHARGE_SPARK && SHIELD_WINDOW(actor, sword_charge_spark_windows);
+    if (charge_spark && sword_active(actor) &&
+        (charge_stage(sword_move) || sword_move==SWORD_TO_CHARGE)) charge_spark=false;
     bool enabled[CHARGE_GLOW_COUNT] = {
         [SHIELD_SPARK] = spark, [SWORD_CHARGE_SPARK] = charge_spark,
     };
@@ -351,8 +368,7 @@ static void update_charge_glows(Word actor)
     bool sword = drawn && FIELD(Word,actor,CB_FORM);
     bool loading = drawn && load_bound(actor) && (load_phase==PRESSURE_START || load_phase==PRESSURE_LOOP ||
         load_phase==LOAD_SAW_START || load_phase==LOAD_SAW_LOOP);
-    bool compress = drawn && ((load_bound(actor) && load_phase == LOAD_NORMAL) ||
-        (expansion_bound(actor) && ex.mot==EX_QUICK_LOAD));
+    bool compress = drawn && load_bound(actor) && load_phase == LOAD_NORMAL;
     float f = drawn ? FIELD(float,actor,MAIN_FRAME) : 0.f;
     bool latch = drawn && morph_active(actor) && morph_gp_sound_due(f) && !morph_gp_sound_due(f - 12.f);
     /* Red shield resonance belongs to MOT116 only. It can finish before
@@ -360,22 +376,25 @@ static void update_charge_glows(Word actor)
     bool resonance = red && loading && load_phase==PRESSURE_START && f>=85.f && f<97.f;
     bool gp = drawn && morph_recoil_active(actor) && morph_recoil.playing &&
         morph_recoil.counter && f < 12.f;
-    enabled[MORPH_LOCK] = latch || resonance || gp || (compress && f >= 40.f && f < 52.f);
+    bool boost_refill = drawn && (boost_refill_active(actor,f) || saed_reload_cue(actor,f));
+    enabled[MORPH_LOCK] = latch || resonance || gp || boost_refill || (compress && f >= 40.f && f < 52.f);
     /* MOT 118 F12 is the authored release cue. Follow the sword, even if
        the player turns on the way out. Stop when the motion is interrupted. */
     enabled[SWORD_IGNITE] = sword && sword_active(actor) && sword_move==SWORD_PRESSURE &&
         pressure_burst_pending && sword_buff_active(actor) && f>=SWORD_ATTACH_FIRST && f<SWORD_ATTACH_FIRST+22;
-    enabled[SWORD_POWER] = sword && sword_buff_active(actor) && !loading &&
-        !(sword_active(actor) && sword_move==SWORD_PRESSURE && f<SWORD_ATTACH_END);
+    /* GU paints both equipment models. No idle facing cards on top. */
     bool release_spin = drawn && discharge_rotor_active(actor);
     enabled[ROTOR_HOT]=enabled[ROTOR_RED]=release_spin;
     enabled[SAW_POWER] = drawn && !sword && !release_spin && saw_driven(actor) && saw_teeth_visible(actor);
-    enabled[SHIELD_POWER] = (sword && red && !loading) || (compress && f>=19.f && f<42.f) || loading;
+    enabled[SHIELD_POWER] = (compress && f>=19.f && f<42.f) || loading;
     if (drawn) ex_light_windows(actor,f,red,enabled);
-    cb_weapon_accents(actor,enabled,drawn,same_view,same_hunter,compress,latch,resonance,f);
-    enabled[SWORD_BASE]=enabled[SWORD_TIP]=enabled[SWORD_POWER];
-    int phial = drawn ? shield_phial_layer(actor, red) : -1;
-    if (phial >= 0) enabled[phial] = true;
+    cb_weapon_accents(actor,enabled,drawn,same_view,same_hunter,compress,boost_refill,latch,resonance,f);
+    tick_arts(actor,drawn,enabled[SAW_POWER],f);
+    if (art_mounts[ART_GATHER].proof || art_mounts[ART_WHEEL].uid==FULL_RING ||
+        art_mounts[ART_FLARE].proof || (ex.ring && f>=104.f))
+        enabled[EX_CORE]=false;
+    if (art_mounts[ART_WHEEL].proof) enabled[SAW_POWER]=false;
+    if (drawn) enable_shield_phial(actor,red,f,enabled);
     for (unsigned i = 0; i < CHARGE_GLOW_COUNT; ++i) {
         struct ChargeGlow *glow = &charge_glows[i];
         Word resource = charge_glow_resource(i);
