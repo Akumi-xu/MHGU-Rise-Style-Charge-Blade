@@ -619,16 +619,55 @@ static bool show_phial_visual(Word actor, const float at[3], enum PhialProfile p
     }
     if (!wire_handle || wire_manager != FIELD(Word, base, 0x18509e8)) return false;
 #ifdef CB_EXPANSION_MOUNTS
-    /* Every discharge uses the new bolt, including elemental and counter
-       rows. Visual selection must not change the shell's combat profile. */
+    /* Native construction calls here synchronously before advancing next.
+       Keep the world-space burst independent of the hunter's recovery. */
+    if (saed_phials.owner==actor && saed_phials.full && cb_resources[GU_CB_FULL_GOLD-GU_CB_EMBER]) {
+        if (profile==PHIAL_SAED_SLAM) {
+            float origin[3]={at[0],phial_floor(actor,at[0],at[1],at[2])+67.f,at[2]};
+            bool shown=cb_burst(actor,origin,GU_CB_FULL_SPARK);
+            shown|=cb_burst(actor,origin,GU_CB_FULL_WIND);
+            shown|=cb_burst(actor,origin,GU_CB_FULL_HALO);
+            if (shown) return true;
+        } else if (profile==PHIAL_SAED_IMPACT) {
+            unsigned i=saed_phials.next;
+            bool leading=i<2;
+            float core[3]={at[0],at[1]+(leading ? 68.f : 31.f),at[2]};
+            bool shown=false;
+            if (leading || (saed_phials.count<=5 && i==2))
+                shown=cb_burst(actor,core,GU_CB_FULL_GOLD);
+            if (saed_phials.count<=5 || !(i&1u))
+                shown|=cb_burst(actor,core,GU_CB_FULL_FORK);
+            if (!leading || saed_phials.count==1)
+                shown|=cb_burst(actor,at,GU_CB_FULL_SOIL);
+            if (shown) return true;
+        }
+    }
+    /* Ordinary and counter SAED retain the existing lightning path. */
     bool slam=profile==PHIAL_SAED_SLAM || profile==PHIAL_SAED_COUNTER_SLAM;
     if (slam || (profile>=PHIAL_SAED_IMPACT && profile<=PHIAL_SAED_COUNTER_ELEMENT)) {
         float center[3]={at[0],slam ? phial_floor(actor,at[0],at[1],at[2])+65.f : at[1]+35.f,at[2]};
-        emit_phial_visual(actor,center,0x3f32,profile);
+        bool storm=saed_phials.owner==actor && saed_phials.ground &&
+            (profile==PHIAL_SAED_IMPACT || (slam && saed_phials.profile==PHIAL_SAED_IMPACT));
+        if (!storm || slam) emit_phial_visual(actor,center,0x3f32,profile);
+        if (storm && slam) {
+            float soil[3]={center[0],center[1]-65.f,center[2]};
+            cb_burst(actor,soil,GU_CB_FULL_SOIL);
+            cb_burst(actor,soil,GU_CB_DUST);
+        }
         if (!slam) {
             add_impact_wave(actor,at,profile,0);
             center[1]=at[1]+14.f;
-            schedule_phial_visual(actor,center,0x3f33,SAED_FLASH_LEAD,profile);
+            if (!storm) schedule_phial_visual(actor,center,0x3f33,SAED_FLASH_LEAD,profile);
+            else {
+                unsigned i=saed_phials.next, count=saed_phials.count;
+                bool paired=count>5 && (i|1u)<count;
+                bool main=!paired || !((i^(i>>1))&1u);
+                bool last=i+1==count || (paired && i+2==count);
+                if (main && i) {
+                    cb_burst(actor,at,last ? GU_CB_FULL_SOIL : GU_CB_DUST);
+                    if (last) schedule_phial_visual(actor,center,0x3f32,SAED_FLASH_LEAD,profile);
+                }
+            }
         }
         return true;
     }

@@ -143,8 +143,8 @@ def expansion_masks():
     outer = (gust(-2.64,1.17,.78,-.22,.086)+gust(-.46,1.1,.74,.24,.098)
              +.68*gust(-1.78,.94,.71,-.16,.077))
     inner = gust(-2.93,1.24,.63,.19,.14)+gust(-.22,1.32,.67,-.22,.122)
-    yield "exp_ring",mask(.46*outer,(.74,.91,1.))
-    yield "exp_wave",mask(.34*inner+.39*g(r,.38),(.51,.87,1.))
+    yield "exp_ring",mask(.59*outer,(1.,.78,.75))
+    yield "exp_wave",mask(.52*inner+.14*g(r,.33),(1.,.68,.64))
     # BinRate 0..5 and the separate three-phial release. Vary the hot
     # spokes, corona, bloom and colour independently of card scale.
     for k,name in enumerate(("4740","4741","4742","4731","4743","4739","4733")):
@@ -269,3 +269,41 @@ def build(source, output):
     line=wire.with_name('rise_cb_line.arc')
     trails(line,line,output)
     heated_trails(line,output)
+    storm_core(line,output)
+
+
+def storm_core(line,output):
+    from polish_fx import ROOT,DIR,EFX,REQUESTS,entries,extend,finish,line_effect,rgba
+    members=entries(line.read_bytes())
+    gu=ROOT/'04_assets/MHGU_romfs/romfs/nativeNX/arc/shell/pl'
+    flash=entries((gu/'com.arc').read_bytes())['effect/cm/cm139_000',EFX][1]
+    template=entries((gu/'w07.arc').read_bytes())['effect/cm/cm120_070',EFX][1]
+    fx=line_effect(flash,template,180,DIR+'brush_seam',13,48.,3.05,rgba('deffffff'))
+    extend(members,REQUESTS,[('storm_core',0x3f74,bytes(fx))])
+    finish(members,REQUESTS,line)
+    with (output/'expansion_brushes.h').open('a',encoding='ascii') as f:
+        f.write(f'CB_BRUSH(STORM_CORE, "{DIR}storm_core", {0x3f74})\n')
+    storm_layers(line,output)
+
+
+def storm_layers(line,output):
+    from polish_fx import ROOT,DIR,EFX,REQUESTS,entries,extend,finish,line_effect,rgba
+    members=entries(line.read_bytes())
+    gu=ROOT/'04_assets/MHGU_romfs/romfs/nativeNX/arc/shell/pl'
+    flash=entries((gu/'com.arc').read_bytes())['effect/cm/cm139_000',EFX][1]
+    template=entries((gu/'w07.arc').read_bytes())['effect/cm/cm120_070',EFX][1]
+    from polish_fx import put,TEX,EAN,stroke,line_atlas
+    for mask in ('gust','wake'):
+        put(members,DIR+'brush_'+mask,TEX,stroke(mask))
+        put(members,DIR+'brush_'+mask,EAN,line_atlas()[1])
+    rows=[]
+    for uid,(name,width,gain,tint,mask) in enumerate((
+            ('storm_wind',243.,1.36,'fff8efcf','gust'),('storm_rim',173.,1.32,'f4f9ffca','wake'),
+            ('storm_glow',211.,1.43,'00edffbb','seam'),('storm_thread',18.,2.2,'9aeaffdf','seam')),0x3f75):
+        fx=line_effect(flash,template,180,DIR+'brush_'+mask,13,width,gain,rgba(tint))
+        rows.append((name,uid,bytes(fx)))
+    extend(members,REQUESTS,rows)
+    finish(members,REQUESTS,line)
+    with (output/'expansion_brushes.h').open('a',encoding='ascii') as f:
+        for name,uid,_ in rows:
+            f.write(f'CB_BRUSH({name.upper()}, "{DIR}{name}", {uid})\n')

@@ -6,7 +6,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 from package_v015 import ROOT, PLUGIN, PRIVATE, WEAPON
 
 OUT = ROOT / "02_build/成品MOD/凌光盾斧"
-VERSION = "2.0.0"
+VERSION = "2.0.8"
 NAME = f"Radiant-Ascension-Charge-Blade_v{VERSION}-Recomp-ARC-Trimmed.zip"
 LANGUAGES = ("chS", "chT", "eng", "fre", "ger", "ita", "spa")
 BANKS = ("attached_phial_audio", "audio", "contact_audio", "expansion_audio", "field_audio", "ground_audio",

@@ -50,6 +50,10 @@ def weapon_clips(original, source, shield):
     specs = [(mid, slot, AXE_POSE if mid == 657 else SWORD_POSE) for mid, slot in WEAPON_SLOTS.items()]
     clips = make_draw_clips(original, source, shield, specs)
     for (mid, _, _), (slot, clip, tracks) in zip(specs, clips, strict=True):
+        # Keep the drawn sword and shield at their standing size. The PC
+        # release clips shrink both roots to 0.64, then snap to 0.8 on exit.
+        if mid in (643, 644):
+            tracks[0, 2] = [(0.8, 0.8, 0.8)] * clip.header.frame_count
         if mid == 642:
             clip = replace(clip, header=replace(clip.header, loop_frame=0))
         if shield:

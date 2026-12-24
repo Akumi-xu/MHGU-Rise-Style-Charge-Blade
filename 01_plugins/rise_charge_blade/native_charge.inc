@@ -2,7 +2,9 @@
 enum {
     GU_CB_EMBER=0x7100, GU_CB_CLASH, GU_CB_GRIND, GU_CB_DUST, GU_CB_CHIP,
     GU_CB_SAND, GU_CB_REFILL, GU_CB_GUARD, GU_CB_LOCK, GU_CB_ARC,
-    GU_CB_PULSE, GU_CB_HEAT, GU_CB_RIM, GU_CB_HIT, GU_CB_VENT, GU_CB_MIST, GU_CB_EDGE_HIT
+    GU_CB_PULSE, GU_CB_HEAT, GU_CB_RIM, GU_CB_HIT, GU_CB_VENT, GU_CB_MIST, GU_CB_EDGE_HIT,
+    GU_CB_FULL_WIND, GU_CB_FULL_HALO, GU_CB_FULL_SPARK,
+    GU_CB_FULL_GOLD, GU_CB_FULL_FORK, GU_CB_FULL_SOIL
 };
 
 /* Keep proof ownership for the entire burst. A stale child pointer alone can
@@ -13,10 +15,10 @@ static struct CbBurst {
     float left;
 } cb_bursts[24];
 
-static const unsigned char cb_lifetime[]={9,10,9,15,16,16,10,12,8,8,10,12,8,9,15,14,6};
+static const unsigned char cb_lifetime[]={9,10,9,15,16,16,10,12,8,8,10,12,8,9,15,14,6,16,14,12,11,14,18};
 enum { ART_BLADE, ART_WHEEL, ART_SPIN, ART_STEAM,
        ART_GATHER, ART_CRESCENT, ART_CORONA, ART_FLARE, ART_TEMPER, ART_COUNT };
-_Static_assert(sizeof cb_lifetime==GU_CB_EDGE_HIT-GU_CB_EMBER+1 &&
+_Static_assert(sizeof cb_lifetime==GU_CB_FULL_SOIL-GU_CB_EMBER+1 &&
     sizeof cb_lifetime+ART_COUNT==sizeof cb_paths/sizeof *cb_paths &&
     sizeof cb_paths/sizeof *cb_paths==sizeof cb_resources/sizeof *cb_resources,"CB effect table mismatch");
 
@@ -237,11 +239,11 @@ static void tick_arts(Word actor,bool drawn,bool saw,float frame)
         if (wanted[i] && !art_mounts[i].proof) mount_art(actor,i,wanted[i]);
 }
 
-static void cb_burst(Word actor,const float at[3],unsigned uid)
+static bool cb_burst(Word actor,const float at[3],unsigned uid)
 {
     unsigned k=uid-GU_CB_EMBER;
     if (k>=sizeof cb_lifetime || !cb_resources[k] || !actor || !wire_handle ||
-        wire_manager!=FIELD(Word,base,0x18509e8)) return;
+        wire_manager!=FIELD(Word,base,0x18509e8)) return false;
     for (unsigned j=0;j<sizeof cb_bursts/sizeof *cb_bursts;++j) {
         struct CbBurst *b=&cb_bursts[j];
         if (b->proof) continue;
@@ -258,8 +260,9 @@ static void cb_burst(Word actor,const float at[3],unsigned uid)
                       (double)FIELD(float,actor,MAIN_FRAME),proof);
 #endif
         if (proof) *b=(struct CbBurst){proof,actor,wire_manager,FIELD(uint8_t,actor,ROLL_AREA),k,cb_lifetime[k]};
-        return;
+        return proof!=0;
     }
+    return false;
 }
 
 static void red_edge_contact(Word actor)

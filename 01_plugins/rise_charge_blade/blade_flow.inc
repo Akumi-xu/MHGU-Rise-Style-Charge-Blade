@@ -1,10 +1,14 @@
 /* Attached Charge Blade energy, scroll and committed phials in GU world space. */
+enum { STORM_RETRACT_STEPS = 10 };
 static struct BlastWave {
     Word actor, manager;
     unsigned area;
     unsigned element;
     float age, center[3], path[SHOCK_STRIPS][13][3], end[3][3];
     unsigned seed;
+    bool storm, paired, secondary, last, opening;
+    unsigned shafts;
+    float cast_sin,cast_cos,release_age;
 } waves[SHOCK_CAPACITY];
 
 /* Same GU terrain probe as the CPP anchors. Never move the hitbox or sound
@@ -36,6 +40,29 @@ static void add_impact_wave(Word actor, const float at[3], enum PhialProfile pro
         w->age=element ? 0.f : -(float)SAED_FLASH_LEAD;
         w->element=element;
         w->seed=saed_phials.next*21371u;
+#ifdef CB_EXPANSION_MOUNTS
+        // The shell owner expires before the last wave finishes.
+        unsigned index=saed_phials.next, count=saed_phials.count;
+        w->storm=saed_phials.owner==actor && saed_phials.ground &&
+            profile==PHIAL_SAED_IMPACT && index<count;
+        bool paired=count>5 && ((index|1u)<count);
+        // One visual volley per selected depth. All physical shells and
+        // their local ground sparks still follow the paid phial layout.
+        unsigned rows=count>5 ? (count+1)/2 : count;
+        unsigned row=count>5 ? index/2 : index;
+        bool first_lane=count<=5 || !(index&1u);
+        w->shafts=!first_lane ? 0 : !row ? 1 :
+            row+1==rows ? (rows==2 ? 2 : 3) : row==rows/2 ? 2 : 0;
+        // Measure from this shell to the final physical row. Retire the
+        // surviving shafts near-to-far, allowing the first shaft to finish its retreat.
+        w->release_age=w->storm ? 9.f*(rows-1-row)+5.f*w->shafts : 0.f;
+        w->opening=w->storm && !index;
+        w->cast_sin=saed_phials.sine;
+        w->cast_cos=saed_phials.cosine;
+        w->paired=w->storm && paired;
+        w->secondary=paired && ((index^(index>>1))&1u);
+        w->last=index+1==count || (paired && index+2==count);
+#endif
         for (unsigned j=0;j<3;++j) w->center[j]=at[j];
         /* Use the committed Shell003 heading even if the user has turned.
            Keep the two side leaders low and asymmetric. */
@@ -54,6 +81,12 @@ static void add_impact_wave(Word actor, const float at[3], enum PhialProfile pro
                    strip between the hot roots, especially after Axe Hopper. */
                 forward*=saed_phials.path==air_impact_phials ? .38f : .64f;
                 side*=.86f+.12f*hopper_sine((uint16_t)(w->seed+11905u*k));
+            }
+            // Send paired bolts away from the centre line. Both ground
+            // arms stay on their own side, including on sloping terrain.
+            if (w->paired && k) {
+                side=(saed_phials.next&1 ? 1.f : -1.f)*(k==1 ? 248.f : 84.f);
+                forward=k==1 ? 36.f : -98.f;
             }
             float *end=w->end[k];
             end[0]=at[0]+saed_phials.sine*forward+saed_phials.cosine*side;
@@ -144,25 +177,125 @@ static void impact_leaders(struct BlastWave *w, unsigned slot, Word actor)
 #endif
 }
 
+#ifdef CB_EXPANSION_MOUNTS
+// A long rising gust, a delayed counter-current and a low wake. Project
+// open, asymmetric sweeps into the original attack heading, not the camera.
+static void storm_front(struct BlastWave *w,unsigned slot,Word actor)
+{
+    float sn=w->cast_sin,cs=w->cast_cos;
+    for (unsigned k=0;k<3;k++) {
+        float age=w->age+3.f-(k==1 ? 2.f : k==2 ? 1.f : 0.f);
+        float life=k==2 ? 21.f : k ? 21.f : 25.f;
+        if (age<0.f || age>=life) {
+            clear_wire_line(slot+k,actor);
+            continue;
+        }
+        float u=age/life, travel=u*(1.72f-.72f*u);
+        for (unsigned n=0;n<13;n++) {
+            float f=n/12.f, t=f*(1.f-.25f*u)+.25f*u;
+            float bow=4.f*t*(1.f-t);
+            float lateral,forward,h;
+            if (k==2) {
+                lateral=(t-.54f)*(360.f+685.f*travel);
+                forward=62.f+165.f*t-(110.f+202.f*travel)*bow;
+                h=8.f+31.f*t*t+17.f*bow;
+            } else {
+                float reach=80.f+travel*(k ? 422.f : 490.f);
+                float side=k ? 1.f : -1.f;
+                lateral=side*reach*(.76f+.19f*bow-.93f*t*t);
+                forward=reach*(.86f*t-.29f)+travel*86.f;
+                h=15.f+reach*(k ? .76f*t+.20f*bow : 1.03f*t+.25f*bow);
+            }
+            lateral+=w->paired ? 55.f : 0.f;
+            float *v=w->path[k][n];
+            v[0]=w->center[0]+cs*lateral+sn*forward;
+            v[1]=w->center[1]+h;
+            v[2]=w->center[2]-sn*lateral+cs*forward;
+        }
+        set_wire_path(slot+k,actor,w->path[k],k!=2 && u<.72f ? BRUSH_STORM_WIND : BRUSH_STORM_RIM);
+    }
+}
+
+static void storm_leaders(struct BlastWave *w, unsigned slot, Word actor)
+{
+    if (!w->shafts) return;
+    // Three depth cues: a central strike, two flanking shafts, then
+    // a broad final fan. Draw both layers on the same seeded path.
+    for (unsigned k=0;k<w->shafts;k++) {
+        unsigned strip=3+2*k;
+        unsigned glow=strip==7 ? 2 : strip+1;
+        float age=w->age-(k==1 ? 1.f : 0.f);
+        float peak=w->last ? 7.f : 5.f;
+        float release=w->release_age;
+        if (age>=release+STORM_RETRACT_STEPS || age< -3.f) {
+            clear_wire_line(slot+strip,actor);
+            clear_wire_line(slot+glow,actor);
+            continue;
+        }
+        float lane=2.f*k+1.f-w->shafts;
+        unsigned seed=w->seed+18749u*k;
+        float variation=hopper_sine((uint16_t)(seed+4521u));
+        float height=796.f+94.f*variation;
+        float low=age<0.f ? -age*.16f : 0.f;
+        float retreat=age>release ? (age-release)/STORM_RETRACT_STEPS : 0.f;
+        float high=1.f-retreat*(.65f+.35f*retreat);
+        float (*line)[3]=w->path[strip];
+        for (unsigned n=0;n<13;++n) {
+            float t=low+(high-low)*(n/12.f);
+            float bend=hopper_sine((uint16_t)(seed+25331u*n));
+            if (age>=peak)
+                bend+=.29f*hopper_sine((uint16_t)(seed+11071u*n+((unsigned)age/2)*18971u));
+            float flare=t*(2.75f-1.75f*t);
+            float x=(w->paired ? 55.f : 0.f)+lane*(w->shafts==2 ? 62.f : 54.f);
+            x+=(lane*69.f+variation*53.f)*flare+4.f*t*(1.f-t)*42.f*bend;
+            float z=t*(44.f+23.f*hopper_sine((uint16_t)(seed+16907u*n)));
+            line[n][0]=w->center[0]+x*w->cast_cos+z*w->cast_sin;
+            line[n][1]=w->center[1]+7.f+t*height;
+            line[n][2]=w->center[2]-x*w->cast_sin+z*w->cast_cos;
+        }
+        bool hot=age>=0.f && age<peak;
+        bool held=age>=peak && retreat<.2f;
+        set_wire_path(slot+strip,actor,line,hot ? BRUSH_STORM_CORE :
+            held ? BRUSH_EX_LEADER : BRUSH_STORM_THREAD);
+        if (hot || held)
+            set_wire_path(slot+glow,actor,line,hot ? BRUSH_STORM_GLOW : BRUSH_EX_BLOOM);
+        else clear_wire_line(slot+glow,actor);
+    }
+}
+#endif
+
 static void advance_waves(Word actor)
 {
     for (unsigned i=0; i<SHOCK_CAPACITY; ++i) {
         struct BlastWave *w=&waves[i];
         if (!w->actor) continue;
         unsigned slot=WIRE_LINE_SHOCK+i*SHOCK_STRIPS;
+        float lifetime=w->element ? 16.f : 50.f;
+        if (w->storm && w->release_age+STORM_RETRACT_STEPS>lifetime)
+            lifetime=w->release_age+STORM_RETRACT_STEPS;
         if (actor!=w->actor || w->manager!=FIELD(Word,base,0x18509e8) ||
-            w->area!=FIELD(uint8_t,actor,ROLL_AREA) || w->age>=(w->element ? 16.f : 50.f)) {
+            w->area!=FIELD(uint8_t,actor,ROLL_AREA) || w->age>=lifetime) {
             for (unsigned k=0;k<SHOCK_STRIPS;++k) clear_wire_line(slot+k,actor);
             w->actor=0;
             continue;
         }
+#ifdef CB_EXPANSION_MOUNTS
+        if (w->opening) {
+            storm_front(w,slot,actor);
+            storm_leaders(w,slot,actor);
+            w->age+=FIELD(float,actor,0x1c);
+            continue;
+        }
+#endif
         /* 20_0030 電気_拡散: three strokes, two frames apart. Each lateral
            fork retracts towards its OWN root and changes more slowly as
            it cools. The link between two bottles goes dark first. */
         for (unsigned k=0;k<3;++k) {
+            if (w->storm && w->shafts==3 && k==2) continue;
             float age=w->age-2.f*k;
             if (age<0.f) continue;
             float life=w->element ? 12.f : k ? 46.f : 16.f;
+            if (w->storm) life=w->secondary ? 7.f : w->last ? 15.f : 10.f;
             if (age>=life) { clear_wire_line(slot+k,actor); continue; }
             float tip=age>=4.f ? 1.f : .36f+.16f*age;
             float tail=0.f;
@@ -172,6 +305,7 @@ static void advance_waves(Word actor)
                 /* Keep short lateral arcs around older impact points. */
                 tip=age<15.f ? 1.f-.44f*((age-7.f)/8.f) : .56f-.36f*((age-15.f)/31.f);
             }
+            if (w->storm && age>6.f) tip=(life-age)/(life-6.f);
             const float *end=w->end[k];
             float dx=end[0]-w->center[0], dz=end[2]-w->center[2];
             unsigned tick=age<10.f ? (unsigned)age/2 : 5+(unsigned)(age-10.f)/5;
@@ -191,9 +325,14 @@ static void advance_waves(Word actor)
                 !k ? BRUSH_BURST : k==1 ? BRUSH_FORK : BRUSH_WAVE;
 #ifdef CB_EXPANSION_MOUNTS
             if (!w->element) ground=k ? BRUSH_EX_GEAR : BRUSH_EX_LEADER;
+            if (w->storm && (!k || w->secondary)) ground=BRUSH_STORM_THREAD;
 #endif
             set_wire_path(slot+k,actor,w->path[k],ground);
         }
+#ifdef CB_EXPANSION_MOUNTS
+        if (w->storm) storm_leaders(w,slot,actor);
+        else
+#endif
         if (!w->element) impact_leaders(w,slot,actor);
         w->age+=FIELD(float,actor,0x1c);
     }

@@ -1,4 +1,4 @@
-凌光盾斧 v2.0.0-Recomp
+凌光盾斧 v2.0.8-Recomp
 
 安装
 MHGU 1.4.0 + Forge Recomp。支持 ARC 差分合并选裁剪版，否则选完整版。两个版本只装一个。
@@ -34,7 +34,7 @@ MHGU 1.4.0 + Forge Recomp。支持 ARC 差分合并选裁剪版，否则选完�
 
 ────────────────────────────
 
-Radiant Ascension Charge Blade v2.0.0-Recomp
+Radiant Ascension Charge Blade v2.0.8-Recomp
 
 Install
 MHGU 1.4.0 + Forge Recomp. Choose ARC-Trimmed if partial ARC merging is supported, otherwise choose Full. Install one edition only.

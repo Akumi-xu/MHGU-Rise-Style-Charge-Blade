@@ -71,7 +71,7 @@ def scroll_fly_glyph():
     from arc_pack import parse
     from texwrite import parse_tex, decode_tex
 
-    native = ROOT / "Windows-MHGURecomp/data/romfs/nativeNX"
+    native = ROOT / "Windows-MHGUXX-Relink/data/romfs/nativeNX"
     font = (native / "chS/GUI/02_common/font/font_festa.gfd").read_bytes()
     if struct.unpack_from("<4sI", font) != (b"GFD\0", 69382):
         raise ValueError("Unknown GU font format")

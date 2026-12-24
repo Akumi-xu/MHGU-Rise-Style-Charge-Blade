@@ -65,7 +65,7 @@ static struct {
     Word owner;
     const struct SaedPhial *path;
     struct SaedPhial layout[10];
-    bool full;
+    bool full, ground;
     enum PhialProfile profile;
     float origin[3], sine, cosine, elapsed;
     unsigned next, count, area, over;
@@ -457,6 +457,7 @@ static void start_saed_phials(Word actor, unsigned count, enum SaedPhialPath pat
     /* The native discharge also uses equipment attribute 27 for phial type. */
     bool element = FIELD(int16_t, equip, 0x356) != 0;
     saed_phials.full = path == SAED_FULL;
+    saed_phials.ground = path == SAED_GROUND;
     saed_phials.path = path == SAED_AIR ? (element ? air_element_phials : air_impact_phials) :
         (element ? element_phials : impact_phials);
     if (saed_phials.full) {

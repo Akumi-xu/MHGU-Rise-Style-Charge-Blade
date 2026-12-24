@@ -27,6 +27,12 @@ FX = {
     'vent': ('G1642',[2],(.31,.36,.31)),
     'mist': ('G1642',[2],(.50,.22,.50)),
     'edge_hit': ('G1639',[4,5],.22),
+    'full_wind': ('G0128',[0,1],1.04),
+    'full_halo': ('G0306',[3],.82),
+    'full_spark': ('G1304',[0,1],.53),
+    'full_gold': ('G0717',[0,2,3,4],(.42,.29,.39)),
+    'full_fork': ('G1057',[0,2],.58),
+    'full_soil': ('G0560',[0,1,5,6,8,11],(.24,.39,.24)),
 }
 PREFIX = 'effect/cbnative/'
 
@@ -87,12 +93,18 @@ def art_bindings():
     yield mounted('temper',0x7154,12,(-14,23,32),(38,59,11),.19,1024)
 
 def merge(path):
+    full_tints = {
+        'full_wind': {0:(213,146,141,160), 1:(184,126,128,159)},
+        'full_halo': {3:(255,173,166,72)},
+        'full_gold': {0:(255,182,119,74), 3:(255,182,124,207), 4:(255,205,151,198)},
+        'full_fork': {0:(234,153,86,218), 2:(248,186,110,222)},
+    }
     data = entries(path.read_bytes())
     lib = Library()
     try:
         variants = {PREFIX+name:(code,slots,{1:(165,181,188,159)} if code=='G1642' and 1 in slots else
                     {2:(128,142,151,103)} if name=='vent' else
-                    {4:(255,65,41,220),5:(255,238,205,224)} if name=='edge_hit' else {})
+                    {4:(255,65,41,220),5:(255,238,205,224)} if name=='edge_hit' else full_tints.get(name,{}))
                     for name,(code,slots,scale) in FX.items()}
         variants.update({PREFIX+name:(code,slots,{}) for name,(code,slots) in ART.items()})
         parts = slices(lib,'effect/cbmedia',variants)

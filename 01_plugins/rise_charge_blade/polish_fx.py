@@ -107,6 +107,17 @@ def stroke(mask):
         a = (.91*bell(u,.15)+.42*bell(u,.42)+.13*bell(u,.65))*crest**.32
     elif mask=='wave':
         a = (.83*bell(u,.20)+.32*bell(u,.55)+.31*bell(u-.56,.085))*(.62+.38*crest)
+    elif mask in ('gust','wake'):
+        # Three broken air streaks share a tapered, translucent dust veil.
+        # Offset the highlight on each one so they never read as a solid hoop.
+        phase=1.8 if mask=='wake' else 0.
+        d=(u-.08*np.sin(7*v+phase))/(.16+.84*crest**.64)
+        a=.39*bell(d,.63)*crest**1.25
+        for i,(x,w,t) in enumerate(((-.46,.10,.36),(-.12,.15,.56),(.34,.075,.67))):
+            y=d-x-.11*np.sin((5+2*i)*v+phase+i)
+            grain=.81+.14*np.sin(34*y+5*v)+.05*np.sin(71*y-9*v)
+            a+=.46*bell(y,w)*bell(v-t,.29)*grain
+        a*=crest**.72*np.clip((1-abs(u))*5,0,1)
     elif mask=='seam':
         a = (.35*bell(u,.64)+.88*bell(u,.21))*crest**.45
     elif mask in ('veil_lip','veil_sword','veil_axe'):

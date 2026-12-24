@@ -1,4 +1,4 @@
-凌光盾斧 v2.0.0-Recomp · 动作扩展
+凌光盾斧 v2.0.8-Recomp · 动作扩展
 
 功能
 解放霸体　大解、超解从起手到主动作结束可抵抗小硬直，包括斧模式直出、盾突和二解派生。增幅中进入全解放时，前 65 帧也能抵抗小硬直。超解第 65～110 帧、全解放第 65～106 帧能抵抗较强打断。照常扣血，收招和技能减伤规则不变。
@@ -44,7 +44,7 @@
 适用于 MHGU 1.4.0 和支持 ARC 差分合并的 Recomp。需要 Forge。裁剪版和完整版只装一个。单装即可，不需要 PC 原 MOD。退出游戏，将旧版盾斧整个目录移到 mods 外。把本包的 romfs 放进 mods/RiseChargeBlade/，确认层级为 mods/RiseChargeBlade/romfs/nativeNX。只启用一个盾斧风格版本。装备盾斧，从道具箱「更改风格・狩技」选择凌光风格，按 A 设置替换技。卸载前先换回原版风格，退出游戏再移走目录。
 测试环境为 Windows Recomp 0.23.4、Forge 2.0.0、单人 60 fps。Android、联机、实体手柄及其他 MOD 混装未验证。
 
-Radiant Ascension Charge Blade v2.0.0-Recomp · Action Expansion
+Radiant Ascension Charge Blade v2.0.8-Recomp · Action Expansion
 
 Features
 Axe steps — Press a direction+B after attacking. All four steps support Evasion, Evade Extender, Constitution, corresponding compound skills and Dash Juice.
