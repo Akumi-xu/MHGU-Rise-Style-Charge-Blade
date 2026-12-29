@@ -15,7 +15,7 @@ struct ExpansionState {
     bool ring, step_extended;
     bool live, loaded, pending, fired, early, delay_armed, charged_once;
     bool guard_counter, release_queued, delay_step, fast_prep;
-    bool boosted_full, travel_checked;
+    bool boosted_full, travel_checked, boost_gp, boost_wait;
     struct CommandChord chord;
 };
 static struct ExpansionState ex;
@@ -207,9 +207,8 @@ static bool expansion_start(Word actor, unsigned mot)
     return true;
 }
 
-/* Only the A route can delay. A buffered guard-point X+A may reach
- * MOT631 with just A still held after X was released. That route calls
- * expansion_start directly and stays an immediate slash. */
+/* For AED and ordinary guard-load only A can delay. The Boost GP uses
+ * its own EX44 preparation before this slash, including uncharged X+A. */
 static bool start_a_followup(Word actor)
 {
     bool held = (FIELD(uint16_t,actor,HUNTER_HELD) & EXP_XA) == BUTTON_A;
@@ -447,7 +446,7 @@ static void ex_hits(Word actor, float frame, const struct WeaponHit *hits, unsig
         /* EX50 set 910 uses two shapes under one ID. Both 908 and 909
            use group 0 regardless of the phial-driven visual length. */
         Word sizes=FIELD(Word,actor,0x30a4);
-        if (sizes && FIELD(Word,sizes,0x54)==0x648)
+        if (sizes && (FIELD(Word,sizes,0x54)==0x648 || FIELD(Word,sizes,0x54)==CB_AXE_BOOST_HTS_SIZE))
             FIELD(Word,actor,0x30a8)=hit->row==23 ? 17 : 18;
         FIELD(float,actor,WEAPON_HIT_DELAY)=0.f;
         FIELD(uint8_t,actor,HIT_ENABLE)=1;
@@ -509,6 +508,8 @@ static void ex_charge(Word actor, float frame)
 
 static bool expansion_light_armor(Word actor, float frame)
 {
+    if (morph_slot==MORPH_BOOST_AXE && frame>=0.f && frame<142.f && morph_active(actor)) return true;
+    if (ex.mot==659 && ex.boost_wait) return frame>=1.f && frame<130.f && expansion_bound(actor);
     if (ex.mot==EX_FULL_MOVE) return frame>=30.f && frame<80.f && expansion_bound(actor);
     if (ex.mot==EX_GP) return frame>=100.f && frame<168.f && expansion_bound(actor);
     return ex.boosted_full && full_motion(ex.mot) && frame>=0.f && frame<65.f && expansion_bound(actor);
@@ -874,6 +875,7 @@ static void ex_commands(Word actor, float frame, unsigned start, unsigned pre)
     }
 }
 
+#include "axe_boost.inc"
 #include "gp41.inc"
 
 static void ex_follow_window(unsigned mot, unsigned *start, unsigned *pre)
@@ -1113,17 +1115,24 @@ static Word expansion_update(Word actor)
         static const struct WeaponHit slash = {55,73,90,21};
         ex_hits(actor,frame,&slash,1,6);
     } else if (mot == 659) {
-        /* Queue early A releases until F21. Resume the same paid slash
-           without a second debit or another delay. */
+        /* Queue early A releases until F21. EX40 has not paid yet. The
+           other entries resume the original paid slash without a second debit. */
         if (!held) ex.release_queued = true;
-        /* At F21 a valid step wins a simultaneous A release. */
-        remember_delay_step(actor,frame);
-        if (frame>=21.f && frame<=130.f && ex.delay_step) {
+        /* EX44 on the Boost counter accepts dodge from F36. Other
+           Radiant delay entries keep their earlier step and paid slash. */
+        if (ex.boost_wait && (!cb_wire_input_open(actor) || cb_sample.blocked)) ex.delay_step=false;
+        else remember_delay_step(actor,frame);
+        if (frame>=(ex.boost_wait ? 36.f : 21.f) && frame<=130.f && ex.delay_step) {
             ex.delay_step=false;
             if (expansion_step(actor,ex.heading)) return 0;
         }
-        if (end || frame >= 130.f || (frame >= 21.f && ex.release_queued))
-            ex_play(actor,631,frame < 36.f ? 21.f : frame < 84.f ? 36.f : 40.f,4);
+        if (end || frame >= 130.f || (frame >= 21.f && ex.release_queued)) {
+            if (ex.boost_wait) {
+                /* The EX40 counter is still preparing. Debit only when
+                   the follow-up axe slash really starts, never on evade. */
+                if (!expansion_start(actor,631)) request_action(actor,1,0);
+            } else ex_play(actor,631,frame < 36.f ? 21.f : frame < 84.f ? 36.f : 40.f,4);
+        }
         return 0;
     } else if (mot == 640) {
         sample_saed_hold(actor,false);
@@ -1204,7 +1213,8 @@ static Word expansion_update(Word actor)
             unsigned count = expansion_count(actor);
             if (count) {
                 unsigned over=change_phials(actor,-(int)count);
-                start_saed_phials(actor,count,SAED_FULL,over);
+                start_saed_phials(actor, count, SAED_FULL, over,
+                                  ex.live && ex.hit_index == (moving ? 2u : 3u) ? ex.hit : 0x10000u);
                 uint16_t face=FIELD(uint16_t,actor,HEADING);
                 ex.impact[0]=FIELD(float,actor,0x40)+300.f*hopper_sine(face);
                 ex.impact[1]=(saed_phials.owner==actor && saed_phials.full ?

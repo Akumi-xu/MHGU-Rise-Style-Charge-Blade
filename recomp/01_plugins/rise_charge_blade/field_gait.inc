@@ -732,6 +732,7 @@ static void cb_field_heading(Word actor, float frame, unsigned length)
 static bool cb_update_roll_run(Word actor)
 {
     if (!cb_roll_run_bound(actor)) return false;
+    if (!cb_wire_input_open(actor)) cb_drop_wire_inputs(actor);
     unsigned node = cb_roll_run_node(field_gait.source);
     const struct CbFsmEdge *end = cb_end(node), *roll = cb_command(node,24);
     float frame = FIELD(float,actor,MAIN_FRAME);
@@ -748,7 +749,7 @@ static bool cb_update_roll_run(Word actor)
             if (start_wiredash(actor,kind)) return true;
         }
     }
-    bool safe = field_safe_ground(actor) && cb_ground_sample_valid(actor);
+    bool safe = field_safe_ground(actor) && cb_wire_input_open(actor);
     if (safe || field_gait.turn) cb_field_heading(actor,frame,length);
     if (!safe) {
         field_gait.join_draw = 0;

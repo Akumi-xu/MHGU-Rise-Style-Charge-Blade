@@ -3,6 +3,7 @@ enum {
     ACTION_GROUP = 0x2506, ACTION_NO = 0x250a, DRAWN = 0x2749,
     PREVIOUS_ACTION_GROUP = 0x2508, PREVIOUS_ACTION_NO = 0x250c,
     MAIN_FRAME = 0x500, MAIN_MOTION = 0x4b4, PHIAL_CAPACITY = 0x2b84,
+    CB_AXE_BOOST_HTS_SIZE = 0x6b0,
     CB_FORM = 0x3328, SHIELD_TIME = 0x332c, PAD_SINGLETON = 0x2126888, PAD_HELD = 0x1d0, PAD_PRESSED = 0x1e0,
     PAD_L = 0x100, PAD_R = 0x200, PAD_ZL = 0x400, PAD_X = 0x1000, PAD_A = 0x2000, PAD_Y = 0x8000,
     /* f_4a79cc copies the translated cJoyData press edges to +0x1404.
@@ -178,8 +179,16 @@ static void bind_field_gait(Word actor, Word *motion, Word *flags, float *blend,
 static void bind_field_dive(Word actor, Word *motion, Word *flags, float *blend, float *start, float *rate);
 static bool field_dive_in_flight(Word actor);
 
+static bool dash_bound(Word actor);
+#ifndef RISE_LS_ITEMS
+static bool cb_wire_input_open(Word actor);
+static void cb_drop_wire_inputs(Word actor);
+#endif
 static bool weapon_commands_suppressed(Word actor)
 {
+#ifndef RISE_LS_ITEMS
+    if (dash_bound(actor) && !cb_wire_input_open(actor)) return true;
+#endif
     return radial_owns_input(actor) || art_modifier_held();
 }
 
@@ -378,7 +387,6 @@ enum SilkSkill { SILK_ADVANCE, SILK_DASH, SILK_COUNTER, SILK_HOPPER, SILK_READY 
 static enum SilkSkill active_silk;
 static bool scroll_menu_open(void);
 static bool dash_airborne(Word actor);
-static bool dash_bound(Word actor);
 static bool wiredash_chain_window(Word actor);
 static bool wire_landing_active(Word actor);
 static bool wire_landing_wire_window(Word actor);
@@ -821,7 +829,13 @@ static Word weapon_update(Word actor, Word b, Word c, Word d)
 #endif
     if (cb_kan_bound(actor) && combat_active(actor)) return cb_update_kan(actor,b,c,d);
     if (expansion_bound(actor) && combat_active(actor)) return expansion_update(actor);
-    if (dash_bound(actor) && combat_active(actor)) { update_wiredash(actor); return 0; }
+    if (dash_bound(actor) && combat_active(actor)) {
+#ifndef RISE_LS_ITEMS
+        if (!cb_wire_input_open(actor)) cb_drop_wire_inputs(actor);
+#endif
+        update_wiredash(actor);
+        return 0;
+    }
     if (roll_draw_bound(actor) && combat_active(actor)) {
         update_roll_draw(actor);
         return 0;
@@ -1179,8 +1193,14 @@ static Word guard_eligible(Word actor, Word angle, Word c, Word d)
             draw ? roll_draw_guard(actor) : sword_guard_window(actor));
         if (!guarding) return 0;
         unsigned facing = FIELD(uint16_t, actor, HEADING);
-        return (uint16_t)(facing - angle + 0x4000u) <= 0x8000u &&
-            !(FIELD(uint8_t, actor, 0x3215) & 1);
+        unsigned flags = FIELD(uint16_t, actor, 0x3214);
+        if ((uint16_t)(facing - angle + 0x4000u) > 0x8000u || (flags & 0x100)) return 0;
+        /* GU 2f2d38/2f2de0. Preserve the GP's own facing, stamina and
+           timing rules. Guard Up and its compound skill gate only 0x20. */
+        if (!(flags & 0x20)) return 1;
+        if (call(0x27b918, actor, 0, 0, 0) == 1)
+            return !!call(0x2864e0, actor, 18, 0, 0);
+        return call(0x2864c4, actor, 171, 0, 0) || call(0x2864c4, actor, 317, 0, 0);
     }
     if (counter_ready && actor == counter_actor && FIELD(uint16_t, actor, ACTION_GROUP) == 32 &&
         !counter_window(actor) && combat_active(actor))
@@ -1259,8 +1279,9 @@ static Word guard_contact(Word actor, Word kind, Word hit, Word damage)
     /* Guard recoil replaces the move before the guard shell is born.
        Preserve its attack flag, not merely the fact it was a GP. */
     unsigned guard_morph = guard_burst ? cb_transform_power_level(actor) : 0;
-    bool axe_guard = morph_guard && morph_load_guard && morph_slot == MORPH_SWORD_MAIN_SLOT &&
-        FIELD(float, actor, MAIN_FRAME) <= 50.f;
+    bool boost_guard = morph_guard && morph_load_guard && morph_slot == MORPH_BOOST_AXE;
+    bool axe_guard = boost_guard || (morph_guard && morph_load_guard && morph_slot == MORPH_SWORD_MAIN_SLOT &&
+        FIELD(float, actor, MAIN_FRAME) <= BOOST_GUARD_LAST);
     uint16_t heading = guard_burst || axe_guard ? FIELD(uint16_t, actor, HEADING) : 0;
     /* MHGU 1.4.0 +0x11ddd48 branches away from normal recoil when
        +0x3340 bit 5 survives into light/medium guard settlement. Consume
@@ -1335,7 +1356,7 @@ static Word guard_contact(Word actor, Word kind, Word hit, Word damage)
             reaction = is_action(actor, 32, 3 + kind) ? 3 + kind : 0;
         }
         if (counter_gp && reaction >= 3 && reaction <= 5) {
-            if (!FIELD(Word, actor, CB_FORM)) set_blade_form(actor, 1);
+            if (!boost_guard && !FIELD(Word, actor, CB_FORM)) set_blade_form(actor, 1);
 #ifdef RISE_CB_TRACE_FEEDBACK
             forge_log(1, "[rise-cb] GP stop slot %u kind %u reaction %u form %u",
                 morph_slot, kind, reaction, FIELD(Word, actor, CB_FORM));
@@ -1351,9 +1372,12 @@ static Word guard_contact(Word actor, Word kind, Word hit, Word damage)
     }
     /* Preserve GU's original settlement, then replace only the confirmed
        guard recoil. The new shell takes the place of the red shield burst. */
+    /* EX40 driver.exit: a confirmed S/M/L GP can leave before ReloadTrg.
+       Plain Weapon+A and unrelated interrupts have no such transaction. */
+    if (boost_guard && reaction >= 3 && reaction <= 5) commit_axe_load(actor);
     if (axe_guard && reaction >= 3 && reaction <= 5 && expansion_start(actor,axe_gp_motion(actor))) {
-        commit_morph_boost(actor);
         ex.guard_counter = true;
+        ex.boost_gp = boost_guard;
         set_saw_buff(actor);
         if (original_native_guard_phial || !expansion_red(actor))
             spawn_guard_phial(actor,heading,guard_morph);

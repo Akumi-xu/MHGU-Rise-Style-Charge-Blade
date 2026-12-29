@@ -27,6 +27,9 @@ _Static_assert(sizeof(struct PhialHit)==20,"Relink phial_time table stride");
 static struct PhialHit aed_hits[4];
 /* Up to two consecutive eight-frame Pin pulses can overlap each other. */
 static struct PhialHit area_hits[2 * PIN_STACK_SLOTS + 10];
+/* Preserve the guest table's 20-byte ABI. GU activates a shell after it
+   was bound, possibly after reusing the actor's primary contact. */
+static struct SaedBlade slam_blades[sizeof area_hits / sizeof *area_hits];
 #ifdef CB_RUNTIME_ONLY
 // phial_time indexes the guest table at its original 20-byte stride.
 static bool pin_scene_owner[sizeof area_hits / sizeof *area_hits];
@@ -231,7 +234,10 @@ static const struct PhialHit *find_area_hit(Word shell)
 static struct PhialHit *bind_area_phial(Word shell, enum PhialProfile profile, bool red)
 {
     for (unsigned i = 0; i < sizeof(area_hits) / sizeof(*area_hits); ++i) {
-        if (area_hits[i].shell == shell) area_hits[i].shell = 0;
+        if (area_hits[i].shell == shell) {
+            area_hits[i].shell = 0;
+            slam_blades[i].owner = 0;
+        }
     }
     if (profile < PHIAL_SAED_IMPACT || !original_phial_row || !original_phial_time ||
         !original_phial_activate) return 0;
@@ -292,6 +298,15 @@ static struct PhialHit *bind_area_phial(Word shell, enum PhialProfile profile, b
     pin_scene_owner[next_area_hit] = false;
 #endif
     *hit = (struct PhialHit){.shell = shell, .setup = setup, .row = row, .red = red};
+    struct SaedBlade *blade = &slam_blades[next_area_hit];
+    blade->owner = 0;
+    if (slam && saed_phials.owner) {
+        if (pending_slam_blade.owner == saed_phials.owner && pending_slam_blade.id == saed_phials.blade_id)
+            *blade = pending_slam_blade;
+        else
+            *blade = (struct SaedBlade){.owner = saed_phials.owner};
+        pending_slam_blade.owner = 0;
+    }
     hit->full_row=full_row;
     hit->full = saed_phials.owner && saed_phials.full &&
         (profile == PHIAL_SAED_IMPACT || profile == PHIAL_SAED_ELEMENT);
@@ -378,17 +393,23 @@ static float __attribute__((pcs("aapcs-vfp"))) phial_move_time(Word shell, Word 
 static void apply_saed_slam(Word shell, const struct PhialHit *hit)
 {
     Word owner = call(0x4a1b6c, shell, 0, 0, 0);
-    if (!owner) return;
+    const struct SaedBlade *blade = &slam_blades[hit - area_hits];
+    if (!owner || owner != blade->owner || find_area_hit(shell) != hit) return;
     Word contact = shell + PHIAL_CONTACT;
-    Word blade = owner + 0x3020;
-    /* Keep the shell's collider and its own hit ID, and use the owner's melee damage path. */
-    FIELD(uint8_t, contact, 0x6d) = FIELD(uint8_t, blade, 0x6d);
+    /* This is a new ground collision, even after an aerial SAED. Leave
+       +54, the target, hit ID and shape to GU for its own crit check. */
+    /* If the parent never opened, keep the shell's own flags except
+       for GU's crit gate. A zero roll with that gate set would pass WEX. */
+    Word flags = blade->hand ? blade->flags : FIELD(Word, contact, 0x30) & ~0x20000u;
+    Word attributes = blade->hand ? blade->attributes : FIELD(Word, contact, 0x40);
+    FIELD(uint8_t, contact, 0x6d) = 1;
     FIELD(uint8_t, contact, 0x6e) = 0;
     FIELD(Word, contact, 0x70) = owner;
-    FIELD(Word, contact, 0x30) = FIELD(Word, blade, 0x30) & ~(0x100u | 0x80000u);
+    FIELD(Word, contact, 0x30) = flags & ~(0x100u | 0x80000u);
     FIELD(uint16_t, contact, 0x38) = hit->full_row ? 135 : hit->row == SAED_COUNTER_SLAM_ROW ? 90 : 72;
-    FIELD(uint8_t, contact, 0x3a) = FIELD(uint8_t, blade, 0x3a);
-    FIELD(Word, contact, 0x40) = FIELD(Word, blade, 0x40);
+    FIELD(uint8_t, contact, 0x3a) = CB_GROUND_CUT;
+    FIELD(Word, contact, 0x40) = attributes & ~0x80000000u;
+    FIELD(Word, contact, 0x90) = blade->affinity_roll;
     Word element_flags[2] = {0, 0};
     uint16_t element = 0;
     call(0x11e00c8, owner, 0, (Word)(uintptr_t)element_flags, (Word)(uintptr_t)&element);

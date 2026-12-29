@@ -12,6 +12,16 @@ enum {
     HIT_ENABLE = 0x3025, HIT_ID = 0x3054, HIT_MOTION_VALUE = 0x3058, HIT_ELEMENT = 0x3070,
 };
 
+/* W14 rows 12 and 13 have the jump and ground axe types respectively.
+   Keep the borrowed row's collision, hitstop, motion and element fields.
+   Do not set +40 bit 31: GU also uses that bit to replace mounting power. */
+enum { CB_HIT_KIND = 0x305a, CB_GROUND_CUT = 1, CB_JUMP_EMPTY = 35, CB_JUMP_CUT = 36 };
+static void cb_ground_axe_kind(Word actor, unsigned extra)
+{
+    if (FIELD(uint8_t, actor, CB_HIT_KIND + extra) == CB_JUMP_CUT)
+        FIELD(uint8_t, actor, CB_HIT_KIND + extra) = CB_GROUND_CUT;
+}
+
 enum HopperPhase { HOPPER_MORPH, HOPPER_START, HOPPER_AIR, HOPPER_LAND, HOPPER_STOP };
 static const unsigned hopper_slots[] = {
     [HOPPER_MORPH] = HOPPER_MORPH_SLOT, [HOPPER_START] = HOPPER_START_SLOT,
@@ -253,6 +263,7 @@ static bool update_hopper(Word actor)
         if (frame >= HOPPER_SLAM_START && frame < HOPPER_SLAM_END && !hopper_hit_live) {
             /* Reuse GU axe collision and supply the Rise slam's physical MV. */
             call(0x2b7240, actor, 0, 12, 3);
+            cb_ground_axe_kind(actor, 0); /* F74..89, before the F93 lift. */
             arm_pin_axe_hit(actor, 0);
             FIELD(uint16_t, actor, HIT_MOTION_VALUE) = HOPPER_SLAM_MV;
             hopper_hit_id = FIELD(uint16_t, actor, HIT_ID);

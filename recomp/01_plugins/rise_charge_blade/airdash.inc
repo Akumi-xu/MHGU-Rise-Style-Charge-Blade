@@ -490,7 +490,9 @@ static void airdash_hit(Word actor, float frame, bool swing)
         /* Old and stock archives have no group 16. Never change the
            shared HDP row, the first swing or the separate saw work. */
         Word sizes = FIELD(Word,actor,0x30a4);
-        if (swing && FIELD(Word,actor,0x30a8)==1 && sizes && (FIELD(Word,sizes,0x54)==0x5a8 || FIELD(Word,sizes,0x54)==0x648))
+        unsigned bytes = sizes ? FIELD(Word,sizes,0x54) : 0;
+        if (swing && FIELD(Word,actor,0x30a8)==1 &&
+            (bytes==0x5a8 || bytes==0x648 || bytes==CB_AXE_BOOST_HTS_SIZE))
             FIELD(Word,actor,0x30a8)=16;
         airdash_hit_started = airdash_hit_live = true;
     }

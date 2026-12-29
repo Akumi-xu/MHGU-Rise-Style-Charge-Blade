@@ -95,7 +95,8 @@ static bool load_bound(Word actor)
    Use the same twelve-frame latch window as a normal reload. */
 static bool boost_refill_active(Word actor, float frame)
 {
-    if (morph_loaded && morph_load_guard && morph_slot==MORPH_SWORD_MAIN_SLOT &&
+    if (morph_loaded && morph_load_guard &&
+        (morph_slot==MORPH_SWORD_MAIN_SLOT || morph_slot==MORPH_BOOST_AXE) &&
         morph_active(actor)) return frame>=45.f && frame<57.f;
     if (!load_committed || !boost_loaded ||
         (load_phase!=BOOST_FEED && load_phase!=BOOST_LEAP) || !load_bound(actor)) return false;

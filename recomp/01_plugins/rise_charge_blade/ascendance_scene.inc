@@ -195,7 +195,8 @@ static unsigned asc_arm_id(Word actor,unsigned mode,float *frame){
     if(mode==EX_FULL_MOVE)return 51;
     if(mode>=641&&mode<=644)return 70+(mode-641);
     if(mode)return 0;
-    if(morph_active(actor)&&morph_load_guard&&morph_slot==MORPH_SWORD_MAIN_SLOT)return 40;
+    if(morph_active(actor)&&morph_load_guard&&
+       (morph_slot==MORPH_BOOST_AXE||morph_slot==MORPH_SWORD_MAIN_SLOT))return 40;
     if(release_active(actor)&&release_stage==RELEASE_SAED&&saed_reload.added&&*frame>=64.f){
         /* EX49 is spliced into the GU SAED after an actual refill. */
         *frame-=64.f;

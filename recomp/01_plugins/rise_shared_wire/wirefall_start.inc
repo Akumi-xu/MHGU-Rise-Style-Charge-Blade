@@ -71,8 +71,9 @@ static bool start_wirefall(Word actor, bool ground, bool front_hit)
     /* EscapeMutekiTimer type 1 is 24 frames in PlayerUserDataQuestCommon. */
     typedef void (__attribute__((pcs("aapcs-vfp"))) *SetInvulnerability)(Word, Word, float);
     ((SetInvulnerability)(uintptr_t)(base + 0x2a6760))(actor, 1, 24.f);
-    typedef void (__attribute__((pcs("aapcs-vfp"))) *Stamina)(Word, float);
-    ((Stamina)(uintptr_t)(base + 0x2a5ce4))(actor, -150.f);
+    /* One successful wirefall pays once, even at a fractional action step. */
+    typedef void (__attribute__((pcs("aapcs-vfp"))) *EscapeCost)(Word, Word, float);
+    ((EscapeCost)(uintptr_t)(base + 0x2a5ebc))(actor, 0, -150.f);
 #ifdef RISE_LS_ITEMS
     ml_ls_common_spend(actor, 960, 1);
 #else

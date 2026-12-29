@@ -1,6 +1,34 @@
 /* Bound once per actual landing. Source slots are resolved before GU
  * allocates a private motion ID. The shared travel module has no CB table. */
 static struct WireLandMotion cb_wire_land;
+
+/* An input block can occur between two GU weapon updates. Discard
+ * uncommitted choices only, preserving the motion and its contact clock. */
+static void cb_drop_wire_inputs(Word actor)
+{
+    if (wiredash.actor == actor) {
+        wiredash.attack = wiredash.follow = wiredash.pending_wire = 0;
+        wiredash.evade = wiredash.pending_swap = false;
+    }
+    if (field_gait.actor == actor) {
+        field_gait.join_wire = 0;
+        field_gait.join_draw = 0;
+        field_gait.join_repeat = false;
+    }
+    if (cb_field_pending.actor == actor) cb_field_pending.actor = 0;
+    if (scroll_pair_actor == actor) {
+        scroll_pair_actor = 0;
+        scroll_idle_art = NO_ART_SLOT;
+    }
+    if (scroll_actor == actor) {
+        scroll_commands = 0;
+        scroll_link = (struct InputLink){0};
+        scroll_art_slot = NO_ART_SLOT;
+        scroll_wiredash = SCROLL_NO_DASH;
+    }
+    cb_wire_request.remaining = 0.f;
+}
+
 static const struct CbFsmEdge *cb_wire_reverse;
 
 static unsigned cb_wire_land_node(enum WireLanding landing, unsigned slot)

@@ -95,7 +95,7 @@ static struct {
     bool full, ground;
     enum PhialProfile profile;
     float origin[3], sine, cosine, elapsed;
-    unsigned next, count, area, over;
+    unsigned next, count, area, over, blade_id;
 } saed_phials;
 
 static struct {
@@ -494,7 +494,8 @@ static void update_saed_phials(Word actor)
     emit_saed_phials(actor);
 }
 
-static void start_saed_phials(Word actor, unsigned count, enum SaedPhialPath path,unsigned over)
+static void start_saed_phials(Word actor, unsigned count, enum SaedPhialPath path, unsigned over,
+                              unsigned blade_id)
 {
     saed_phials.over=over;
     if (!observes_phial_shells() || count > 10 || (count > 6 && !expansion_enabled(actor))) {
@@ -504,6 +505,7 @@ static void start_saed_phials(Word actor, unsigned count, enum SaedPhialPath pat
     uint16_t direction = FIELD(uint16_t, actor, HEADING);
     Word equip = FIELD(Word, actor, EQUIP_RECORD);
     saed_phials.owner = actor;
+    saed_phials.blade_id = blade_id;
     saed_phials.area = FIELD(uint8_t, actor, ROLL_AREA);
     /* The native discharge also uses equipment attribute 27 for phial type. */
     bool element = FIELD(int16_t, equip, 0x356) != 0;
@@ -550,7 +552,8 @@ static void release_phials(Word actor, bool super)
     unsigned phials = expansion_count(actor);
     if (!phials) return;
     unsigned over=change_phials(actor, super ? -(int)phials : -1);
-    if (super) start_saed_phials(actor, phials, release_counter_morph ? SAED_COUNTER : SAED_GROUND,over);
+    if (super) start_saed_phials(actor, phials, release_counter_morph ? SAED_COUNTER : SAED_GROUND, over,
+                                  release_hits_started == 2 && release_hit_live ? release_hit_id : 0x10000u);
     else { release_over=over!=0; release_phial_pending=true; }
 }
 

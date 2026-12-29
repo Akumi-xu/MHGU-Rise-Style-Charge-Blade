@@ -292,6 +292,7 @@ static void update_axe_hit(Word actor, const struct AxeMotion *motion, float fra
     if (frame >= hit->end) return;
     close_saw_attack(actor);
     axe_hit_id = start_weapon_hit(actor, hit, 3, frame);
+    if (hit->row == 12) cb_ground_axe_kind(actor, 0);
     axe_hit_live = true;
     axe_phial_pending = axe_loaded;
 }

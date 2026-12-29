@@ -6,7 +6,7 @@ WEAPON = Path('romfs/nativeNX/arc/weapon/w14/g00.arc')
 PRIVATE = Path('romfs/nativeNX/arc/forge')
 
 OUT = ROOT / "02_build/成品MOD/凌光盾斧"
-VERSION = "3.8"
+VERSION = "4.1"
 LANGUAGES = ("chS", "chT", "eng", "fre", "ger", "ita", "spa")
 BANKS = ("attached_phial_audio", "audio", "contact_audio", "expansion_audio", "field_audio", "ground_audio",
          "guard_audio", "line", "phial_audio", "recorded_audio", "scroll_audio", "wire")
@@ -56,8 +56,11 @@ MHGU 1.4.0 + Forge Recomp。{zh}两个版本只装一个。
 装瓶　武器键+A 普通装瓶。拔刀站立、移动或地面攻击连段中，5 帧内按齐增幅三键，顺序不限。
 剑增幅　摇杆回中原地启动，推方向跳跃。保留 X 蓄力、A 用瓶开盾、X+A 盾突。
 　　　　装瓶后可按武器键+X 变斧、按武器键回防或按 B 回避。
-斧增幅　松开肩键，继续按住 X 蓄力、A 消耗瓶开盾、X+A 提前解放（第 50～63 帧）。
-　　　　不提前派生，后段再按 X+A。第 99 帧起可预输入，第 134 帧起红盾直出全解放，无红盾出大解。
+斧增幅　保持斧形态，第 45 帧装瓶，两段斧刃从第 80、114 帧开始，整招 242 帧。
+　　　　松开肩键，第 50～63 帧留 X 按书蓄力、A 用瓶开盾、X+A 提前解放（红盾超解，无红盾大解）。
+　　　　跳过提前派生，从第 99 帧预输入。武器键第 133 帧变剑，X+A 第 134 帧红盾全解放、无红盾大解。
+　　　　第 140 帧起 X 上捞，前+X 突进，后、左、右+X 移动下砸，A 一解。方向+A 遵循当前书的移动斩开关。
+　　　　B 第 98 帧起预输入，第 140 帧起回避。第 189 帧起可走动，原地收招仍持斧。
 普通装瓶　剑模式普通装瓶时按住 X+A 到派生时机可直接大解或超解。选「盾突」或提前松手时，再按一次 X+A。
 菠萝瓶　装瓶溢出时瓶口亮起金冠。优先消耗，常规瓶爆威力 1.6 倍，全解放按独立强化数值，开盾每瓶 40 秒（普通瓶 25 秒）。
 增幅　启动加 30 点剑能量，超解装填和全解准备提速 30 秒。金色双箭头最后 5 秒闪烁。
@@ -75,7 +78,7 @@ MHGU 1.4.0 + Forge Recomp。{zh}两个版本只装一个。
 空中冲刺　红盾下 X+A 直出超解。先 X 后 A 或先 A 后 X，约 90 毫秒内分开短点也可以。
 
 进阶连招
-追解　　大解后或斧防御装瓶 GP 成功后，点按 A 直接追解，持续按住同一次 A 延迟，松开挥砍。
+追解　　大解后或普通斧防御装瓶 GP 成功后，点按 A 直接追解，持续按住同一次 A 延迟，松开挥砍。
 　　　　延迟追解第 7 帧起可预输入 B，第 21～130 帧可垫步。提前松手在第 21 帧出招，一直按住到第 130 帧自动出招。
 　　　　电锯已开启时，松 A 出招后可再按住 A 让电锯持续命中。
 超高压　选高压属性斩，装瓶后按住 X。增幅中自动蓄力，平时再点 A。松 X 出斩。
@@ -83,8 +86,11 @@ MHGU 1.4.0 + Forge Recomp。{zh}两个版本只装一个。
 红盾　　大解或追解后按 X+A，平时接超解，增幅中直接全解放。
 全解放　红盾转斧按 X+A 出超解，收招再按一次 X+A 接全解放。
 　　　　砸地前推前方或正侧方向进入移动全解放，回中或后推留在原地。
-　　　　增幅中红盾 GP 成功后，按 X+A 直接全解放。斧增幅 GP 后 A 追解，X 上捞。
-　　　　地面超解点按只在零瓶时装填，长按约 0.2 秒装填或强化。
+斧增幅反击　前 50 帧 GP 成功开锯反击，早于装瓶点挡中会补装一次。反击中 X+A 第 105 帧、A 第 143 帧起预输入。
+　　　　第 160 帧起，红盾 X+A 直出全解放，无红盾 X+A 或单按 A 进追解准备，出斩才扣瓶。
+　　　　准备中松 A 最早第 21 帧出招，按住至第 130 帧自动出招。B 第 7 帧起预输入，第 36 帧起可垫步取消。
+　　　　方向+X 第 177 帧起接移动斩，X 第 183 帧起上捞，A 第 213 帧起接一解。
+装瓶时机　地面超解点按只在零瓶时装填，长按约 0.2 秒装填或强化。
 　　　　全解放未满瓶时自动补瓶。两招都需要黄色或红色剑能量才能装填。
 
 卸载　先换回原版风格，退出游戏后移走 MOD 目录。
@@ -151,10 +157,14 @@ Load       Weapon+A loads normally. Press all three Boost keys within five frame
            in any order while drawn, including during grounded attack combos.
 Sword Boost  Stay neutral or tilt to leap. Hold X to charge, A for shield charge,
              X+A for Shield Thrust. Weapon+X morphs to Axe, Weapon guards, B evades.
-Axe Boost  Release the shoulder. Hold X to charge, A to spend phials on the shield,
-           or X+A for an early discharge (frames 50–63).
-           Skip the early action and press X+A again from frame 99. From frame 134,
-           a charged shield gives Full Release. An uncharged shield gives AED.
+Axe Boost  Load at frame 45, swing at frames 80 and 114, and finish in Axe mode at frame 242.
+           Release the shoulder. Hold X to charge the selected scroll skill, A to charge the shield,
+           or X+A for an early SAED with a charged shield or AED otherwise (frames 50–63).
+           Skip the early action and buffer from frame 99. Weapon morphs to Sword at frame 133.
+           At frame 134, X+A gives Full Release with a charged shield or AED otherwise.
+           From frame 140, use X for Rising Slash, forward+X to advance, or sideways/back+X
+           for a moving overhead slash. A gives ED I. Direction+A follows the active scroll setting.
+           Buffer B from frame 98 to roll from frame 140. Walk from frame 189.
 Normal load  Hold X+A through a normal sword reload for AED or SAED.
            If you release early or select Shield Thrust, press X+A again.
 Phials     Overflow upgrades phials. Gold crowns are spent first. Normal bursts deal
@@ -182,7 +192,7 @@ Axe Hopper Release A after takeoff. X slashes, A gives AED and Weapon morphs to 
 Air Dash   With a charged shield, X+A or two taps within about 90 ms in either order give SAED.
 
 Combos
-Follow-up AED   After AED or an Axe guard-load GP, tap A to swing immediately.
+Follow-up AED   After AED or a regular Axe guard-load GP, tap A to swing immediately.
                 Keep that A held to delay, then release to swing. Buffer B from
                 frame 7 to sidestep during frames 21–130. An early release
                 waits until frame 21. The swing starts automatically at frame 130.
@@ -197,8 +207,14 @@ Full Release    With a charged shield, press X+A in Axe mode for SAED.
                 Press X+A again during recovery for Full Release.
                 Hold forward or sideways before the slam to advance. Neutral or back stays in place.
                 On a boosted guard point with a charged shield, press X+A for immediate Full Release.
-                After Axe Boost GP, A chains to follow-up AED and X to Rising Slash.
-                Ground SAED loads on tap only when empty. Hold X+A for 0.2s
+Axe Boost GP    Guard through frame 50 to activate spinning axe. An early GP loads once on success.
+                Buffer X+A from frame 105 or A from frame 143. From frame 160, a charged shield
+                gives Full Release on X+A. Without a charged shield X+A prepares a follow-up AED.
+                A alone also prepares it. Release from frame 21 or hold until frame 130.
+                Buffer B from frame 7 to step from frame 36. Only the swing spends a phial.
+                Direction+X moves from frame 177. X gives Rising Slash from frame 183 and
+                A gives ED I from frame 213.
+Reload timing   Ground SAED loads on tap only when empty. Hold X+A for 0.2s
                 to load or upgrade. Full Release loads if below capacity.
                 Both require yellow or red sword energy to load.
 

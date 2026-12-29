@@ -26,8 +26,9 @@ if (args.trace_refraction or args.trace_fsm or args.trace_scene) and args.ndk:
 run,src=args.run.resolve(),args.src.resolve()
 assert run.parent==root/'02_build/latest/runs' and (run/'.mhgu-task').is_file()
 require_inputs(run)
-if b'#define CB_ROLL_LINKS 3' not in (run/'headers/draw_mount_data.h').read_bytes():
-    parser.error('Prepare the roll exits and deflections with build_roll_links.py first')
+mounts = (run/'headers/draw_mount_data.h').read_bytes()
+if b'#define CB_ROLL_LINKS 3' not in mounts or b'#define CB_AXE_BOOST 479' not in mounts:
+    parser.error('Prepare the roll exits and EX40 with build_roll_links.py first')
 cc=os.environ.get("ARM_CC") or shutil.which("arm-none-eabi-gcc") or next((root / ".tools/arm-embedded-gcc").glob("*/bin/arm-none-eabi-gcc.exe"))
 write_tiles((run/'headers/scroll_hud_data.h').read_text(encoding='utf8'),run/'headers/std_scroll_tiles.h')
 elf=run/'logic.elf'

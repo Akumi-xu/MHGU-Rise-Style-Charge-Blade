@@ -50,11 +50,28 @@ static bool scroll_menu_open(void)
     return menu && FIELD(Word, menu, 0) == base + 0x177aeb8 && FIELD(Word, menu, 0x48) != (Word)-1;
 }
 
+#ifndef RISE_LS_ITEMS
+/* The damage carrier and ZL both block ordinary weapon commands, but
+ * still own valid wire inputs. L belongs to the item bar even without
+ * the legacy external wheel. */
+static bool cb_wire_input_open(Word actor)
+{
+    Word pad = gameplay_pad();
+    return actor && pad && cb_ground_sample_valid(actor) &&
+        !(FIELD(Word,pad,PAD_HELD) & PAD_L) && !scroll_menu_open() &&
+        !forge_graphics_isMenuOpen() && !radial_owns_input(actor);
+}
+#endif
+
 static bool read_scroll_chord(Word actor, bool pressed)
 {
     Word pad = gameplay_pad();
-    if (!pad || (FIELD(Word, pad, PAD_HELD) & SCROLL_CHORD) != SCROLL_CHORD || !combat_active(actor) ||
-        scroll_menu_open() || radial_owns_input(actor)) return false;
+    if (!pad || (FIELD(Word, pad, PAD_HELD) & SCROLL_CHORD) != SCROLL_CHORD || !combat_active(actor)) return false;
+#ifdef RISE_LS_ITEMS
+    if (scroll_menu_open() || radial_owns_input(actor)) return false;
+#else
+    if (!cb_wire_input_open(actor)) return false;
+#endif
     if (!pressed) return true;
     unsigned fresh = FIELD(Word, pad, PAD_PRESSED) & SCROLL_CHORD;
     return (fresh & PAD_ZL) || fresh == (PAD_X | PAD_A) ||
@@ -147,7 +164,12 @@ static unsigned cb_pair_origin(Word actor)
 static void update_scroll_pair(Word actor)
 {
     static unsigned origin;
+#ifdef RISE_LS_ITEMS
     bool active = actor && !scroll_menu_open() && !radial_owns_input(actor) && !forge_graphics_isMenuOpen();
+#else
+    bool active = cb_wire_input_open(actor);
+    if (actor && !active) cb_drop_wire_inputs(actor);
+#endif
     Word pad = active ? gameplay_pad() : 0;
     bool recovered = cb_wirefall_request(actor, pad);
     if (active) {
@@ -341,8 +363,9 @@ static bool begin_scroll_evade(Word actor, bool redirection)
     cb_reduce_debuff(actor,0);
 #endif
     if (!redirection) {
-        typedef void (__attribute__((pcs("aapcs-vfp"))) *Stamina)(Word, float);
-        ((Stamina)(uintptr_t)(base + 0x2a5ce4))(actor, -150.f);
+        /* Same fixed-action cost and Constitution tiers as the axe step. */
+        typedef void (__attribute__((pcs("aapcs-vfp"))) *StepCost)(Word, Word, float);
+        ((StepCost)(uintptr_t)(base + 0x2a5ebc))(actor, 0, -150.f);
     }
     return true;
 }
@@ -420,8 +443,12 @@ static const struct CbFsmEdge *cb_scroll_pick(unsigned node, unsigned commands, 
 static void read_scroll_commands(Word actor, float frame)
 {
     if (scroll_pose == SCROLL_DASH) return;
+#ifdef RISE_LS_ITEMS
     if (scroll_menu_open() || radial_owns_input(actor) || forge_graphics_isMenuOpen() ||
         !cb_ground_sample_valid(actor)) {
+#else
+    if (!cb_wire_input_open(actor)) {
+#endif
         scroll_commands = 0;
         scroll_link = (struct InputLink){0};
         scroll_art_slot = NO_ART_SLOT;

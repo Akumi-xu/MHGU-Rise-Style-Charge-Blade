@@ -923,8 +923,9 @@ static bool start_wire_dodge(Word actor, uint16_t heading)
 #endif
     typedef void (__attribute__((pcs("aapcs-vfp"))) *SetInvulnerability)(Word, Word, float);
     ((SetInvulnerability)(uintptr_t)(base + 0x2a6760))(actor, 1, rise_roll_invulnerability);
-    typedef void (__attribute__((pcs("aapcs-vfp"))) *Stamina)(Word, float);
-    ((Stamina)(uintptr_t)(base + 0x2a5ce4))(actor, -150.f);
+    /* Use the fixed evasion cost so GU applies Constitution on this bind only. */
+    typedef void (__attribute__((pcs("aapcs-vfp"))) *EscapeCost)(Word, Word, float);
+    ((EscapeCost)(uintptr_t)(base + 0x2a5ebc))(actor, 0, -150.f);
     /* Air Escape is an F0 event. Only a bound dodge reaches this point.
        GU 1.4.0 handles blights, blast and the hunter's skills in one call. */
     if (FIELD(Word, base, 0x2a645c) == 0xe92d4830u &&

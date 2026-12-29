@@ -271,9 +271,34 @@ static bool update_sword_charge(Word actor, float frame)
 }
 
 static struct { Word actor; unsigned slot, factor; } ex_bonus;
+/* Row 24 is shared by the final normal/counter/air/full axe swings.
+   Save only the original GU inputs, before a target adds Weakness Exploit
+   or the player hit work is reused. 176b58 chooses the same owner. */
+struct SaedBlade {
+    Word owner, flags, attributes, affinity_roll;
+    uint16_t id;
+    uint8_t hand;
+};
+static struct SaedBlade pending_slam_blade;
+
+static void cb_capture_slam_blade(Word actor)
+{
+    Word hit = actor + 0x3020;
+    Word owner = !FIELD(uint8_t, hit, 0x10) ? FIELD(Word, hit, 0x0c) :
+        !FIELD(uint8_t, hit, 0x6e) ? FIELD(Word, hit, 0x70) : 0;
+    if (owner != actor || FIELD(uint8_t, hit, 0x6d) != 1) return;
+    pending_slam_blade = (struct SaedBlade){
+        .owner = actor, .id = FIELD(uint16_t, hit, 0x34), .hand = 1,
+        .flags = FIELD(Word, hit, 0x30), .attributes = FIELD(Word, hit, 0x40),
+        .affinity_roll = FIELD(Word, hit, 0x90)
+    };
+}
+
 static uint16_t start_weapon_hit(Word actor, const struct WeaponHit *hit, unsigned mode, float frame)
 {
     call(0x2b7240, actor, 0, hit->row, mode);
+    pending_slam_blade.owner = 0;
+    if (mode == 6 && hit->row == 24) cb_capture_slam_blade(actor);
     if (mode == 3 || mode == 6) arm_pin_axe_hit(actor, 0);
     unsigned multiplier = ex_bonus.actor == actor && ex_bonus.slot == current_blade_slot(actor) ?
         ex_bonus.factor : 1;

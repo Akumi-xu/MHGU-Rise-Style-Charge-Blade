@@ -13,12 +13,23 @@ static bool gp41_update(Word actor, float frame)
         face_heading(actor,facing+limit_blade_turn((int16_t)(goal-facing),speed));
     }
     if (frame<20.f) return false;
-    bool first=frame<114.f, second=frame>=158.f;
+    if (ex.boost_gp && !cb_wire_input_open(actor)) {
+        ex.art=NO_ART_SLOT;
+        ex.keys=0;
+        ex.chord=(struct CommandChord){0};
+        return false;
+    }
+    bool first=ex.boost_gp ? frame<=114.f : frame<114.f, second=frame>=158.f;
     if (!first && !second) ex.keys &= EXP_XA;
     ex_commands(actor,frame,20,0);
-    if (weapon_commands_suppressed(actor)) {
+    bool blocked=weapon_commands_suppressed(actor) || (ex.boost_gp && cb_sample.blocked);
+    if (blocked && !(ex.boost_gp && frame>=201.f)) {
         ex.art=NO_ART_SLOT;
         return false;
+    }
+    if (blocked) {
+        ex.keys=0;
+        ex.chord=(struct CommandChord){0};
     }
     if (!first && !second) ex.keys &= EXP_XA;
     if (frame<65.f) ex.keys &= ~BUTTON_B;
@@ -35,6 +46,7 @@ static bool gp41_update(Word actor, float frame)
         perform_hunter_art(actor,&art);
         return true;
     }
+    if (blocked) return false;
     if (((first && frame>=106.f) || frame>=173.f) && (ex.keys&BUTTON_B) &&
             FIELD(float,actor,ROLL_STAMINA)>=150.f) {
         ex_leave(actor);
@@ -50,7 +62,8 @@ static bool gp41_update(Word actor, float frame)
     attack=ex.keys&EXP_XA;
     if (attack==EXP_XA) {
         face_heading(actor,ex.heading);
-        if (!expansion_red(actor)) return expansion_start(actor,631);
+        if (!expansion_red(actor))
+            return ex.boost_gp ? boost_gp_wait(actor) : expansion_start(actor,631);
         if (five_guard_release(actor,0)) return true;
         ex_leave(actor);
         follow_ground_release(actor,RELEASE_SAED,0);
@@ -58,16 +71,18 @@ static bool gp41_update(Word actor, float frame)
     }
     if (waiting_for_chord(actor,&ex.chord)) return false;
     if (attack==BUTTON_A) {
-        if (frame<213.f) return start_a_followup(actor);
+        if (frame<213.f) return ex.boost_gp ? boost_gp_wait(actor) : start_a_followup(actor);
         ex_leave(actor);
-        next_axe_turning(actor,AXE_ELEMENT_ONE,ex.heading);
+        if (ex.boost_gp) boost_axe_a(actor,ex.direction,ex.heading,frame);
+        else next_axe_turning(actor,AXE_ELEMENT_ONE,ex.heading);
         return true;
     }
     if (attack==BUTTON_X) {
-        bool rush=ex.direction==1 && ex.follow_frame>=162.f;
-        if (frame<(rush ? 177.f : 183.f)) return false;
+        bool move=ex.direction && (ex.boost_gp || ex.direction==1) && ex.follow_frame>=162.f;
+        if (frame<(move ? 177.f : 183.f)) return false;
         ex_leave(actor);
-        next_axe_turning(actor,rush ? AXE_RUSH : AXE_UP,ex.heading);
+        if (ex.boost_gp) boost_axe_x(actor,move ? ex.direction : 0,ex.heading);
+        else next_axe_turning(actor,move ? AXE_RUSH : AXE_UP,ex.heading);
         return true;
     }
     if (frame>=213.f && FIELD(uint16_t,actor,STICK_MAGNITUDE)>=50) {

@@ -191,11 +191,13 @@ static bool read_boost(Word actor, Word held, Word pressed, bool blocked)
 
 static void dispatch_boost(Word actor, bool sword)
 {
+    const unsigned boost = MORPH_BOOST_AXE;
+    if (!sword && !contains_motion_set(actor,&boost,1)) return;
     unsigned target = sword ? sword_load_action(actor) : MORPH_TO_SWORD;
     if (!is_action(actor,16,target)) original_action(actor,16,target,0);
     if (!is_action(actor,16,target)) return;
     if (sword) start_direct_sword_boost(actor,target);
-    else bind_morph_entry(actor,target,MORPH_SWORD_MAIN_SLOT,10,true);
+    else bind_morph_entry(actor,target,boost,10,true);
 }
 
 static bool commit_combo_boost(Word actor)
@@ -243,7 +245,10 @@ static Word blade_input(Word actor, Word b, Word c, Word d)
     Word pad = FIELD(Word, base, PAD_SINGLETON);
     Word physical = gameplay_pad();
     if (!pad || !physical || !combat_active(actor) || scroll_menu_open() || forge_graphics_isMenuOpen()) {
-        if (cb_sample.actor == actor) cb_sample.actor = 0;
+        if (cb_sample.actor == actor) {
+            cb_drop_wire_inputs(actor);
+            cb_sample.actor = 0;
+        }
         if (cb_last_attack.actor == actor) cb_last_attack.actor = 0;
         if (input_actor == actor) { input_actor=0; boost_window=(struct BoostWindow){0}; saed_chord_age=0.f; }
         return native_blade_input(actor, b, c, d);
@@ -271,6 +276,7 @@ static Word blade_input(Word actor, Word b, Word c, Word d)
     bool wire = art_modifier_held();
     bool wheel = radial_owns_input(actor);
     bool hit = FIELD(uint16_t,actor,ACTION_GROUP) == 64;
+    if (bar || wheel) cb_drop_wire_inputs(actor);
     bool busy = bar || wire || wheel || hit;
     bool sheathing = FIELD(uint16_t, actor, ACTION_GROUP) == 1 &&
         blade_sheathe_request(FIELD(uint16_t, actor, ACTION_NO));

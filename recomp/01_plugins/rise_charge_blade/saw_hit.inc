@@ -180,6 +180,7 @@ static void update_saw_hit(Word actor, uint16_t parent, bool live, unsigned row,
     if (saw_ticks < SAW_MAX_TICKS && saw_elapsed >= (saw_ticks + 1) * SAW_HIT_INTERVAL) {
         ++saw_ticks;
         call(0x2b7240, actor, 1, row, 3);
+        if (!airdash && row == 12) cb_ground_axe_kind(actor, extra);
         /* Air Dash must leave each swing without another hitstop from its teeth. */
         if (airdash) FIELD(Word, actor, WEAPON_CONTACT_FLAGS + extra) &= ~CONTACT_APPLIES_HITSTOP;
         else if (expansion_enabled(actor)) {

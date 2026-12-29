@@ -1,9 +1,10 @@
-"""Append Sunbreak's evasion exits and deflection clips to the player delta.
+"""Append evasion exits, deflections, field links and the private EX40.
 
 Run once in the isolated task after staging the EX51 player delta and matching
 headers. Only appends to that delta. No new ROMFS member or game installation.
 """
 import argparse
+import os
 from pathlib import Path
 import struct
 import zlib
@@ -11,12 +12,49 @@ import zlib
 import build_motions as bm
 from build_draw_mounts import c_pose, qnorm, weapon_hold_properties, MHR_MOTION_FORMAT_CODEC
 from package_re_efx import task, read
+from boost_motion import AXE_BOOST, Leap, bake
 
 # MOT409 already has a normal two-handed mount and body at slot 462.
 LINKS = ((14, 469, 60), (15, 470, 95), (404, 471, 52), (329, 472, 40))
 FIELD_LINKS = ((20, 473, 47), (22, 474, 29), (19, 475, 60), (21, 476, 61),
                (16, 477, 44), (41, 478, 54))  # straight, roll pivots, run/dash pivots
-ALL_LINKS = LINKS + FIELD_LINKS
+ALL_LINKS = LINKS + FIELD_LINKS + ((AXE_BOOST[3], AXE_BOOST[4], AXE_BOOST[2]),)
+
+
+def axe_contacts(archive):
+    """Append EX40 request group 6 to the existing two-entry player delta."""
+    name, _, size, flags, offset = struct.unpack_from("<64s4I", archive, 12)
+    next_offset = struct.unpack_from("<I", archive, 92 + 76)[0]
+    if (name.rstrip(b"\0") != br"player\hit\pl_we14_hitsize" or
+            flags != 0x40000648 or offset + size != next_offset or next_offset >= len(archive)):
+        raise ValueError("Expected the EX50/51 player size table")
+    src = zlib.decompress(archive[offset:next_offset])
+    if len(src) != 0x648 or struct.unpack_from("<4sII", src) != (b"HTS\0", 0x20131015, 19):
+        raise ValueError("Expected 19 complete player groups")
+    head = 16 + 8 * 19
+    dst = bytearray(src[:head] + bytes(8) + src[head:])
+    struct.pack_into("<I", dst, 8, 20)
+    for i in range(19):
+        count, at = struct.unpack_from("<II", src, 16 + i * 8)
+        if at < head or at + 48 * count > len(src):
+            raise ValueError("Invalid base player contact")
+        struct.pack_into("<I", dst, 20 + i * 8, at + 8)
+    struct.pack_into("<II", dst, head, 2, len(dst))
+    base = struct.unpack_from("<I", src, 36)[0]
+    if struct.unpack_from("<3H", src, base) != (8, 0, 3):
+        raise ValueError("Expected GU axe joint 8")
+    # wp09_attack.rcol.38 sets 901 and 902 use the same two capsules.
+    for radius, start, end in ((60, 23, 260), (80, 220, 240)):
+        shape = bytearray(src[base:base + 48])
+        struct.pack_into("<8f", shape, 12, radius, 0, 0, start, 0, 0, 0, end)
+        dst.extend(shape)
+    if len(dst) != 0x6b0:
+        raise ValueError("Unexpected axe contact layout")
+    compressed = zlib.compress(dst, 9)
+    out = bytearray(archive[:offset]) + compressed + archive[next_offset:]
+    struct.pack_into("<II", out, 12 + 68, len(compressed), 0x40000000 | len(dst))
+    struct.pack_into("<I", out, 92 + 76, offset + len(compressed))
+    return bytes(out)
 
 
 def body(data, clips):
@@ -39,10 +77,10 @@ def body(data, clips):
     packed = zlib.compress(new, 9)
     staged = bytearray(data[:offset]) + packed
     struct.pack_into("<II", staged, directory + 68, len(packed), flags | len(new))
-    return bytes(staged)
+    return axe_contacts(staged)
 
 
-def prepare(run):
+def prepare(run, steam=None):
     run = task(run)
     arc = run / "ship/romfs" / bm.ARC
     mounts = run / "headers/draw_mount_data.h"
@@ -109,7 +147,34 @@ def prepare(run):
         root = next(t for t in clip["tracks"] if t["usage"] == 4)
         root["values"] = bm.relative_root(root["values"], keep_y=True)
         extra.append(clip)
-    sections[1:4] = ["#define CB_ROLL_LINKS 3\n" + poses, frames, clips]
+    mid, _, end, target, slot, feature = AXE_BOOST
+    donor = bm.ROOT / "05_reference/参考MOD/Ascendance-Backport-2ad91002/natives/STM/Motion/Player/Weapon/Wp09/wpEX09_00/wpEX09_00.motlist.992"
+    steam = steam or Path(os.environ["CB_RISE_STEAM"])
+    baked = run / f"boost_ex{mid}.528"
+    if not baked.exists():
+        bake(donor, steam, run, only={mid})
+    source = Leap(read(baked))
+    if source.motions[target]["frames"] != end or source.motions[target]["fps"] != 60:
+        raise ValueError("EX40 must be the original 242-frame axe action")
+    clip = bm.convert(source, target, fps=60)
+    clip.update(native_index=2, loop_in_engine=False)
+    root = next(t for t in clip["tracks"] if t["usage"] == 4)
+    root["values"] = bm.relative_root(root["values"], keep_y=True)
+    extra.append(clip)
+    # Field clips 473..478 have no hand poses. Keep their entries empty.
+    # EX40 and EX41 both carry the assembled axe on the left weapon socket.
+    if clips.count("\n{") != 473 or base + 2 * (end + 1) > 65536:
+        raise ValueError("Unexpected EX40 socket base")
+    clips += "{0,0,0},\n" * len(FIELD_LINKS) + f"{{{start},{end},0}},\n"
+    curves = source.curves(target, set(hands))
+    for f in range(end + 1):
+        for hand in hands:
+            p = [100 * v for v in curves[hand, 0].sample(f)]
+            poses += c_pose(p, qnorm(curves[hand, 1].sample(f))) + ",\n"
+        frames += "{{%d,%d},{0,0}},\n" % (base, base + 1)
+        start += 1
+        base += 2
+    sections[1:4] = [f"#define CB_ROLL_LINKS 3\n#define {feature} {slot}\n" + poses, frames, clips]
     output = {mounts: "};\n".join(sections).encode("ascii"),
               turns: "};\n".join((tracks, keys, "")).encode("ascii"),
               arc: body(inputs[arc], extra)}
@@ -125,10 +190,12 @@ def prepare(run):
             if p.resolve() == p and p.stat().st_nlink == 1:
                 p.write_bytes(inputs[p])
         raise
-    print("MOT14/15/404/329 + Field20/22/19/21/16/41 -> 469..478, sockets", start, "delta bytes", len(output[arc]))
+    print("MOT links 469..478 + EX40 -> 479, 243 paired poses, sockets", start, "delta bytes", len(output[arc]))
 
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("run", type=Path)
-    prepare(ap.parse_args().run)
+    ap.add_argument("--steam", type=Path, help="Local MonsterHunterRise game folder for EX40 retargeting")
+    args = ap.parse_args()
+    prepare(args.run, args.steam)

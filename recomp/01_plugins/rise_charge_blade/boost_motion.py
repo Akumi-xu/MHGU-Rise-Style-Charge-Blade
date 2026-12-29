@@ -1,4 +1,4 @@
-"""Convert Ascendance 2ad91002 wpEX09_00 motions 41, 48, 49, 50, 51 and 60 to Rise inputs."""
+"""Convert Ascendance 2ad91002 wpEX09_00 motions to Rise inputs."""
 from pathlib import Path
 import struct
 import sys
@@ -68,6 +68,9 @@ class Leap(MotionList):
 
 
 # Donor ID, source offset, end frame, Rise intermediate, GU slot, feature key.
+# EX40 follows the field links in the current Recomp bank. Earlier builders
+# still generate the contiguous base slots 463..468 without this overlay.
+AXE_BOOST = (40, 119200, 242, 677, 479, "CB_AXE_BOOST")
 BOOST_CLIPS = (
     (51, 433664, 80, 666, 468, "CB_FULL_MOVE"),
     (41, 182080, 277, 665, 467, "CB_BOOST_GP"),
@@ -128,7 +131,8 @@ def bake(source, steam, expansion, *, only=None):
         doc = MHR_MOTION_FORMAT_CODEC.parse(pak.data(87161))
     finally:
         pak.f.close()
-    for mid, offset, end, target, _, _ in BOOST_CLIPS:
+    clips = (*BOOST_CLIPS, AXE_BOOST) if only and 40 in only else BOOST_CLIPS
+    for mid, offset, end, target, _, _ in clips:
         if only is not None and mid not in only:
             continue
         donor = source_motion(source, mid, offset, end)

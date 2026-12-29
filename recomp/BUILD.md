@@ -1,4 +1,4 @@
-# 凌光盾斧 / Radiant Ascension Charge Blade v3.8-Recomp
+# 凌光盾斧 / Radiant Ascension Charge Blade v4.1-Relink
 
 ## 中文
 
@@ -21,6 +21,10 @@ Supply the tools, SDK and project helpers below separately. The commands show th
 - Windows x64, Python 3, pyelftools, NumPy, Pillow, ARM GNU Toolchain (`arm-none-eabi-gcc`), MSYS2 UCRT64 Clang, Android NDK r27c (ARM64 API 29), Relink SDK ABI 17/992.
 - REasy 8c35b7c, RE-Mesh-Editor GDeflateWrapper, .NET 10, REE-Lib, ZstdSharp.Port 0.8.5, ASTC decoder.
 - 项目辅助模块示例 / Additional workspace helpers include `animation_port`, `arc_pack`, `extract_longsword`, `gu_lmt` and `texwrite`.
+
+设置 `CB_RISE_STEAM` 指向本机 MonsterHunterRise 目录。斧增幅还需要 Ascendance-Backport 2ad91002 的 wpEX09_00 动作文件。
+
+Set `CB_RISE_STEAM` to your local MonsterHunterRise directory. Axe Boost also requires the wpEX09_00 motion file from Ascendance-Backport 2ad91002.
 
 ## 本机构建顺序 / Local build sequence
 

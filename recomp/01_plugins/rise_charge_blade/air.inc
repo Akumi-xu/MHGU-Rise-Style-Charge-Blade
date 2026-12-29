@@ -266,6 +266,15 @@ static void air_hit(Word actor, float frame)
     struct WeaponHit hit = {start, air_phase == AIR_LAND ? end : 255,
         air_has_phials ? air_motion->power : air_motion->empty_power, air_motion->row};
     air_hit_id = start_weapon_hit(actor, &hit, air_motion->mode, frame);
+    /* Classify the blade once, where it opens. A falling attack retains
+       its type through the landing join. A new early-land hit is grounded.
+       W14 jump sword/axe (11/12), loaded 33/35 and empty 34/37. */
+    if (air_phase == AIR_LAND) {
+        if (hit.row == 12) cb_ground_axe_kind(actor, 0);
+    } else if (FIELD(uint8_t, actor, CB_HIT_KIND) == CB_GROUND_CUT) {
+        bool empty = (air_index == AIR_AED || air_index == AIR_SAED) && !air_has_phials;
+        FIELD(uint8_t, actor, CB_HIT_KIND) = empty ? CB_JUMP_EMPTY : CB_JUMP_CUT;
+    }
     if (air_index == AIR_SAED && air_has_phials) scale_weapon_hit_element(actor, 5, 2);
     /* f_36919c normally closes this work when its starting motion changes.
      * The source tracks one hit across the descent and the landing. */
@@ -466,7 +475,7 @@ static void commit_saed_slam(Word actor)
         unsigned phials = expansion_count(actor);
         if (phials) {
             unsigned over=change_phials(actor,-(int)phials);
-            start_saed_phials(actor,phials,SAED_AIR,over);
+            start_saed_phials(actor, phials, SAED_AIR, over, air_hit_started ? air_hit_id : 0x10000u);
         }
     }
 }

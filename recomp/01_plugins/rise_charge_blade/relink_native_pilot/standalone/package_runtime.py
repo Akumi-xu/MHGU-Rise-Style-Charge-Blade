@@ -85,4 +85,4 @@ native mods in app-private storage. Build 13b5aec is incompatible. Choose one ed
    Create it if absent and keep other entries. Restart and check log.txt for loaded cb-combat and standalone hooks=67.
 """)
         section("HUD settings   ", "Uninstall   ", "HUD settings   Mods → Radiant Charge Blade HUD. Multiplayer and mod combinations untested.\n")
-    return text.replace('-Recomp ·', '-Recomp · Runtime Mods ·').replace('\n','\r\n').encode('utf-8-sig')
+    return text.replace('-Recomp ·', '-Relink · Runtime Mods ·').replace('\n','\r\n').encode('utf-8-sig')
